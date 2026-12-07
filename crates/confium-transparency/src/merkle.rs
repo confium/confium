@@ -257,8 +257,7 @@ impl MerkleTree {
         }
         let mut steps = Vec::new();
         let mut idx = sequence as usize;
-        for level in 0..self.levels.len().saturating_sub(1) {
-            let current = &self.levels[level];
+        for current in self.levels.iter().take(self.levels.len().saturating_sub(1)) {
             if idx % 2 == 0 {
                 // Current is left child; sibling (if exists) is right
                 let sibling_idx = idx + 1;
