@@ -1,6 +1,6 @@
 //! Event-sourced session store.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
@@ -37,7 +37,7 @@ pub enum SessionEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EventEntry {
     pub sequence: u64,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub event: SessionEvent,
 }
 
@@ -73,7 +73,7 @@ impl EventStore {
         };
         self.events.lock().unwrap().push(EventEntry {
             sequence: seq,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event,
         });
         seq

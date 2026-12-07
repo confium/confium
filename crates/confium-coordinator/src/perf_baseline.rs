@@ -18,7 +18,7 @@ pub struct BenchmarkResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Baseline {
     pub name: String,
-    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub created_at: jiff::Timestamp,
     pub results: Vec<BenchmarkResult>,
 }
 
@@ -76,7 +76,7 @@ pub fn load_baseline(path: &Path) -> std::io::Result<Baseline> {
 pub fn create_baseline(name: &str, results: Vec<BenchmarkResult>) -> Baseline {
     Baseline {
         name: name.into(),
-        created_at: chrono::Utc::now(),
+        created_at: jiff::Timestamp::now(),
         results,
     }
 }

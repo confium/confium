@@ -22,7 +22,7 @@ p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 sha2 = { workspace = true }
 hmac = { workspace = true }
 tracing = { workspace = true }

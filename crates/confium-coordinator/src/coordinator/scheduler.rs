@@ -5,7 +5,7 @@
 //! The scheduler runs in a background thread and periodically invokes
 //! the refresh callback.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Span, Timestamp};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -15,20 +15,20 @@ pub struct RotationConfig {
     /// Human-readable name for this rotation schedule.
     pub name: String,
     /// Time between refresh triggers.
-    pub interval: Duration,
+    pub interval: Span,
     /// Next scheduled run time.
-    pub next_run: DateTime<Utc>,
+    pub next_run: Timestamp,
     /// Whether the scheduler is paused.
     pub paused: bool,
 }
 
 impl RotationConfig {
     /// Create a new schedule that runs every `interval`, starting now.
-    pub fn every(name: &str, interval: Duration) -> Self {
+    pub fn every(name: &str, interval: Span) -> Self {
         Self {
             name: name.into(),
             interval,
-            next_run: Utc::now() + interval,
+            next_run: Timestamp::now() + interval,
             paused: false,
         }
     }
@@ -41,7 +41,7 @@ impl RotationConfig {
     /// Resume the scheduler.
     pub fn resume(&mut self) {
         self.paused = false;
-        self.next_run = Utc::now() + self.interval;
+        self.next_run = Timestamp::now() + self.interval;
     }
 }
 
@@ -84,7 +84,7 @@ impl RotationScheduler {
             while running.load(std::sync::atomic::Ordering::SeqCst) {
                 let should_run = {
                     let cfg = config.lock().unwrap();
-                    !cfg.paused && Utc::now() >= cfg.next_run
+                    !cfg.paused && Timestamp::now() >= cfg.next_run
                 };
 
                 if should_run {
@@ -97,7 +97,7 @@ impl RotationScheduler {
                         Err(e) => tracing::error!(schedule = %name, error = %e, "refresh failed"),
                     }
                     let mut cfg = config.lock().unwrap();
-                    cfg.next_run = Utc::now() + cfg.interval;
+                    cfg.next_run = Timestamp::now() + cfg.interval;
                 }
 
                 thread::sleep(std::time::Duration::from_secs(1));
@@ -121,19 +121,20 @@ impl RotationScheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::ToSpan;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
     fn config_every_sets_interval() {
-        let config = RotationConfig::every("hourly", Duration::hours(1));
+        let config = RotationConfig::every("hourly", 1.hours());
         assert_eq!(config.name, "hourly");
-        assert_eq!(config.interval, Duration::hours(1));
+        assert_eq!(config.interval.fieldwise(), 1.hours().fieldwise());
         assert!(!config.paused);
     }
 
     #[test]
     fn pause_prevents_and_resume_reenables() {
-        let mut config = RotationConfig::every("test", Duration::minutes(5));
+        let mut config = RotationConfig::every("test", 5.minutes());
         config.pause();
         assert!(config.paused);
         config.resume();
@@ -148,7 +149,7 @@ mod tests {
             counter_clone.fetch_add(1, Ordering::SeqCst);
             Ok(())
         });
-        let config = RotationConfig::every("test", Duration::hours(24));
+        let config = RotationConfig::every("test", 24.hours());
         let scheduler = RotationScheduler::new(config, callback);
         scheduler.trigger_now().unwrap();
         assert_eq!(counter.load(Ordering::SeqCst), 1);
@@ -157,14 +158,14 @@ mod tests {
     #[test]
     fn trigger_now_propagates_error() {
         let callback: RefreshCallback = Arc::new(|_| Err("simulated failure".into()));
-        let config = RotationConfig::every("test", Duration::hours(24));
+        let config = RotationConfig::every("test", 24.hours());
         let scheduler = RotationScheduler::new(config, callback);
         assert!(scheduler.trigger_now().is_err());
     }
 
     #[test]
     fn config_handle_allows_modification() {
-        let config = RotationConfig::every("test", Duration::hours(1));
+        let config = RotationConfig::every("test", 1.hours());
         let scheduler = RotationScheduler::new(config, Arc::new(|_| Ok(())));
         let handle = scheduler.config_handle();
         {

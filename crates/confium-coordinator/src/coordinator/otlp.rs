@@ -3,7 +3,7 @@
 //! Converts tracing spans to OTLP-compatible JSON for export to
 //! Jaeger, Zipkin, or any OTLP-compatible backend.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// An OTLP span — OpenTelemetry-compatible trace span.
@@ -13,8 +13,8 @@ pub struct OtlpSpan {
     pub span_id: String,
     pub parent_span_id: Option<String>,
     pub name: String,
-    pub start_time: DateTime<Utc>,
-    pub end_time: DateTime<Utc>,
+    pub start_time: Timestamp,
+    pub end_time: Timestamp,
     pub attributes: Vec<OtlpAttribute>,
     pub status: OtlpStatus,
 }
@@ -87,8 +87,8 @@ pub fn build_span(
     trace_id: &str,
     span_id: &str,
     name: &str,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+    start: Timestamp,
+    end: Timestamp,
     attributes: Vec<(&str, &str)>,
 ) -> OtlpSpan {
     OtlpSpan {
@@ -146,7 +146,14 @@ mod tests {
 
     #[test]
     fn span_has_trace_id() {
-        let span = build_span("trace-1", "span-1", "test", Utc::now(), Utc::now(), vec![]);
+        let span = build_span(
+            "trace-1",
+            "span-1",
+            "test",
+            Timestamp::now(),
+            Timestamp::now(),
+            vec![],
+        );
         assert_eq!(span.trace_id, "trace-1");
         assert_eq!(span.span_id, "span-1");
     }
@@ -157,8 +164,8 @@ mod tests {
             "t",
             "s",
             "n",
-            Utc::now(),
-            Utc::now(),
+            Timestamp::now(),
+            Timestamp::now(),
             vec![("key1", "val1"), ("key2", "val2")],
         );
         assert_eq!(span.attributes.len(), 2);
@@ -181,7 +188,7 @@ mod tests {
 
     #[test]
     fn export_batch_serializes() {
-        let span = build_span("t", "s", "n", Utc::now(), Utc::now(), vec![]);
+        let span = build_span("t", "s", "n", Timestamp::now(), Timestamp::now(), vec![]);
         let batch = build_export_batch("confium-coord", "0.3.0", vec![span]);
         let json = serde_json::to_string(&batch).unwrap();
         assert!(json.contains("confium-coord"));
@@ -206,8 +213,8 @@ mod tests {
             "t1",
             "s1",
             "operation",
-            Utc::now(),
-            Utc::now(),
+            Timestamp::now(),
+            Timestamp::now(),
             vec![("a", "b")],
         );
         let json = serde_json::to_string(&span).unwrap();

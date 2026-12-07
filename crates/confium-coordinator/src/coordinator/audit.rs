@@ -1,14 +1,14 @@
 //! Audit log for coordinator sessions.
 
 use crate::coordinator::session::{SessionId, SignerId};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A single audit log entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditEntry {
     /// When the event occurred.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Type of event.
     pub event: AuditEvent,
     /// Session involved.
@@ -62,7 +62,7 @@ impl AuditLog {
     /// Append an entry.
     pub fn append(&mut self, session_id: impl Into<SessionId>, event: AuditEvent) {
         self.entries.push(AuditEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event,
             session_id: session_id.into(),
         });
@@ -116,11 +116,7 @@ impl AuditLog {
     }
 
     /// All events within a time range (inclusive).
-    pub fn query_by_time_range(
-        &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-    ) -> Vec<&AuditEntry> {
+    pub fn query_by_time_range(&self, start: Timestamp, end: Timestamp) -> Vec<&AuditEntry> {
         self.query(&AuditQuery {
             time_start: Some(start),
             time_end: Some(end),
@@ -140,9 +136,9 @@ pub struct AuditQuery {
     /// Filter by event type name (e.g., "session_created", "aggregated").
     pub event_type: Option<String>,
     /// Filter: events at or after this time.
-    pub time_start: Option<DateTime<Utc>>,
+    pub time_start: Option<Timestamp>,
     /// Filter: events at or before this time.
-    pub time_end: Option<DateTime<Utc>>,
+    pub time_end: Option<Timestamp>,
 }
 
 impl AuditQuery {
@@ -209,6 +205,7 @@ impl AuditEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::ToSpan;
 
     #[test]
     fn append_and_query() {
@@ -285,13 +282,13 @@ mod tests {
         let mut log = AuditLog::new();
         log.append("s1", AuditEvent::Aggregated);
         std::thread::sleep(std::time::Duration::from_millis(10));
-        let mid = Utc::now();
+        let mid = Timestamp::now();
         std::thread::sleep(std::time::Duration::from_millis(10));
         log.append("s2", AuditEvent::Aggregated);
 
-        let before = log.query_by_time_range(Utc::now() - chrono::Duration::minutes(1), mid);
+        let before = log.query_by_time_range(Timestamp::now() - 1.minutes(), mid);
         assert_eq!(before.len(), 1);
-        let after = log.query_by_time_range(mid, Utc::now() + chrono::Duration::minutes(1));
+        let after = log.query_by_time_range(mid, Timestamp::now() + 1.minutes());
         assert_eq!(after.len(), 1);
     }
 
@@ -340,7 +337,7 @@ mod tests {
     #[test]
     fn involves_signer_checks_all_event_types() {
         let entry = AuditEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event: AuditEvent::SessionCreated {
                 requested_by: "alice".into(),
                 quorum_id: "q".into(),

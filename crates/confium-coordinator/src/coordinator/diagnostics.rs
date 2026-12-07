@@ -1,6 +1,6 @@
 //! Coordinator diagnostics — self-health report generation.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A comprehensive diagnostics report.
@@ -9,9 +9,9 @@ pub struct DiagnosticsReport {
     /// Build version.
     pub version: String,
     /// When the coordinator started.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// When this report was generated.
-    pub generated_at: DateTime<Utc>,
+    pub generated_at: Timestamp,
     /// Uptime in seconds.
     pub uptime_seconds: i64,
     /// Active session count.
@@ -41,7 +41,7 @@ impl DiagnosticsReport {
     #[allow(clippy::too_many_arguments)]
     pub fn generate(
         version: &str,
-        started_at: DateTime<Utc>,
+        started_at: Timestamp,
         active_sessions: usize,
         total_created: u64,
         total_completed: u64,
@@ -50,8 +50,9 @@ impl DiagnosticsReport {
         aggregations_attempted: u64,
         aggregations_failed: u64,
     ) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let uptime = now - started_at;
+        let uptime_seconds = now.as_second() - started_at.as_second();
         let success_rate = if aggregations_attempted > 0 {
             1.0 - (aggregations_failed as f64 / aggregations_attempted as f64)
         } else {
@@ -71,8 +72,8 @@ impl DiagnosticsReport {
         if registered_signers == 0 && total_created > 0 {
             warnings.push("No registered signers but sessions exist".into());
         }
-        if uptime > Duration::zero() && total_created > 0 {
-            let sessions_per_hour = total_created as f64 / (uptime.num_seconds() as f64 / 3600.0);
+        if !uptime.is_zero() && total_created > 0 {
+            let sessions_per_hour = total_created as f64 / (uptime_seconds as f64 / 3600.0);
             if sessions_per_hour > 1000.0 {
                 warnings.push(format!(
                     "{:.0} sessions/hour (high load)",
@@ -85,7 +86,7 @@ impl DiagnosticsReport {
             version: version.into(),
             started_at,
             generated_at: now,
-            uptime_seconds: uptime.num_seconds(),
+            uptime_seconds,
             active_sessions,
             total_sessions_created: total_created,
             total_sessions_completed: total_completed,
@@ -118,6 +119,7 @@ fn estimate_memory_usage(active_sessions: usize, registered_signers: usize) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::ToSpan;
 
     fn make_report(
         active: usize,
@@ -129,7 +131,7 @@ mod tests {
     ) -> DiagnosticsReport {
         DiagnosticsReport::generate(
             "0.3.0",
-            Utc::now() - Duration::minutes(10),
+            Timestamp::now() - 10.minutes(),
             active,
             created,
             completed,

@@ -1,6 +1,6 @@
 //! Server request log — structured per-request logging.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -8,7 +8,7 @@ use std::sync::Mutex;
 /// A single request log entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestLogEntry {
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub request_type: String,
     pub session_id: Option<String>,
     pub signer_id: Option<String>,
@@ -87,7 +87,7 @@ impl RequestTimer {
 
     pub fn finish(self, log: &RequestLog, success: bool, error: Option<String>) {
         log.log(RequestLogEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             request_type: self.request_type,
             session_id: None,
             signer_id: None,
@@ -115,7 +115,7 @@ mod tests {
     fn log_and_retrieve() {
         let log = RequestLog::new(100);
         log.log(RequestLogEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             request_type: "test".into(),
             session_id: None,
             signer_id: None,
@@ -133,7 +133,7 @@ mod tests {
         let log = RequestLog::new(3);
         for i in 0..5 {
             log.log(RequestLogEntry {
-                timestamp: Utc::now(),
+                timestamp: Timestamp::now(),
                 request_type: format!("req-{i}"),
                 session_id: None,
                 signer_id: None,
@@ -151,7 +151,7 @@ mod tests {
     fn error_count() {
         let log = RequestLog::new(100);
         log.log(RequestLogEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             request_type: "a".into(),
             session_id: None,
             signer_id: None,
@@ -162,7 +162,7 @@ mod tests {
             bytes_out: 0,
         });
         log.log(RequestLogEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             request_type: "b".into(),
             session_id: None,
             signer_id: None,
@@ -180,7 +180,7 @@ mod tests {
         let log = RequestLog::new(100);
         for d in [100u64, 200, 300] {
             log.log(RequestLogEntry {
-                timestamp: Utc::now(),
+                timestamp: Timestamp::now(),
                 request_type: "x".into(),
                 session_id: None,
                 signer_id: None,
@@ -208,7 +208,7 @@ mod tests {
     fn clear_empties() {
         let log = RequestLog::new(100);
         log.log(RequestLogEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             request_type: "x".into(),
             session_id: None,
             signer_id: None,
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn entry_serializes() {
         let entry = RequestLogEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             request_type: "test".into(),
             session_id: Some("s1".into()),
             signer_id: Some("a".into()),

@@ -15,7 +15,7 @@ pub struct MarketplaceEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegistryInfo {
     pub registry_name: String,
-    pub published_at: chrono::DateTime<chrono::Utc>,
+    pub published_at: jiff::Timestamp,
     pub download_count: u64,
     pub featured: bool,
 }
@@ -89,7 +89,7 @@ mod tests {
             },
             registry: RegistryInfo {
                 registry_name: "official".into(),
-                published_at: chrono::Utc::now(),
+                published_at: jiff::Timestamp::now(),
                 download_count: 100,
                 featured: false,
             },

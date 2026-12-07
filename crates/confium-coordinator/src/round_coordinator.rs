@@ -8,7 +8,7 @@
 //! The [`RoundCoordinator`] tracks which signers have responded in
 //! each round and advances when the threshold is met.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -68,7 +68,7 @@ pub struct RoundState {
     /// Signers who have responded in this round.
     pub responded: HashSet<String>,
     /// When this round started.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// Round data collected so far (opaque bytes per signer).
     pub round_data: Vec<(String, Vec<u8>)>,
 }
@@ -78,7 +78,7 @@ impl RoundState {
         Self {
             round,
             responded: HashSet::new(),
-            started_at: Utc::now(),
+            started_at: Timestamp::now(),
             round_data: Vec::new(),
         }
     }
