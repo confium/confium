@@ -1,4 +1,4 @@
-//! FIPS 204 polynomial arithmetic over R_q = Z_q[X]/(X^256 + 1).
+//! FIPS 204 polynomial arithmetic over R_q = Z_q\[X\]/(X^256 + 1).
 //!
 //! The `ml-dsa` crate does not expose its internal lattice arithmetic,
 //! so this module re-implements the operations the threshold protocol

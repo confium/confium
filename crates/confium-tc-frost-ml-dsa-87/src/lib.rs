@@ -11,7 +11,7 @@
 //!
 //! # Research status
 //!
-//! No production claims; see [`SECURITY`](confium_tc_ml_dsa::SECURITY)
+//! No production claims; see [`confium_tc_ml_dsa::SECURITY`]
 //! for the trust model, the aggregate-leakage analysis, and the
 //! differences from the published threshold-lattice literature. Do not
 //! use this crate to sign RNP releases.
