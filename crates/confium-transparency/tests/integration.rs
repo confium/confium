@@ -9,7 +9,7 @@ use confium_transparency::{
 fn make_entry(seq: u64, hash_byte: u8) -> MerkleEntry {
     let mut e = MerkleEntry::new(seq, ArtifactType::CertificateIssuance, [hash_byte; 32]);
     // Make timestamps deterministic for tests that compare roots.
-    e.timestamp = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 1, 1, 0, 0, 0).unwrap();
+    e.timestamp = "2026-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap();
     e
 }
 
@@ -82,5 +82,5 @@ fn out_of_range_lookup_fails() {
 fn timestamp_is_set_on_construction() {
     let entry = make_entry(0, 0);
     // Constructed entry has fixed timestamp in our test helper.
-    assert_eq!(entry.timestamp.timestamp(), 1767225600);
+    assert_eq!(entry.timestamp.as_second(), 1767225600);
 }

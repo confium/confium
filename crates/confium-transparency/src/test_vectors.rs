@@ -8,6 +8,7 @@
 
 use crate::entry::{ArtifactType, MerkleEntry};
 use crate::merkle::{Hash, InclusionProof, MerkleTree};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A single test vector entry.
@@ -48,9 +49,7 @@ pub struct ProofStepJson {
 /// a known epoch value for reproducibility.
 pub fn generate_vector(n: u64) -> TestVector {
     let mut tree = MerkleTree::new();
-    let fixed_time = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let fixed_time: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
 
     for i in 0..n {
         let mut entry = MerkleEntry::new(i, ArtifactType::ThresholdSignature, [i as u8; 32]);
@@ -104,9 +103,7 @@ pub fn generate_suite() -> Vec<TestVector> {
 pub fn verify_vector(vector: &TestVector) -> Result<(), String> {
     let root = decode_hash(&vector.expected_root_hex)?;
     let mut tree = MerkleTree::new();
-    let fixed_time = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-        .unwrap()
-        .with_timezone(&chrono::Utc);
+    let fixed_time: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
 
     for (i, hash_hex) in vector.artifact_hashes_hex.iter().enumerate() {
         let hash = decode_hash(hash_hex)?;

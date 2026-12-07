@@ -1567,11 +1567,11 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "chrono",
  "clap",
  "confium-pki",
  "confium-transparency",
  "hex",
+ "jiff",
  "parking_lot 0.12.5",
  "rusqlite",
  "serde",
@@ -1673,9 +1673,9 @@ dependencies = [
 name = "confium-observability"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "hex",
  "hmac",
+ "jiff",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
@@ -2154,9 +2154,9 @@ dependencies = [
 name = "confium-transparency"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "criterion",
  "hex",
+ "jiff",
  "proptest",
  "serde",
  "serde_json",

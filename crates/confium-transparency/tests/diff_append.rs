@@ -14,7 +14,7 @@ fn pinned(i: u64) -> MerkleEntry {
         ArtifactType::CertificateIssuance,
         [(i as u8).wrapping_mul(7); 32],
     );
-    e.timestamp = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 1, 1, 0, 0, 0).unwrap();
+    e.timestamp = "2026-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap();
     e
 }
 

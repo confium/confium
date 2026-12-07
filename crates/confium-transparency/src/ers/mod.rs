@@ -13,7 +13,7 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)] // TODO: document before 1.0
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -52,7 +52,7 @@ pub struct ArchiveTimeStampSequence {
     /// The RFC 3161 timestamp token.
     pub time_stamp: TimeStamp,
     /// When the timestamp was applied.
-    pub applied_at: DateTime<Utc>,
+    pub applied_at: Timestamp,
 }
 
 /// An RFC 3161 timestamp token.
@@ -156,7 +156,7 @@ pub fn verify_evidence_record(
 ) -> Result<ErsVerificationResult, ErsError> {
     let mut sequences = Vec::with_capacity(record.archive_time_stamp_sequences.len());
     let mut all_valid = record.digest_algorithms.len() == record.archive_time_stamp_sequences.len();
-    let mut prev_applied_at: Option<DateTime<Utc>> = None;
+    let mut prev_applied_at: Option<Timestamp> = None;
 
     for (i, seq) in record.archive_time_stamp_sequences.iter().enumerate() {
         let algorithm = record.digest_algorithms.get(i);
@@ -215,7 +215,7 @@ pub fn build_initial_evidence_record(
         sequence_number: 0,
         reduced_hash_tree: vec![artifact_hash],
         time_stamp: ts,
-        applied_at: Utc::now(),
+        applied_at: Timestamp::now(),
     };
     EvidenceRecord {
         version: 1,
@@ -243,7 +243,7 @@ pub fn renew_evidence_record(
         sequence_number: next_seq,
         reduced_hash_tree: vec![new_artifact_hash],
         time_stamp: ts,
-        applied_at: Utc::now(),
+        applied_at: Timestamp::now(),
     };
     existing.digest_algorithms.push(new_algorithm);
     existing.archive_time_stamp_sequences.push(seq);
@@ -257,6 +257,7 @@ pub fn renewal_count(record: &EvidenceRecord) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::SignedDuration;
 
     #[test]
     fn build_initial_record() {
@@ -339,7 +340,7 @@ mod tests {
         let mut r =
             build_initial_evidence_record(sha256(artifact), HashAlgorithm::Sha256, "tsa", vec![]);
         // Second sequence with an earlier applied_at.
-        let earlier = Utc::now() - chrono::Duration::days(365);
+        let earlier = Timestamp::now() - SignedDuration::from_hours(24 * 365);
         r.archive_time_stamp_sequences
             .push(ArchiveTimeStampSequence {
                 sequence_number: 1,
