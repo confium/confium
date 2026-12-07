@@ -50,6 +50,8 @@
 //! in the clear) rather than a Paillier-based homomorphic MtA, matching
 //! the GG18 crate's deferred-Paillier approach.
 
+pub mod curve;
+pub mod dealer;
 pub mod e2e_signing;
 pub mod error;
 pub mod gg18_e2e;
@@ -70,11 +72,30 @@ pub mod vss;
 #[cfg(test)]
 mod props;
 
-pub use scheme::{Cmp20EcdsaP256, Cmp20EcdsaP256Sign};
+pub use curve::Cmp20Curve;
+pub use dealer::{DealerDkg, DealerDkgP256, DealerDkgP384};
+pub use keygen::{Cmp20Dkg, Cmp20DkgP256, Cmp20DkgP384};
+pub use scheme::{
+    Cmp20DealerP256, Cmp20DealerP384, Cmp20EcdsaP256, Cmp20EcdsaP256Sign, Cmp20EcdsaP384,
+    Cmp20EcdsaP384Sign,
+};
 pub use share::Cmp20Share;
+pub use sign::{Cmp20Sign, Cmp20SignP256, Cmp20SignP384};
 
 /// Canonical scheme name for CMP20 DKG over P-256.
 pub const DKG_SCHEME_NAME: &str = "CMP20-ECDSA-P256";
 
 /// Canonical scheme name for CMP20 signing over P-256.
 pub const SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-P256-SIGN";
+
+/// Canonical scheme name for dealer-based sharing of a P-256 scalar.
+pub const DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-P256-Dealer";
+
+/// Canonical scheme name for CMP20 DKG over P-384.
+pub const P384_DKG_SCHEME_NAME: &str = "CMP20-ECDSA-P384";
+
+/// Canonical scheme name for CMP20 signing over P-384.
+pub const P384_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-P384-SIGN";
+
+/// Canonical scheme name for dealer-based sharing of a P-384 scalar.
+pub const P384_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-P384-Dealer";

@@ -1969,12 +1969,14 @@ version = "0.10.2"
 dependencies = [
  "confium-tc",
  "crypto-bigint",
+ "ecdsa",
  "elliptic-curve",
  "getrandom 0.4.3",
  "inventory",
  "num-bigint",
  "num-traits",
  "p256",
+ "p384",
  "proptest",
  "rand 0.8.8",
  "rand_core 0.6.4",
@@ -4700,6 +4702,20 @@ dependencies = [
  "primefield",
  "primeorder",
  "serdect",
+ "sha2 0.11.1",
+]
+
+[[package]]
+name = "p384"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
+dependencies = [
+ "ecdsa",
+ "elliptic-curve",
+ "fiat-crypto 0.3.0",
+ "primefield",
+ "primeorder",
  "sha2 0.11.1",
 ]
 
