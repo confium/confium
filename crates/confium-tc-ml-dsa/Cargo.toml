@@ -1,0 +1,39 @@
+[package]
+name = "confium-tc-ml-dsa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Threshold ML-DSA (FIPS 204) — dealer sharing and T-of-N aggregation over ML-DSA-44/65/87 for Confium"
+documentation = "https://docs.rs/confium-tc-ml-dsa"
+keywords = ["crypto", "threshold", "ml-dsa", "pqc", "fips204"]
+
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc = { workspace = true }
+getrandom = { workspace = true }
+inventory = { workspace = true }
+ml-dsa = { workspace = true }
+shake = { workspace = true }
+thiserror = { workspace = true }
+typenum = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "aggregation"
+harness = false
+
+[lib]
+crate-type = ["rlib"]

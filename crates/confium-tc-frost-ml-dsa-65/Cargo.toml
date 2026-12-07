@@ -9,7 +9,7 @@ homepage.workspace = true
 repository.workspace = true
 categories.workspace = true
 readme = "README.md"
-description = "Threshold FROST over ML-DSA-65 (FIPS 204) for Confium"
+description = "Threshold ML-DSA-65 (FIPS 204) research scheme for Confium — façade over the parameterised confium-tc-ml-dsa core"
 documentation = "https://docs.rs/confium-tc-frost-ml-dsa-65"
 keywords = ["crypto", "frost", "ml-dsa", "pqc", "threshold"]
 
@@ -19,6 +19,8 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 
