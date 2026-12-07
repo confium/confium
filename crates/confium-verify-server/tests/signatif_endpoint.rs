@@ -5,6 +5,7 @@ use tower::ServiceExt;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use ed25519_dalek::Signer;
+use jiff::{SignedDuration, Timestamp};
 use rand_core::RngCore;
 
 use confium_signatif::artifact::TrustedArtifact;
@@ -51,8 +52,8 @@ fn fixture() -> serde_json::Value {
         .unwrap();
     let mut bundle = TrustAnchorBundle {
         bundle_version: "1".into(),
-        valid_from: chrono::Utc::now() - chrono::Duration::hours(1),
-        valid_until: chrono::Utc::now() + chrono::Duration::days(30),
+        valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+        valid_until: Timestamp::now() + SignedDuration::from_hours(30 * 24),
         roots: vec![confium_signatif::bundle::AnchorRoot {
             name: "root".into(),
             aggregate_key: root.public_key.clone(),
@@ -90,7 +91,7 @@ fn fixture() -> serde_json::Value {
         "options": {
             "transparency_included": true,
             "time_anchored": true,
-            "time_attested_at": chrono::Utc::now().to_rfc3339(),
+            "time_attested_at": Timestamp::now().to_string(),
             "accepted_labels": ["basic", "verified"],
         },
     })
