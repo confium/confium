@@ -11,13 +11,13 @@
 //! them in order.
 
 use crate::coordinator::session::SessionRequest;
-use chrono::{DateTime, Timelike, Utc};
+use jiff::{Timestamp, tz::TimeZone};
 
 /// Context provided to rules during evaluation.
 #[derive(Debug, Clone)]
 pub struct PolicyContext {
     /// Current time (injectable for testing).
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
     /// Active session count for the requesting quorum.
     pub quorum_active_sessions: usize,
 }
@@ -25,7 +25,7 @@ pub struct PolicyContext {
 impl Default for PolicyContext {
     fn default() -> Self {
         Self {
-            now: Utc::now(),
+            now: Timestamp::now(),
             quorum_active_sessions: 0,
         }
     }
@@ -123,7 +123,7 @@ pub struct TimeWindowRule {
 
 impl Rule for TimeWindowRule {
     fn evaluate(&self, _request: &SessionRequest, ctx: &PolicyContext) -> Result<(), PolicyDenial> {
-        let hour = ctx.now.hour();
+        let hour = ctx.now.to_zoned(TimeZone::UTC).hour() as u32;
         if hour >= self.start_hour && hour < self.end_hour {
             Ok(())
         } else {
@@ -199,6 +199,17 @@ mod tests {
     use super::*;
     use crate::coordinator::session::SessionRequest;
 
+    /// The current instant with the hour forced to `hour` (UTC).
+    fn now_with_hour(hour: i8) -> Timestamp {
+        Timestamp::now()
+            .to_zoned(TimeZone::UTC)
+            .with()
+            .hour(hour)
+            .build()
+            .unwrap()
+            .timestamp()
+    }
+
     fn make_request(threshold: u32, message: Vec<u8>) -> SessionRequest {
         SessionRequest {
             quorum_id: "test-quorum".into(),
@@ -227,7 +238,7 @@ mod tests {
         };
         let req = make_request(2, vec![0; 32]);
         let mut ctx = PolicyContext::default();
-        ctx.now = Utc::now().with_hour(12).unwrap();
+        ctx.now = now_with_hour(12);
         assert!(rule.evaluate(&req, &ctx).is_ok());
     }
 
@@ -239,7 +250,7 @@ mod tests {
         };
         let req = make_request(2, vec![0; 32]);
         let mut ctx = PolicyContext::default();
-        ctx.now = Utc::now().with_hour(23).unwrap();
+        ctx.now = now_with_hour(23);
         assert!(rule.evaluate(&req, &ctx).is_err());
     }
 

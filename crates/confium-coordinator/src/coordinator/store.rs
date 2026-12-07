@@ -22,7 +22,7 @@ pub struct SessionSnapshot {
     /// JSON-encoded session state.
     pub state_json: String,
     /// When the snapshot was taken.
-    pub snapshot_at: chrono::DateTime<chrono::Utc>,
+    pub snapshot_at: jiff::Timestamp,
 }
 
 /// Errors during store operations.
@@ -144,13 +144,12 @@ impl SessionStore for FileSessionStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
 
     fn make_snapshot(id: &str) -> SessionSnapshot {
         SessionSnapshot {
             session_id: id.into(),
             state_json: r#"{"state":"pending"}"#.into(),
-            snapshot_at: Utc::now(),
+            snapshot_at: jiff::Timestamp::now(),
         }
     }
 

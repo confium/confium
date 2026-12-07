@@ -47,7 +47,7 @@ impl AsyncSessionManager {
                             signer_id: signer,
                             bytes,
                             signer_signature: vec![0u8; 64],
-                            submitted_at: chrono::Utc::now(),
+                            submitted_at: jiff::Timestamp::now(),
                         },
                     );
                 }
@@ -59,7 +59,7 @@ impl AsyncSessionManager {
                             signer_id: signer,
                             bytes,
                             signer_signature: vec![0u8; 64],
-                            submitted_at: chrono::Utc::now(),
+                            submitted_at: jiff::Timestamp::now(),
                         },
                     );
                 }
@@ -68,12 +68,12 @@ impl AsyncSessionManager {
         }
     }
 
-    /// Asynchronously create a session.
+    /// Create a session in the background (non-blocking).
     pub fn create_session(&self, request: SessionRequest) {
         let _ = self.sender.send(AsyncOp::CreateSession(request));
     }
 
-    /// Asynchronously submit a commitment.
+    /// Submit a commitment in the background (non-blocking).
     pub fn submit_commitment(&self, session_id: &str, signer_id: &str, bytes: Vec<u8>) {
         let _ = self.sender.send(AsyncOp::SubmitCommitment(
             session_id.into(),
@@ -82,7 +82,7 @@ impl AsyncSessionManager {
         ));
     }
 
-    /// Asynchronously submit a share.
+    /// Submit a share in the background (non-blocking).
     pub fn submit_share(&self, session_id: &str, signer_id: &str, bytes: Vec<u8>) {
         let _ = self.sender.send(AsyncOp::SubmitShare(
             session_id.into(),

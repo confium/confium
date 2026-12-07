@@ -8,7 +8,7 @@
 use crate::coordinator::audit::AuditEvent;
 use crate::coordinator::coordinator::Coordinator;
 use crate::coordinator::session::SessionState;
-use chrono::Utc;
+use jiff::Timestamp;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -68,7 +68,7 @@ impl SessionReaper {
             .store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
-    /// Run one reaping pass synchronously. Returns the number of
+    /// Run one reaping pass inline (no background thread). Returns the number of
     /// sessions that were expired.
     pub fn reap_once(&self) -> usize {
         reap_expired_sessions(&self.coordinator)
@@ -77,7 +77,7 @@ impl SessionReaper {
 
 fn reap_expired_sessions(coordinator: &Arc<Mutex<Coordinator>>) -> usize {
     let mut coord = coordinator.lock().unwrap();
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     let pending: Vec<String> = coord
         .session_ids()

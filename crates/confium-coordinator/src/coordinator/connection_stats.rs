@@ -4,7 +4,7 @@
 //! activity, and error count for each connected signer. Queryable for
 //! monitoring dashboards and debugging.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -14,7 +14,7 @@ pub struct ConnectionStats {
     /// Signer identity.
     pub signer_id: String,
     /// When the connection was established.
-    pub connected_at: DateTime<Utc>,
+    pub connected_at: Timestamp,
     /// Total messages received from this signer.
     pub messages_received: u64,
     /// Total messages sent to this signer.
@@ -26,13 +26,13 @@ pub struct ConnectionStats {
     /// Number of errors encountered.
     pub error_count: u64,
     /// Last activity timestamp.
-    pub last_activity: DateTime<Utc>,
+    pub last_activity: Timestamp,
 }
 
 impl ConnectionStats {
     /// Create a new stats entry for a signer, connected now.
     pub fn new(signer_id: &str) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             signer_id: signer_id.into(),
             connected_at: now,
@@ -49,25 +49,25 @@ impl ConnectionStats {
     pub fn record_received(&mut self, bytes: u64) {
         self.messages_received += 1;
         self.bytes_received += bytes;
-        self.last_activity = Utc::now();
+        self.last_activity = Timestamp::now();
     }
 
     /// Record a sent message.
     pub fn record_sent(&mut self, bytes: u64) {
         self.messages_sent += 1;
         self.bytes_sent += bytes;
-        self.last_activity = Utc::now();
+        self.last_activity = Timestamp::now();
     }
 
     /// Record an error.
     pub fn record_error(&mut self) {
         self.error_count += 1;
-        self.last_activity = Utc::now();
+        self.last_activity = Timestamp::now();
     }
 
     /// Connection duration in seconds.
     pub fn connection_duration_secs(&self) -> i64 {
-        (Utc::now() - self.connected_at).num_seconds()
+        Timestamp::now().as_second() - self.connected_at.as_second()
     }
 
     /// Total messages (sent + received).

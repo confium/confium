@@ -51,7 +51,7 @@ pub struct ChaosTester {
 pub struct ChaosInjection {
     pub operation: String,
     pub mode: FailureMode,
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: jiff::Timestamp,
 }
 
 impl ChaosTester {
@@ -79,7 +79,7 @@ impl ChaosTester {
         self.injections.push(ChaosInjection {
             operation: operation.into(),
             mode,
-            timestamp: chrono::Utc::now(),
+            timestamp: jiff::Timestamp::now(),
         });
         mode
     }

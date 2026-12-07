@@ -1,6 +1,6 @@
 //! Async event-sourced store with batch writes and crash recovery.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::mpsc::{Sender, channel};
@@ -20,7 +20,7 @@ pub enum DomainEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AsyncEventEntry {
     pub sequence: u64,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub event: DomainEvent,
 }
 
@@ -42,10 +42,10 @@ impl AsyncEventStore {
             while let Ok(event) = rx.recv() {
                 sequence += 1;
                 // In production, this would batch-flush to disk
-                // For now, just process synchronously
+                // For now, just process inline
                 let entry = AsyncEventEntry {
                     sequence,
-                    timestamp: Utc::now(),
+                    timestamp: Timestamp::now(),
                     event,
                 };
                 // Simulate async I/O
@@ -251,7 +251,7 @@ mod tests {
         let mut proj = AsyncProjection::new();
         proj.apply(&AsyncEventEntry {
             sequence: 1,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event: DomainEvent::Created {
                 id: "a".into(),
                 payload: "1".into(),
@@ -259,7 +259,7 @@ mod tests {
         });
         proj.apply(&AsyncEventEntry {
             sequence: 2,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event: DomainEvent::Updated {
                 id: "a".into(),
                 payload: "2".into(),
@@ -273,7 +273,7 @@ mod tests {
         let mut proj = AsyncProjection::new();
         proj.apply(&AsyncEventEntry {
             sequence: 1,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event: DomainEvent::Created {
                 id: "a".into(),
                 payload: "x".into(),
@@ -281,7 +281,7 @@ mod tests {
         });
         proj.apply(&AsyncEventEntry {
             sequence: 2,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event: DomainEvent::Deleted { id: "a".into() },
         });
         assert!(proj.get("a").is_none());

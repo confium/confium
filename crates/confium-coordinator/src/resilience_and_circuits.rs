@@ -234,7 +234,7 @@ impl<T: Clone> DegradationCache<T> {
 pub struct WsSession {
     pub session_id: String,
     pub subscribers: Vec<String>,
-    pub last_update: chrono::DateTime<chrono::Utc>,
+    pub last_update: jiff::Timestamp,
 }
 
 pub struct WsCoordinator {
@@ -255,7 +255,7 @@ impl WsCoordinator {
             .or_insert_with(|| WsSession {
                 session_id: session_id.into(),
                 subscribers: Vec::new(),
-                last_update: chrono::Utc::now(),
+                last_update: jiff::Timestamp::now(),
             });
         if !session.subscribers.contains(&client_id.into()) {
             session.subscribers.push(client_id.into());
@@ -275,7 +275,7 @@ impl WsCoordinator {
     pub fn broadcast(&self, session_id: &str) -> Vec<String> {
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.get_mut(session_id) {
-            session.last_update = chrono::Utc::now();
+            session.last_update = jiff::Timestamp::now();
             return session.subscribers.clone();
         }
         Vec::new()

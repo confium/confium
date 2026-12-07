@@ -3,7 +3,7 @@
 //! Multiple coordinator instances elect a leader via term-based voting.
 //! The leader handles session creation; followers replicate state.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -40,7 +40,7 @@ pub struct ElectionState {
     pub current_term: u64,
     pub voted_for: Option<String>,
     pub leader_id: Option<String>,
-    pub last_heartbeat: DateTime<Utc>,
+    pub last_heartbeat: Timestamp,
     pub cluster_size: usize,
     pub votes_received: HashMap<String, bool>,
 }
@@ -53,7 +53,7 @@ impl ElectionState {
             current_term: 0,
             voted_for: None,
             leader_id: None,
-            last_heartbeat: Utc::now(),
+            last_heartbeat: Timestamp::now(),
             cluster_size,
             votes_received: HashMap::new(),
         }
@@ -64,7 +64,7 @@ impl ElectionState {
         self.current_term = term;
         self.leader_id = leader_id;
         self.voted_for = None;
-        self.last_heartbeat = Utc::now();
+        self.last_heartbeat = Timestamp::now();
         self.votes_received.clear();
     }
 
@@ -81,14 +81,14 @@ impl ElectionState {
         if votes >= majority {
             self.role = NodeRole::Leader;
             self.leader_id = Some(self.node_id.clone());
-            self.last_heartbeat = Utc::now();
+            self.last_heartbeat = Timestamp::now();
         }
     }
 
     pub fn become_leader(&mut self) {
         self.role = NodeRole::Leader;
         self.leader_id = Some(self.node_id.clone());
-        self.last_heartbeat = Utc::now();
+        self.last_heartbeat = Timestamp::now();
     }
 
     pub fn record_vote(&mut self, voter_id: &str, granted: bool) -> bool {

@@ -1,6 +1,6 @@
 //! Distributed lock manager — TTL-based leases with fencing tokens.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Span, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -11,8 +11,8 @@ pub struct Lease {
     pub resource: String,
     pub holder: String,
     pub fencing_token: u64,
-    pub acquired_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub acquired_at: Timestamp,
+    pub expires_at: Timestamp,
 }
 
 /// Thread-safe distributed lock manager (in-memory; production
@@ -32,9 +32,9 @@ impl DistributedLockManager {
 
     /// Try to acquire a lock. Returns the fencing token if acquired,
     /// or None if the resource is held by another holder.
-    pub fn try_acquire(&self, resource: &str, holder: &str, ttl: Duration) -> Option<u64> {
+    pub fn try_acquire(&self, resource: &str, holder: &str, ttl: Span) -> Option<u64> {
         let mut leases = self.leases.lock().unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         if let Some(existing) = leases.get(resource) {
             if existing.holder != holder && existing.expires_at > now {
@@ -72,13 +72,13 @@ impl DistributedLockManager {
     }
 
     /// Renew an existing lease. Returns the new expiry time.
-    pub fn renew(&self, resource: &str, holder: &str, ttl: Duration) -> Option<DateTime<Utc>> {
+    pub fn renew(&self, resource: &str, holder: &str, ttl: Span) -> Option<Timestamp> {
         let mut leases = self.leases.lock().unwrap();
         let lease = leases.get_mut(resource)?;
         if lease.holder != holder {
             return None;
         }
-        lease.expires_at = Utc::now() + ttl;
+        lease.expires_at = Timestamp::now() + ttl;
         Some(lease.expires_at)
     }
 
@@ -87,7 +87,7 @@ impl DistributedLockManager {
         let leases = self.leases.lock().unwrap();
         leases
             .get(resource)
-            .map(|l| l.expires_at > Utc::now())
+            .map(|l| l.expires_at > Timestamp::now())
             .unwrap_or(false)
     }
 
@@ -100,7 +100,7 @@ impl DistributedLockManager {
     /// Purge expired leases.
     pub fn purge_expired(&self) -> usize {
         let mut leases = self.leases.lock().unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
         let before = leases.len();
         leases.retain(|_, l| l.expires_at > now);
         before - leases.len()
@@ -109,7 +109,7 @@ impl DistributedLockManager {
     /// Number of active leases.
     pub fn active_count(&self) -> usize {
         let leases = self.leases.lock().unwrap();
-        let now = Utc::now();
+        let now = Timestamp::now();
         leases.values().filter(|l| l.expires_at > now).count()
     }
 }
@@ -123,11 +123,12 @@ impl Default for DistributedLockManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::ToSpan;
 
     #[test]
     fn acquire_returns_token() {
         let mgr = DistributedLockManager::new();
-        let token = mgr.try_acquire("res", "a", Duration::seconds(30));
+        let token = mgr.try_acquire("res", "a", 30.seconds());
         assert!(token.is_some());
         assert!(token.unwrap() > 0);
     }
@@ -135,23 +136,23 @@ mod tests {
     #[test]
     fn cannot_acquire_held_resource() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(30));
-        let token = mgr.try_acquire("res", "b", Duration::seconds(30));
+        mgr.try_acquire("res", "a", 30.seconds());
+        let token = mgr.try_acquire("res", "b", 30.seconds());
         assert!(token.is_none());
     }
 
     #[test]
     fn same_holder_can_reacquire() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(30));
-        let token = mgr.try_acquire("res", "a", Duration::seconds(30));
+        mgr.try_acquire("res", "a", 30.seconds());
+        let token = mgr.try_acquire("res", "a", 30.seconds());
         assert!(token.is_some());
     }
 
     #[test]
     fn release_by_holder() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(30));
+        mgr.try_acquire("res", "a", 30.seconds());
         assert!(mgr.release("res", "a"));
         assert!(!mgr.is_locked("res"));
     }
@@ -159,48 +160,48 @@ mod tests {
     #[test]
     fn release_by_wrong_holder_fails() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(30));
+        mgr.try_acquire("res", "a", 30.seconds());
         assert!(!mgr.release("res", "b"));
     }
 
     #[test]
     fn renew_extends_lease() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(10));
-        let new_expiry = mgr.renew("res", "a", Duration::seconds(60));
+        mgr.try_acquire("res", "a", 10.seconds());
+        let new_expiry = mgr.renew("res", "a", 60.seconds());
         assert!(new_expiry.is_some());
     }
 
     #[test]
     fn renew_wrong_holder_fails() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(10));
-        assert!(mgr.renew("res", "b", Duration::seconds(60)).is_none());
+        mgr.try_acquire("res", "a", 10.seconds());
+        assert!(mgr.renew("res", "b", 60.seconds()).is_none());
     }
 
     #[test]
     fn fencing_tokens_monotonic() {
         let mgr = DistributedLockManager::new();
-        let t1 = mgr.try_acquire("r1", "a", Duration::seconds(30)).unwrap();
+        let t1 = mgr.try_acquire("r1", "a", 30.seconds()).unwrap();
         mgr.release("r1", "a");
-        let t2 = mgr.try_acquire("r2", "a", Duration::seconds(30)).unwrap();
+        let t2 = mgr.try_acquire("r2", "a", 30.seconds()).unwrap();
         assert!(t2 > t1);
     }
 
     #[test]
     fn expired_lease_can_be_acquired() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "a", Duration::seconds(-1)); // already expired
+        mgr.try_acquire("res", "a", (-1).seconds()); // already expired
         assert!(!mgr.is_locked("res"));
-        let token = mgr.try_acquire("res", "b", Duration::seconds(30));
+        let token = mgr.try_acquire("res", "b", 30.seconds());
         assert!(token.is_some());
     }
 
     #[test]
     fn purge_expired_removes_stale() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("r1", "a", Duration::seconds(-1)); // expired
-        mgr.try_acquire("r2", "b", Duration::seconds(30));
+        mgr.try_acquire("r1", "a", (-1).seconds()); // expired
+        mgr.try_acquire("r2", "b", 30.seconds());
         assert_eq!(mgr.purge_expired(), 1);
         assert_eq!(mgr.active_count(), 1);
     }
@@ -208,7 +209,7 @@ mod tests {
     #[test]
     fn holder_returns_current() {
         let mgr = DistributedLockManager::new();
-        mgr.try_acquire("res", "alice", Duration::seconds(30));
+        mgr.try_acquire("res", "alice", 30.seconds());
         assert_eq!(mgr.holder("res").as_deref(), Some("alice"));
     }
 }

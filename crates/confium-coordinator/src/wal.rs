@@ -20,7 +20,7 @@ pub struct WalEntry {
     /// The state transition.
     pub transition: StateTransition,
     /// When the entry was recorded.
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: jiff::Timestamp,
 }
 
 /// A session state transition.
@@ -83,7 +83,7 @@ impl SessionWal {
             seq,
             session_id: session_id.into(),
             transition,
-            timestamp: chrono::Utc::now(),
+            timestamp: jiff::Timestamp::now(),
         };
         let json = serde_json::to_string(&entry)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
