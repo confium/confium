@@ -1,5 +1,6 @@
 //! Identity-based encryption + OCSP responder + ACME integration.
 
+use jiff::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -61,7 +62,7 @@ pub fn ibe_decrypt(ciphertext: &IbeCiphertext, identity_key: &[u8]) -> Option<Ve
 pub enum OcspStatus {
     Good,
     Revoked {
-        revocation_time: chrono::DateTime<chrono::Utc>,
+        revocation_time: Timestamp,
         reason: String,
     },
     Unknown,
@@ -72,8 +73,8 @@ pub enum OcspStatus {
 pub struct OcspResponse {
     pub cert_id_hex: String,
     pub status: OcspStatus,
-    pub this_update: chrono::DateTime<chrono::Utc>,
-    pub next_update: chrono::DateTime<chrono::Utc>,
+    pub this_update: Timestamp,
+    pub next_update: Timestamp,
     pub responder_id: String,
 }
 
@@ -99,7 +100,7 @@ impl OcspResponder {
         self.statuses.lock().unwrap().insert(
             cert_id.into(),
             OcspStatus::Revoked {
-                revocation_time: chrono::Utc::now(),
+                revocation_time: Timestamp::now(),
                 reason: reason.into(),
             },
         );
@@ -113,12 +114,12 @@ impl OcspResponder {
             .get(cert_id)
             .cloned()
             .unwrap_or(OcspStatus::Unknown);
-        let now = chrono::Utc::now();
+        let now = Timestamp::now();
         OcspResponse {
             cert_id_hex: cert_id.into(),
             status,
             this_update: now,
-            next_update: now + chrono::Duration::hours(24),
+            next_update: now + 24.hours(),
             responder_id: "confium-ocsp".into(),
         }
     }

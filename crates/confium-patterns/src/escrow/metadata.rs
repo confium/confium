@@ -1,13 +1,13 @@
 //! Escrow metadata.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Metadata about an escrowed key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EscrowMetadata {
     /// When the key was escrowed.
-    pub escrowed_at: DateTime<Utc>,
+    pub escrowed_at: Timestamp,
     /// Who escrowed it (actor ID).
     pub escrowed_by: String,
     /// Identifier for the escrowed key.
@@ -33,7 +33,7 @@ impl EscrowMetadata {
         threshold: u32,
     ) -> Self {
         Self {
-            escrowed_at: Utc::now(),
+            escrowed_at: Timestamp::now(),
             escrowed_by: escrowed_by.into(),
             key_id: key_id.into(),
             key_type: key_type.into(),

@@ -39,7 +39,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 x509-cert = { workspace = true }
 der = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 data-encoding = { workspace = true }
 sha2 = { workspace = true }
 

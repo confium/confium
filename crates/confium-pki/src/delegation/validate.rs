@@ -68,7 +68,7 @@ fn operations_match(allowed: &Operation, proposed: &Operation) -> bool {
 mod tests {
     use super::*;
     use crate::delegation::operation::{SignCertSpec, SignDocSpec};
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     #[test]
     fn permitted_operation_with_satisfied_constraints() {
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn time_bound_constraint_works() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let scope = DelegationScope::new()
             .allow_operation(Operation::SignCert(SignCertSpec::default()))
             .constrain(Constraint::TimeBound {

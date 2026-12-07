@@ -4,9 +4,9 @@
 //! Confium-specific helpers (DER/PEM, fingerprint).
 
 use crate::result::{PathFailure, VerificationResult};
-use chrono::{DateTime, Utc};
 use data_encoding::HEXLOWER;
 use der::Decode;
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 
 /// A parsed X.509 v3 certificate.
@@ -106,20 +106,22 @@ impl Certificate {
             .to_date_time()
     }
 
-    /// Not-before as a chrono `DateTime<Utc>`.
-    pub fn not_before_chrono(&self) -> DateTime<Utc> {
-        chrono::DateTime::from(self.not_before().to_system_time())
+    /// Not-before as a jiff [`Timestamp`].
+    pub fn not_before_timestamp(&self) -> Timestamp {
+        Timestamp::try_from(self.not_before().to_system_time())
+            .expect("X.509 validity bounds are within the jiff::Timestamp range")
     }
 
-    /// Not-after as a chrono `DateTime<Utc>`.
-    pub fn not_after_chrono(&self) -> DateTime<Utc> {
-        chrono::DateTime::from(self.not_after().to_system_time())
+    /// Not-after as a jiff [`Timestamp`].
+    pub fn not_after_timestamp(&self) -> Timestamp {
+        Timestamp::try_from(self.not_after().to_system_time())
+            .expect("X.509 validity bounds are within the jiff::Timestamp range")
     }
 
     /// Whether the certificate is within its validity window at the given instant.
-    pub fn is_within_validity(&self, now: DateTime<Utc>) -> bool {
-        let nb = self.not_before_chrono();
-        let na = self.not_after_chrono();
+    pub fn is_within_validity(&self, now: Timestamp) -> bool {
+        let nb = self.not_before_timestamp();
+        let na = self.not_after_timestamp();
         now >= nb && now <= na
     }
 
@@ -176,12 +178,12 @@ impl CertificateSigningRequest {
 }
 
 /// Quick helper for path validation — checks time validity of the leaf only.
-pub fn quick_check_leaf_validity(cert: &Certificate, now: DateTime<Utc>) -> VerificationResult {
+pub fn quick_check_leaf_validity(cert: &Certificate, now: Timestamp) -> VerificationResult {
     let mut checks = Vec::new();
     let mut valid = true;
 
-    let nb = cert.not_before_chrono();
-    let na = cert.not_after_chrono();
+    let nb = cert.not_before_timestamp();
+    let na = cert.not_after_timestamp();
 
     if now < nb {
         checks.push(PathFailure::NotYetValid);

@@ -1,7 +1,7 @@
 //! Submission lifecycle.
 
 use crate::revocation::revocation_blob::RevocationBlob;
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
 /// A revocation submission.
@@ -12,13 +12,13 @@ pub struct Submission {
     /// The blob being processed.
     pub blob: RevocationBlob,
     /// When the submission was first received.
-    pub submitted_at: DateTime<Utc>,
+    pub submitted_at: Timestamp,
     /// Current state.
     pub state: SubmissionState,
     /// When the first confirmation was sent (if any).
-    pub first_confirmation_at: Option<DateTime<Utc>>,
+    pub first_confirmation_at: Option<Timestamp>,
     /// 24-hour delay end time (if first confirmation received).
-    pub delay_until: Option<DateTime<Utc>>,
+    pub delay_until: Option<Timestamp>,
 }
 
 /// Submission state machine.
@@ -47,7 +47,7 @@ impl Submission {
         Self {
             id: id.into(),
             blob,
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
             state: SubmissionState::AwaitingEmailVerification,
             first_confirmation_at: None,
             delay_until: None,
@@ -59,9 +59,9 @@ impl Submission {
         if self.state != SubmissionState::AwaitingEmailVerification {
             return Err(format!("invalid state: {:?}", self.state));
         }
-        let now = Utc::now();
+        let now = Timestamp::now();
         self.first_confirmation_at = Some(now);
-        self.delay_until = Some(now + Duration::hours(24));
+        self.delay_until = Some(now + 24.hours());
         self.state = SubmissionState::FirstConfirmedDelay;
         Ok(())
     }
@@ -72,7 +72,7 @@ impl Submission {
             return Err(format!("invalid state: {:?}", self.state));
         }
         if let Some(until) = self.delay_until {
-            if Utc::now() < until {
+            if Timestamp::now() < until {
                 return Err("24h delay not yet elapsed".into());
             }
         }
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(sub.state, SubmissionState::FirstConfirmedDelay);
 
         // Mock delay elapsed
-        sub.delay_until = Some(Utc::now() - Duration::hours(1));
+        sub.delay_until = Some(Timestamp::now() - 1.hours());
         sub.confirm_second().unwrap();
         assert_eq!(sub.state, SubmissionState::SecondConfirmed);
 
@@ -151,7 +151,7 @@ mod tests {
         let mut sub = Submission::new("sub-2", sample_blob());
         sub.confirm_first().unwrap();
         // Set delay to future
-        sub.delay_until = Some(Utc::now() + Duration::hours(24));
+        sub.delay_until = Some(Timestamp::now() + 24.hours());
         let result = sub.confirm_second();
         assert!(result.is_err());
     }

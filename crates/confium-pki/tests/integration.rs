@@ -3,7 +3,6 @@
 //! Verifies that all four submodules (cert, delegation, cms, xmldsig)
 //! work together via the public API.
 
-use chrono::Utc;
 use confium_pki::{
     PathFailure,
     // Result
@@ -17,6 +16,7 @@ use confium_pki::{
         Constraint, DelegationScope, Operation, ScopeValue, SignCertSpec, validate_delegation,
     },
 };
+use jiff::{Timestamp, ToSpan};
 
 #[test]
 fn verification_result_aggregates_across_concerns() {
@@ -42,13 +42,13 @@ fn delegation_scope_can_reference_cert_types() {
             model_id: "FM-2026-A".into(),
         })
         .constrain(Constraint::TimeBound {
-            not_before: Utc::now(),
-            not_after: Utc::now() + chrono::Duration::days(365),
+            not_before: Timestamp::now(),
+            not_after: Timestamp::now() + (365 * 24).hours(),
         });
 
     let values = vec![
         ScopeValue::ModelId("FM-2026-A"),
-        ScopeValue::Time(Utc::now()),
+        ScopeValue::Time(Timestamp::now()),
     ];
     let result = validate_delegation(
         &scope,

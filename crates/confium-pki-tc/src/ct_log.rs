@@ -4,7 +4,7 @@
 //! auditability. CT logs (RFC 6962) provide append-only proof of
 //! certificate issuance.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A CT log entry to be submitted.
@@ -15,7 +15,7 @@ pub struct CtEntry {
     /// Issuer name.
     pub issuer: String,
     /// Submission timestamp.
-    pub submitted_at: DateTime<Utc>,
+    pub submitted_at: Timestamp,
     /// Optional signature (e.g., from threshold key).
     pub signature_hex: Option<String>,
 }
@@ -118,7 +118,7 @@ mod tests {
         CtEntry {
             cert_hash_hex: hash.into(),
             issuer: "confium-test".into(),
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
             signature_hex: Some("sig".into()),
         }
     }
