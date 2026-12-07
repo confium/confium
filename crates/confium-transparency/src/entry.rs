@@ -1,6 +1,6 @@
 //! Transparency log entries.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -93,7 +93,7 @@ pub struct MerkleEntry {
     /// Monotonically increasing sequence number.
     pub sequence: u64,
     /// When the entry was appended.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Type of artifact.
     pub artifact_type: ArtifactType,
     /// SHA-256 hash of the artifact being recorded.
@@ -108,7 +108,7 @@ impl MerkleEntry {
     pub fn new(sequence: u64, artifact_type: ArtifactType, artifact_hash: [u8; 32]) -> Self {
         Self {
             sequence,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             artifact_type,
             artifact_hash,
             metadata: serde_json::Value::Null,
@@ -119,8 +119,11 @@ impl MerkleEntry {
     pub fn entry_hash(&self) -> [u8; 32] {
         let mut hasher = Sha256::new();
         hasher.update(self.sequence.to_le_bytes());
-        // Encode timestamp as a fixed-size byte sequence
-        let ts_micros = self.timestamp.timestamp_micros();
+        // Encode timestamp as a fixed-size byte sequence.
+        // `as_microsecond()` returns whole microseconds since the Unix
+        // epoch (i64) — byte-identical to the historical encoding, so
+        // previously published leaf hashes keep verifying.
+        let ts_micros = self.timestamp.as_microsecond();
         hasher.update(ts_micros.to_le_bytes());
         hasher.update(self.artifact_hash);
         let result = hasher.finalize();
@@ -140,7 +143,7 @@ mod tests {
         let e2 = MerkleEntry::new(1, ArtifactType::CertificateIssuance, [0u8; 32]);
         // Same content, but timestamp differs — hash will differ. Test that.
         // For deterministic hash test, set timestamp explicitly:
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut a = e1;
         let mut b = e2;
         a.timestamp = now;
@@ -150,7 +153,7 @@ mod tests {
 
     #[test]
     fn different_entries_different_hashes() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut e1 = MerkleEntry::new(1, ArtifactType::CertificateIssuance, [0u8; 32]);
         let mut e2 = MerkleEntry::new(2, ArtifactType::CertificateIssuance, [0u8; 32]);
         e1.timestamp = now;

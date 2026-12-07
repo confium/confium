@@ -12,7 +12,7 @@
 //! 3. Witness gossips the new head to peer witnesses
 //! 4. Peer witnesses verify and store the head
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -27,7 +27,7 @@ pub struct TreeHead {
     /// Root hash.
     pub root_hash: Hash,
     /// Timestamp when this head was produced.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 
 /// A witness that monitors a transparency log.
@@ -162,7 +162,7 @@ mod tests {
         let head = TreeHead {
             tree_size: 5,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head, &tree).unwrap();
         assert_eq!(w.head_count(), 1);
@@ -177,7 +177,7 @@ mod tests {
         let head1 = TreeHead {
             tree_size: 5,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head1, &tree).unwrap();
 
@@ -189,7 +189,7 @@ mod tests {
         let head2 = TreeHead {
             tree_size: 6,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head2, &tree).unwrap();
         assert_eq!(w.head_count(), 2);
@@ -203,7 +203,7 @@ mod tests {
         let head1 = TreeHead {
             tree_size: 5,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head1, &tree).unwrap();
 
@@ -211,7 +211,7 @@ mod tests {
         let head2 = TreeHead {
             tree_size: 10,
             root_hash: fake_root,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         let result = w.receive_head(head2, &tree);
         assert!(result.is_err());
@@ -225,7 +225,7 @@ mod tests {
         let head1 = TreeHead {
             tree_size: 1,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head1, &tree).unwrap();
 
@@ -237,7 +237,7 @@ mod tests {
         let head2 = TreeHead {
             tree_size: 2,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head2, &tree).unwrap();
 
@@ -249,7 +249,7 @@ mod tests {
         let head3 = TreeHead {
             tree_size: 3,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head3, &tree).unwrap();
 
@@ -269,7 +269,7 @@ mod tests {
         let head = TreeHead {
             tree_size: 5,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w1.receive_head(head, &tree).unwrap();
         w1.gossip_to(&mut w2, 5, &tree).unwrap();
@@ -292,7 +292,7 @@ mod tests {
         let head = TreeHead {
             tree_size: 5,
             root_hash: tree.root(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         };
         w.receive_head(head, &tree).unwrap();
         assert!(w.head_at(5).is_some());
