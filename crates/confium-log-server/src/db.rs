@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use confium_transparency::entry::ArtifactType;
+use jiff::Timestamp;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +30,7 @@ use serde::{Deserialize, Serialize};
 /// The sequence is the 0-based leaf index (rowid minus one).
 pub struct RebuildRow {
     pub sequence: u64,
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: Timestamp,
     pub artifact_type: ArtifactType,
     pub artifact_hash: [u8; 32],
 }
@@ -303,9 +304,9 @@ impl Database {
                 // Rowids are 1-based; the tree's leaf index is the
                 // 0-based position in append order.
                 sequence: i as u64,
-                timestamp: chrono::DateTime::parse_from_rfc3339(&timestamp)
-                    .with_context(|| format!("parsing timestamp at row {rowid}"))?
-                    .with_timezone(&chrono::Utc),
+                timestamp: timestamp
+                    .parse::<Timestamp>()
+                    .with_context(|| format!("parsing timestamp at row {rowid}"))?,
                 artifact_type: artifact_type
                     .parse()
                     .map_err(|e| anyhow!("artifact type at row {rowid}: {e}"))?,
@@ -332,7 +333,7 @@ impl Database {
                 hex::encode(root_hash),
                 ots_proof,
                 bitcoin_height.map(|h| h as i64),
-                chrono::Utc::now().to_rfc3339(),
+                Timestamp::now().to_string(),
             ],
         )?;
         Ok(())
@@ -375,7 +376,7 @@ impl Database {
                 hex::encode(root_hash),
                 witness_id,
                 signature,
-                chrono::Utc::now().to_rfc3339(),
+                Timestamp::now().to_string(),
             ],
         )?;
         Ok(())

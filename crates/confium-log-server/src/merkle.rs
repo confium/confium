@@ -11,6 +11,7 @@ use confium_transparency::{
     entry::{ArtifactType, MerkleEntry},
     merkle::{Hash, InclusionProof, MerkleError, MerkleTree},
 };
+use jiff::Timestamp;
 
 use crate::db::Database;
 
@@ -48,12 +49,7 @@ impl MerkleState {
     /// Append one leaf. The timestamp must be the same one stored in
     /// the database for this entry — the two must never diverge or
     /// a later rebuild produces a different tree.
-    pub fn append(
-        &mut self,
-        leaf: Hash,
-        artifact_type: ArtifactType,
-        timestamp: chrono::DateTime<chrono::Utc>,
-    ) -> u64 {
+    pub fn append(&mut self, leaf: Hash, artifact_type: ArtifactType, timestamp: Timestamp) -> u64 {
         let entry = MerkleEntry {
             sequence: 0,
             timestamp,
