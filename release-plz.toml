@@ -14,6 +14,10 @@ dependencies_update = true
 # Allow PRs to be created from the release-plz bot
 allow_dirty = false
 
+# Pre-1.0 policy: feature commits bump PATCH (0.x.y -> 0.x.(y+1)), not minor.
+# The 0.x line is released as patch releases until the owner decides on 1.0.
+features_always_increment_minor = false
+
 [changelog]
 # Group commits by conventional-commit type
 body = """
@@ -28,7 +32,7 @@ body = """
 """
 
 # Conventional commits configuration
-# - feat: minor version bump
+# - feat: patch version bump (0.x line; see features_always_increment_minor above)
 # - fix: patch version bump
-# - feat! or fix!: major version bump (breaking change)
+# - BREAKING CHANGE: major version bump
 # - docs, chore, refactor, test, ci: no version bump (changelog only)
