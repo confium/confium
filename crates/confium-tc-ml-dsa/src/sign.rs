@@ -306,7 +306,11 @@ impl<P: MlDsaParams> SignSession<P> {
         // aggregate mask Σy_i stays inside the FIPS 204 range
         // (−γ1, γ1]; a full-range per-party mask would make the sum
         // exceed γ1 and every aggregate would be rejected.
-        let mask_bound = self.params.gamma1 / self.threshold.max(1);
+        // Floor to a power of two so `ExpandMask`'s bit packing can
+        // represent the full range [0, 2B) exactly; a non-power-of-two B
+        // overflows the bit width and violates the range contract.
+        let max_bound = self.params.gamma1 / self.threshold.max(1);
+        let mask_bound = 1u32 << (crate::poly::bit_len(max_bound.max(1)) - 1);
         let mask_bits = crate::poly::bit_len(2 * mask_bound - 1);
         self.y = expand_mask(&self.rho_y, 0, self.params.l, mask_bound, mask_bits);
         let seeds = PeerSeeds {
