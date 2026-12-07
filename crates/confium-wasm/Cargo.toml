@@ -62,7 +62,7 @@ wasm-bindgen = "0.2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 js-sys = "0.3"
-chrono = { workspace = true }
+jiff = { workspace = true }
 
 # Verifier-only deps — all WASM-friendly, no filesystem, no threads.
 sha2 = { workspace = true }
@@ -79,6 +79,9 @@ getrandom = { version = "0.2", features = ["js"] }
 # the wasm_js backend binds to the browser's Web Crypto for ambient entropy.
 [target.'cfg(target_family = "wasm")'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
+# jiff needs its `js` feature on wasm32-unknown-unknown to source the
+# current time from `Date.now()`; without it `Timestamp::now()` panics.
+jiff = { workspace = true, features = ["js"] }
 
 [dev-dependencies]
 hex = { workspace = true }

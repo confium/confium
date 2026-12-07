@@ -21,9 +21,22 @@ use confium_pki::{
         encode_signed_data_der, verify_signed_data,
     },
 };
+use jiff::Timestamp;
 
 fn map_cert_err(e: CertError) -> PyErr {
     pyo3::exceptions::PyValueError::new_err(e.to_string())
+}
+
+/// Render a certificate validity instant as an RFC 3339 string.
+///
+/// Goes through the raw `der::DateTime` getters (`not_before` /
+/// `not_after`) rather than any instant-flavored helper, so this stays
+/// valid regardless of which instant type `confium-pki` standardizes on.
+/// Certificate validity bounds are always within `Timestamp`'s range.
+fn validity_instant_string(system_time: std::time::SystemTime) -> String {
+    Timestamp::try_from(system_time)
+        .expect("certificate validity instant is representable")
+        .to_string()
 }
 
 /// A parsed X.509 v3 certificate.
@@ -96,13 +109,13 @@ impl PyCertificate {
     /// Not-before validity bound as an ISO 8601 string.
     #[getter]
     fn not_before(&self) -> String {
-        self.inner.not_before_chrono().to_rfc3339()
+        validity_instant_string(self.inner.not_before().to_system_time())
     }
 
     /// Not-after validity bound as an ISO 8601 string.
     #[getter]
     fn not_after(&self) -> String {
-        self.inner.not_after_chrono().to_rfc3339()
+        validity_instant_string(self.inner.not_after().to_system_time())
     }
 
     /// Whether the cert is within its validity window at the given time.
@@ -112,14 +125,12 @@ impl PyCertificate {
     #[pyo3(signature = (now=None))]
     fn is_within_validity(&self, now: Option<&str>) -> PyResult<bool> {
         let instant = match now {
-            Some(s) => chrono::DateTime::parse_from_rfc3339(s)
-                .map_err(|e| {
-                    pyo3::exceptions::PyValueError::new_err(format!(
-                        "now must be RFC 3339 (got '{s}'): {e}"
-                    ))
-                })?
-                .with_timezone(&chrono::Utc),
-            None => chrono::Utc::now(),
+            Some(s) => s.parse::<Timestamp>().map_err(|e| {
+                pyo3::exceptions::PyValueError::new_err(format!(
+                    "now must be RFC 3339 (got '{s}'): {e}"
+                ))
+            })?,
+            None => Timestamp::now(),
         };
         Ok(self.inner.is_within_validity(instant))
     }

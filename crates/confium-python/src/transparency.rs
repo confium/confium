@@ -32,6 +32,7 @@ use confium_transparency::{
     ArtifactType, Hash, InclusionProof as RustInclusionProof, MerkleEntry,
     MerkleTree as RustMerkleTree, Side,
 };
+use jiff::Timestamp;
 use sha2::{Digest, Sha256};
 
 fn parse_artifact_type(s: &str) -> PyResult<ArtifactType> {
@@ -175,7 +176,7 @@ impl MerkleTree {
             .map_err(|e| pyo3::exceptions::PyIndexError::new_err(e.to_string()))?;
         let dict = PyDict::new(py);
         dict.set_item("sequence", e.sequence)?;
-        dict.set_item("timestamp", e.timestamp.to_rfc3339())?;
+        dict.set_item("timestamp", e.timestamp.to_string())?;
         dict.set_item("artifact_type", artifact_type_str(e.artifact_type))?;
         dict.set_item("artifact_hash", PyBytes::new(py, &e.artifact_hash))?;
         Ok(dict)
@@ -311,17 +312,15 @@ fn compute_leaf_hash<'py>(
     artifact_hash: &Bound<'py, PyBytes>,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let artifact = require_hash_32(artifact_hash.as_bytes(), "artifact_hash")?;
-    let ts: chrono::DateTime<chrono::Utc> = chrono::DateTime::parse_from_rfc3339(timestamp)
-        .map_err(|e| {
-            pyo3::exceptions::PyValueError::new_err(format!(
-                "timestamp must be RFC 3339 (got '{timestamp}'): {e}"
-            ))
-        })?
-        .with_timezone(&chrono::Utc);
+    let ts: Timestamp = timestamp.parse().map_err(|e| {
+        pyo3::exceptions::PyValueError::new_err(format!(
+            "timestamp must be RFC 3339 (got '{timestamp}'): {e}"
+        ))
+    })?;
 
     let mut entry_hasher = Sha256::new();
     entry_hasher.update(sequence.to_le_bytes());
-    entry_hasher.update(ts.timestamp_micros().to_le_bytes());
+    entry_hasher.update(ts.as_microsecond().to_le_bytes());
     entry_hasher.update(artifact);
     let mut entry_hash = [0u8; 32];
     entry_hash.copy_from_slice(&entry_hasher.finalize());

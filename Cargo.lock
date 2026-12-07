@@ -1316,7 +1316,6 @@ dependencies = [
 name = "confium-benchmarks"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-composite",
  "confium-tc-cmp20",
  "confium-tc-frost-p256",
@@ -1325,6 +1324,7 @@ dependencies = [
  "criterion",
  "ed25519-dalek",
  "getrandom 0.4.3",
+ "jiff",
  "p256",
 ]
 
@@ -1474,7 +1474,6 @@ dependencies = [
 name = "confium-examples"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-core",
  "confium-pkcs11-server",
  "confium-pki",
@@ -1485,6 +1484,7 @@ dependencies = [
  "confium-tc-frost-p256",
  "confium-transparency",
  "hex",
+ "jiff",
  "p256",
 ]
 
@@ -1504,7 +1504,6 @@ dependencies = [
 name = "confium-it"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-api",
  "confium-composite",
  "confium-coordinator",
@@ -1518,6 +1517,7 @@ dependencies = [
  "confium-transparency",
  "ed25519-dalek",
  "getrandom 0.4.3",
+ "jiff",
  "libloading 0.9.0",
  "p256",
  "proptest",
@@ -2204,7 +2204,6 @@ dependencies = [
 name = "confium-wasm"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-attributes",
  "confium-composite",
  "confium-pki",
@@ -2217,6 +2216,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.4.3",
  "hex",
+ "jiff",
  "js-sys",
  "p256",
  "rand_core 0.6.4",
@@ -4056,10 +4056,12 @@ dependencies = [
  "jiff-core",
  "jiff-static",
  "jiff-tzdb-platform",
+ "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "wasm-bindgen",
  "windows-link",
 ]
 
