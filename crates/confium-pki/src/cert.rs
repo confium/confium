@@ -118,6 +118,32 @@ impl Certificate {
             .expect("X.509 validity bounds are within the jiff::Timestamp range")
     }
 
+    /// Not-before validity bound.
+    ///
+    /// Renamed to [`Certificate::not_before_timestamp`]; the return type is
+    /// now a jiff [`Timestamp`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the validity bound is outside the jiff `Timestamp` range.
+    #[deprecated(since = "0.10.3", note = "use `not_before_timestamp` instead")]
+    pub fn not_before_chrono(&self) -> Timestamp {
+        self.not_before_timestamp()
+    }
+
+    /// Not-after validity bound.
+    ///
+    /// Renamed to [`Certificate::not_after_timestamp`]; the return type is
+    /// now a jiff [`Timestamp`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the validity bound is outside the jiff `Timestamp` range.
+    #[deprecated(since = "0.10.3", note = "use `not_after_timestamp` instead")]
+    pub fn not_after_chrono(&self) -> Timestamp {
+        self.not_after_timestamp()
+    }
+
     /// Whether the certificate is within its validity window at the given instant.
     pub fn is_within_validity(&self, now: Timestamp) -> bool {
         let nb = self.not_before_timestamp();
