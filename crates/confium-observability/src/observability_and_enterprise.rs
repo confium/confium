@@ -3,7 +3,7 @@
 //! Trace correlation, structured logging, metric cardinality, RNG testing,
 //! zeroization audit, encrypted backup, retention, replication, KMS, syslog.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -78,7 +78,7 @@ impl TraceContext {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogEntry {
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub level: String,
     pub message: String,
     pub fields: HashMap<String, String>,
@@ -88,7 +88,7 @@ pub struct LogEntry {
 impl LogEntry {
     pub fn info(msg: &str) -> Self {
         Self {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             level: "info".into(),
             message: msg.into(),
             fields: HashMap::new(),
@@ -98,7 +98,7 @@ impl LogEntry {
 
     pub fn error(msg: &str) -> Self {
         Self {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             level: "error".into(),
             message: msg.into(),
             fields: HashMap::new(),
@@ -108,7 +108,7 @@ impl LogEntry {
 
     pub fn warn(msg: &str) -> Self {
         Self {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             level: "warn".into(),
             message: msg.into(),
             fields: HashMap::new(),
@@ -312,7 +312,7 @@ pub struct ZeroizationAuditor {
 #[derive(Debug, Clone)]
 pub struct SecretRecord {
     pub id: String,
-    pub allocated_at: DateTime<Utc>,
+    pub allocated_at: Timestamp,
     pub zeroized: bool,
     pub size_bytes: usize,
 }
@@ -327,7 +327,7 @@ impl ZeroizationAuditor {
     pub fn track(&self, id: &str, size: usize) {
         self.tracked_secrets.lock().unwrap().push(SecretRecord {
             id: id.into(),
-            allocated_at: Utc::now(),
+            allocated_at: Timestamp::now(),
             zeroized: false,
             size_bytes: size,
         });
@@ -386,7 +386,7 @@ pub struct EncryptedBackup {
     pub backup_id: String,
     pub encrypted_shares_hex: Vec<String>,
     pub backup_key_threshold: u32,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 pub struct BackupManager {
@@ -424,7 +424,7 @@ impl BackupManager {
             backup_id: backup_id.into(),
             encrypted_shares_hex: encrypted,
             backup_key_threshold: threshold,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         };
         self.backups
             .lock()
@@ -495,7 +495,7 @@ pub struct RetentionEngine {
     policy: RetentionPolicy,
     purged_sessions: AtomicU64,
     purged_audit_entries: AtomicU64,
-    last_purge: Mutex<Option<DateTime<Utc>>>,
+    last_purge: Mutex<Option<Timestamp>>,
 }
 
 impl RetentionEngine {
@@ -510,20 +510,25 @@ impl RetentionEngine {
 
     pub fn should_purge(&self) -> bool {
         if let Some(last) = *self.last_purge.lock().unwrap() {
-            Utc::now() - last >= Duration::hours(self.policy.purge_interval_hours as i64)
+            Timestamp::now().duration_since(last)
+                >= SignedDuration::from_hours(self.policy.purge_interval_hours as i64)
         } else {
             true
         }
     }
 
-    pub fn purge_sessions(&self, sessions: &mut Vec<(String, DateTime<Utc>)>) -> usize {
-        let cutoff = Utc::now() - Duration::days(self.policy.session_retention_days as i64);
+    pub fn purge_sessions(&self, sessions: &mut Vec<(String, Timestamp)>) -> usize {
+        // A calendar day is a fixed 24 hours here; jiff's day-unit spans
+        // aren't allowed on `Timestamp`, so express the same elapsed
+        // time in hours.
+        let cutoff = Timestamp::now()
+            - SignedDuration::from_hours(24 * self.policy.session_retention_days as i64);
         let before = sessions.len();
         sessions.retain(|(_, ts)| *ts > cutoff);
         let purged = before - sessions.len();
         self.purged_sessions
             .fetch_add(purged as u64, Ordering::SeqCst);
-        *self.last_purge.lock().unwrap() = Some(Utc::now());
+        *self.last_purge.lock().unwrap() = Some(Timestamp::now());
         purged
     }
 
@@ -553,7 +558,7 @@ impl RetentionEngine {
 pub struct ReplicaState {
     pub region: String,
     pub last_seq: u64,
-    pub last_sync: DateTime<Utc>,
+    pub last_sync: Timestamp,
     pub lag_seconds: i64,
 }
 
@@ -576,7 +581,7 @@ impl ReplicationManager {
             ReplicaState {
                 region: region.into(),
                 last_seq: 0,
-                last_sync: Utc::now(),
+                last_sync: Timestamp::now(),
                 lag_seconds: 0,
             },
         );
@@ -586,9 +591,9 @@ impl ReplicationManager {
         let mut replicas = self.replicas.lock().unwrap();
         if let Some(r) = replicas.get_mut(region) {
             r.last_seq = seq;
-            r.last_sync = Utc::now();
+            r.last_sync = Timestamp::now();
             let _local = self.local_seq.load(Ordering::SeqCst);
-            r.lag_seconds = (Utc::now() - r.last_sync).num_seconds();
+            r.lag_seconds = Timestamp::now().duration_since(r.last_sync).as_secs();
         }
     }
 
@@ -686,7 +691,7 @@ impl Default for MockKms {
 pub struct SyslogMessage {
     pub facility: u8,
     pub severity: u8,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub hostname: String,
     pub app_name: String,
     pub proc_id: u32,
@@ -699,7 +704,7 @@ impl SyslogMessage {
         Self {
             facility: 4,
             severity,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             hostname: "confium".into(),
             app_name: "coordinator".into(),
             proc_id: 1,
@@ -716,7 +721,7 @@ impl SyslogMessage {
         format!(
             "<{}>1 {} {} {} {} {} {}",
             self.priority(),
-            self.timestamp.format("%Y-%m-%dT%H:%M:%SZ"),
+            self.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"),
             self.hostname,
             self.app_name,
             self.proc_id,
@@ -937,8 +942,11 @@ mod tests {
             ..Default::default()
         });
         let mut sessions = vec![
-            ("s1".into(), Utc::now() - Duration::days(5)),
-            ("s2".into(), Utc::now()),
+            (
+                "s1".into(),
+                Timestamp::now() - SignedDuration::from_hours(24 * 5),
+            ),
+            ("s2".into(), Timestamp::now()),
         ];
         let purged = engine.purge_sessions(&mut sessions);
         assert_eq!(purged, 1);
