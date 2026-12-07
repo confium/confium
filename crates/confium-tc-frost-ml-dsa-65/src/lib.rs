@@ -15,7 +15,7 @@
 //!
 //! # Research status
 //!
-//! No production claims; see [`SECURITY`](confium_tc_ml_dsa::SECURITY)
+//! No production claims; see [`confium_tc_ml_dsa::SECURITY`]
 //! for the trust model and the leakage analysis.
 //!
 //! # Example

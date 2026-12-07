@@ -37,3 +37,8 @@ harness = false
 
 [lib]
 crate-type = ["rlib"]
+
+[package.metadata.cargo-machete]
+# `inventory` is consumed by register_tc_scheme! via absolute path
+# `::inventory::submit!` — no `use inventory` in source.
+ignored = ["inventory"]
