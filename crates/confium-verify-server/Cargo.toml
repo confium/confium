@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 confium-composite = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 confium-signatif = { workspace = true }
 confium-transparency = { workspace = true }
 serde = { workspace = true }
