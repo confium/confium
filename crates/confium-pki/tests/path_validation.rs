@@ -5,12 +5,12 @@
 //! `src/path.rs` cannot do this because it has no way to construct
 //! syntactically valid `Certificate` values without a generator.
 
-use chrono::{Duration, Utc};
 use confium_pki::{
     PathFailure,
     cert::Certificate,
     path::{CertPath, validate_path},
 };
+use jiff::{Timestamp, ToSpan};
 use proptest::prelude::*;
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, IsCa, KeyPair, KeyUsagePurpose,
@@ -27,7 +27,7 @@ struct CertWithKey {
 }
 
 /// Build a self-signed root with the given validity window.
-fn make_root(not_before: chrono::DateTime<Utc>, not_after: chrono::DateTime<Utc>) -> CertWithKey {
+fn make_root(not_before: Timestamp, not_after: Timestamp) -> CertWithKey {
     let key = KeyPair::generate().expect("keygen");
     let mut params = CertificateParams::new(Vec::<String>::new()).expect("params");
     params.not_before = to_offset_dt(not_before);
@@ -48,8 +48,8 @@ fn make_root(not_before: chrono::DateTime<Utc>, not_after: chrono::DateTime<Utc>
 
 /// Issue a leaf or intermediate cert signed by `issuer`.
 fn make_issued(
-    not_before: chrono::DateTime<Utc>,
-    not_after: chrono::DateTime<Utc>,
+    not_before: Timestamp,
+    not_after: Timestamp,
     is_ca: bool,
     issuer: &CertWithKey,
 ) -> CertWithKey {
@@ -74,18 +74,15 @@ fn make_issued(
     }
 }
 
-fn to_offset_dt(t: chrono::DateTime<Utc>) -> time::OffsetDateTime {
-    time::OffsetDateTime::from_unix_timestamp(t.timestamp()).unwrap()
+fn to_offset_dt(t: Timestamp) -> time::OffsetDateTime {
+    time::OffsetDateTime::from_unix_timestamp(t.as_second()).unwrap()
 }
 
-fn window_days(
-    center: chrono::DateTime<Utc>,
-    half_width_days: i64,
-) -> (chrono::DateTime<Utc>, chrono::DateTime<Utc>) {
-    (
-        center - Duration::days(half_width_days),
-        center + Duration::days(half_width_days),
-    )
+// Calendar `day` units are rejected by `Timestamp` arithmetic, so
+// whole-day windows are expressed as fixed 24-hour spans.
+fn window_days(center: Timestamp, half_width_days: i64) -> (Timestamp, Timestamp) {
+    let half_width = (half_width_days * 24).hours();
+    (center - half_width, center + half_width)
 }
 
 /// Build a chain of `total_certs` certs (root + intermediates + leaf).
@@ -93,7 +90,7 @@ fn window_days(
 fn build_chain(
     total_certs: usize,
     half_width_days: i64,
-    now: chrono::DateTime<Utc>,
+    now: Timestamp,
 ) -> (CertWithKey, Vec<CertWithKey>, CertWithKey) {
     assert!(total_certs >= 2, "chain must have at least root + leaf");
     let (nb, na) = window_days(now, half_width_days);
@@ -116,7 +113,7 @@ fn build_chain(
 
 #[test]
 fn valid_chain_passes() {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (root, inters, leaf) = build_chain(3, 30, now);
     let int_refs: Vec<&Certificate> = inters.iter().map(|c| &c.cfm).collect();
     let path = CertPath {
@@ -130,11 +127,11 @@ fn valid_chain_passes() {
 
 #[test]
 fn expired_intermediate_fails() {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (root_nb, root_na) = window_days(now, 365);
     let root = make_root(root_nb, root_na);
 
-    let (int_nb, int_na) = (now - Duration::days(100), now - Duration::days(1));
+    let (int_nb, int_na) = (now - (100 * 24).hours(), now - 24.hours());
     let intermediate = make_issued(int_nb, int_na, true, &root);
 
     let (leaf_nb, leaf_na) = window_days(now, 30);
@@ -152,13 +149,13 @@ fn expired_intermediate_fails() {
 
 #[test]
 fn not_yet_valid_leaf_fails() {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (nb, na) = window_days(now, 365);
     let root = make_root(nb, na);
 
     let leaf = make_issued(
-        now + Duration::days(7),
-        now + Duration::days(30),
+        now + (7 * 24).hours(),
+        now + (30 * 24).hours(),
         false,
         &root,
     );
@@ -175,7 +172,7 @@ fn not_yet_valid_leaf_fails() {
 
 #[test]
 fn chain_length_boundary_16_passes_17_fails() {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (root, inters16, leaf16) = build_chain(16, 3650, now);
     let int_refs16: Vec<&Certificate> = inters16.iter().map(|c| &c.cfm).collect();
     let path16 = CertPath {
@@ -204,7 +201,7 @@ fn chain_length_boundary_16_passes_17_fails() {
 
 #[test]
 fn self_signed_root_only_validates() {
-    let now = Utc::now();
+    let now = Timestamp::now();
     let (nb, na) = window_days(now, 30);
     let root = make_root(nb, na);
 
@@ -223,15 +220,15 @@ proptest! {
     /// the window, it must reject it with the appropriate variant.
     ///
     /// We avoid offset_days at the exact ±30 boundary because the cert's
-    /// not_before/not_after are stored with second precision while chrono's
-    /// `Utc::now()` carries nanoseconds. At the boundary, subsecond drift
-    /// between `center` and the truncated not_after can flip the result.
+    /// not_before/not_after are stored with second precision while
+    /// `Timestamp::now()` carries nanoseconds. At the boundary, subsecond
+    /// drift between `center` and the truncated not_after can flip the result.
     #[test]
     fn prop_validity_window_behavior(offset_days in -29i64..=29) {
-        let center = Utc::now();
+        let center = Timestamp::now();
         let (nb, na) = window_days(center, 30);
         let root = make_root(nb, na);
-        let now = center + Duration::days(offset_days);
+        let now = center + (24 * offset_days).hours();
 
         let path = CertPath {
             leaf: &root.cfm,
@@ -248,10 +245,10 @@ proptest! {
     /// Use +31 days (cert window is ±30 days) to avoid boundary drift.
     #[test]
     fn prop_expired_after_window(offset_days in 31i64..1000) {
-        let center = Utc::now();
+        let center = Timestamp::now();
         let (nb, na) = window_days(center, 30);
         let root = make_root(nb, na);
-        let now = center + Duration::days(offset_days);
+        let now = center + (24 * offset_days).hours();
 
         let path = CertPath {
             leaf: &root.cfm,
@@ -266,10 +263,10 @@ proptest! {
     /// Times clearly before the not_before bound must report NotYetValid.
     #[test]
     fn prop_not_yet_valid_before_window(offset_days in -1000i64..=-31) {
-        let center = Utc::now();
+        let center = Timestamp::now();
         let (nb, na) = window_days(center, 30);
         let root = make_root(nb, na);
-        let now = center + Duration::days(offset_days);
+        let now = center + (24 * offset_days).hours();
 
         let path = CertPath {
             leaf: &root.cfm,
@@ -285,7 +282,7 @@ proptest! {
     /// Any chain of length 1..=16 must NOT have ChainTooLong.
     #[test]
     fn prop_chain_length_bound(n_intermediates in 0usize..18) {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let total = 2 + n_intermediates;
         let (root, inters, leaf) = build_chain(total, 3650, now);
         let int_refs: Vec<&Certificate> = inters.iter().map(|c| &c.cfm).collect();

@@ -5,7 +5,7 @@
 //! PKCS#7 compatibility). This crate provides the semantic model and
 //! a simplified JSON serialization for testing.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// SignedData structure as defined in RFC 5652 §5.1.
@@ -128,7 +128,7 @@ impl SignedData {
     }
 
     /// When was this signed? (uses the first signer's signing time if available)
-    pub fn signing_time(&self) -> Option<DateTime<Utc>> {
+    pub fn signing_time(&self) -> Option<Timestamp> {
         self.signer_infos.first().and_then(|s| {
             s.signed_attrs.iter().find_map(|a| {
                 if a.oid == "1.2.840.113549.1.9.5" {

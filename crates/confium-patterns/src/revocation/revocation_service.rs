@@ -172,8 +172,9 @@ mod tests {
 
         // Mock delay elapsed by directly setting state
         {
+            use jiff::{Timestamp, ToSpan};
             let sub_mut = service.submissions.get_mut(&id).unwrap();
-            sub_mut.delay_until = Some(chrono::Utc::now() - chrono::Duration::hours(1));
+            sub_mut.delay_until = Some(Timestamp::now() - 1.hours());
         }
 
         service.confirm_second(&id).unwrap();

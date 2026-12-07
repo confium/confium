@@ -32,4 +32,4 @@ num-bigint = { workspace = true, features = ["rand"] }
 num-traits = { workspace = true }
 rand_core = { workspace = true }
 hex = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }

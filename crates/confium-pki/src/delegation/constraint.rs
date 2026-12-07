@@ -4,7 +4,7 @@
 //! only exercise its delegated authority within all constraints
 //! imposed by the parent.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A constraint on delegated authority.
@@ -24,9 +24,9 @@ pub enum Constraint {
     /// Time-bounded delegation.
     TimeBound {
         /// When the delegation becomes valid.
-        not_before: DateTime<Utc>,
+        not_before: Timestamp,
         /// When the delegation expires.
-        not_after: DateTime<Utc>,
+        not_after: Timestamp,
     },
     /// Bounded by total issuance count.
     CountBound {
@@ -86,7 +86,7 @@ pub enum ScopeValue<'a> {
     /// DNS-style name.
     Name(&'a str),
     /// Timestamp.
-    Time(DateTime<Utc>),
+    Time(Timestamp),
     /// Count of already-issued artifacts.
     Count(u32),
     /// Geographic region.

@@ -9,7 +9,7 @@
 
 use crate::cert::Certificate;
 use crate::result::{PathFailure, VerificationResult};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 
 /// A certificate path: leaf + intermediates + root.
 #[derive(Debug, Clone)]
@@ -25,7 +25,7 @@ pub struct CertPath<'a> {
 /// Validate the structural and time-bounds aspects of a path. Does NOT
 /// verify signatures — that requires algorithm-specific verifiers and
 /// is done in `verify_path_signatures`.
-pub fn validate_path(path: &CertPath<'_>, now: DateTime<Utc>) -> VerificationResult {
+pub fn validate_path(path: &CertPath<'_>, now: Timestamp) -> VerificationResult {
     let mut checks = Vec::new();
     let mut valid = true;
 
@@ -36,7 +36,7 @@ pub fn validate_path(path: &CertPath<'_>, now: DateTime<Utc>) -> VerificationRes
 
     for cert in &chain {
         if !cert.is_within_validity(now) {
-            if now < cert.not_before_chrono() {
+            if now < cert.not_before_timestamp() {
                 checks.push(PathFailure::NotYetValid);
             } else {
                 checks.push(PathFailure::Expired);
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn empty_path_is_valid() {
         // Sanity check the API surface compiles.
-        let now = Utc::now();
+        let now = Timestamp::now();
         let _ = now;
     }
 }

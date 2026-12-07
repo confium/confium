@@ -1,5 +1,6 @@
 //! JSON-LD document signing.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -19,7 +20,7 @@ pub struct Proof {
     #[serde(rename = "type")]
     pub proof_type: String,
     /// When the proof was created.
-    pub created: chrono::DateTime<chrono::Utc>,
+    pub created: Timestamp,
     /// Verification method (key ID).
     pub verification_method: String,
     /// Proof purpose (e.g., "assertionMethod").
@@ -103,7 +104,7 @@ pub fn sign_document(
         document,
         proof: Proof {
             proof_type: algorithm.into(),
-            created: chrono::Utc::now(),
+            created: Timestamp::now(),
             verification_method: verification_method.into(),
             proof_purpose: "assertionMethod".into(),
             proof_value: signature_hex.into(),
@@ -190,6 +191,6 @@ mod tests {
     #[test]
     fn proof_has_timestamp() {
         let signed = sign_document(json!({}), "T", "k", "s");
-        assert!(signed.proof.created.timestamp() > 0);
+        assert!(signed.proof.created.as_second() > 0);
     }
 }

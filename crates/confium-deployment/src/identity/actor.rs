@@ -2,7 +2,7 @@
 
 use crate::identity::attributes::SignerAttributes;
 use crate::identity::token::HardwareToken;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Type of actor in a Confium deployment.
@@ -87,9 +87,9 @@ pub struct ActorIdentity {
     /// Attribute bindings for predicate-based signing.
     pub attributes: SignerAttributes,
     /// When this identity was registered.
-    pub registered_at: DateTime<Utc>,
+    pub registered_at: Timestamp,
     /// When this identity expires (if it does).
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 impl ActorIdentity {
@@ -110,7 +110,7 @@ pub struct ActorIdentityBuilder {
     certificate_chain_der: Vec<Vec<u8>>,
     hardware_token: Option<HardwareToken>,
     attributes: SignerAttributes,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<Timestamp>,
 }
 
 impl ActorIdentityBuilder {
@@ -155,7 +155,7 @@ impl ActorIdentityBuilder {
         self
     }
     /// Set the expiry time.
-    pub fn expires_at(mut self, when: DateTime<Utc>) -> Self {
+    pub fn expires_at(mut self, when: Timestamp) -> Self {
         self.expires_at = Some(when);
         self
     }
@@ -177,7 +177,7 @@ impl ActorIdentityBuilder {
             certificate_chain_der: self.certificate_chain_der,
             hardware_token: self.hardware_token,
             attributes: self.attributes,
-            registered_at: Utc::now(),
+            registered_at: Timestamp::now(),
             expires_at: self.expires_at,
         })
     }

@@ -20,7 +20,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use confium_signatif::SignatifError;
@@ -196,9 +196,9 @@ pub struct SignatifManifest {
     #[serde(default)]
     pub cross_recognitions: Vec<CrossRecognition>,
     /// Manifest validity.
-    pub valid_from: DateTime<Utc>,
+    pub valid_from: Timestamp,
     /// Manifest validity.
-    pub valid_until: DateTime<Utc>,
+    pub valid_until: Timestamp,
     /// The root trust authority's signature over the canonical
     /// manifest body.
     pub root_signature: Vec<u8>,
@@ -367,6 +367,7 @@ mod tests {
     use super::*;
     use confium_signatif::scope::ScopeValue;
     use ed25519_dalek::Signer;
+    use jiff::ToSpan;
     use rand_core::RngCore;
 
     fn generate_key() -> ed25519_dalek::SigningKey {
@@ -432,8 +433,10 @@ mod tests {
             }],
             multi_log_policy: Some(MultiLogPolicyDeclaration { m: 1, k: 1 }),
             cross_recognitions: vec![],
-            valid_from: Utc::now() - chrono::Duration::hours(1),
-            valid_until: Utc::now() + chrono::Duration::days(365),
+            // Fixed 24-hour day/hour spans: `Timestamp` arithmetic rejects
+            // calendar `day` units.
+            valid_from: Timestamp::now() - 1.hours(),
+            valid_until: Timestamp::now() + (365 * 24).hours(),
             root_signature: vec![],
         };
         (m, root_sk)
