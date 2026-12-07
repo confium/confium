@@ -221,7 +221,7 @@ impl PostgresBackend {
                     &hex::encode(root_hash),
                     &ots_proof,
                     &bitcoin_height.map(|h| h as i64),
-                    &chrono::Utc::now().to_rfc3339(),
+                    &jiff::Timestamp::now().to_string(),
                 ],
             )
             .await?;
@@ -272,7 +272,7 @@ impl PostgresBackend {
                     &hex::encode(root_hash),
                     &witness_id,
                     &signature,
-                    &chrono::Utc::now().to_rfc3339(),
+                    &jiff::Timestamp::now().to_string(),
                 ],
             )
             .await?;

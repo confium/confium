@@ -95,8 +95,8 @@ async fn append_hash(
 
     // One clock reading feeds both the database row and the Merkle
     // leaf; a rebuild must reproduce this exact leaf.
-    let now = chrono::Utc::now();
-    let timestamp = now.to_rfc3339();
+    let now = jiff::Timestamp::now();
+    let timestamp = now.to_string();
     let entry = Entry {
         sequence: 0,
         artifact_type: req.artifact_type,
@@ -131,7 +131,7 @@ async fn head(State(state): State<Arc<AppState>>) -> Result<impl IntoResponse, A
     Ok(AxumJson(json!({
         "tree_size": size,
         "root": hex::encode(root),
-        "timestamp": chrono::Utc::now().to_rfc3339(),
+        "timestamp": jiff::Timestamp::now().to_string(),
     })))
 }
 
@@ -172,7 +172,7 @@ async fn proof(
         "root": hex::encode(root),
         "tree_size": size,
         "entry_hash": hex::encode(entry.entry_hash()),
-        "entry_timestamp": entry.timestamp.to_rfc3339(),
+        "entry_timestamp": entry.timestamp.to_string(),
     })))
 }
 
@@ -215,8 +215,8 @@ async fn append_certificate(
         .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("artifact_type: {e}")))?;
     // One clock reading feeds both the database row and the Merkle
     // leaf; a rebuild must reproduce this exact leaf.
-    let now = chrono::Utc::now();
-    let timestamp = now.to_rfc3339();
+    let now = jiff::Timestamp::now();
+    let timestamp = now.to_string();
     let entry = Entry {
         sequence: 0,
         artifact_type: artifact_type.clone(),

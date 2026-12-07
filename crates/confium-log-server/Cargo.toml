@@ -27,7 +27,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 rusqlite = { version = "0.41", features = ["bundled"] }
-chrono = { workspace = true }
+jiff = { workspace = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { workspace = true }

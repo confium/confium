@@ -29,8 +29,12 @@ pub fn parse_der(der_bytes: &[u8]) -> Result<CertMetadata> {
         fingerprint_sha256: cert.fingerprint_sha256(),
         issuer_distinguished_name: issuer,
         subject_distinguished_name: subject,
-        valid_from: cert.not_before_chrono().to_rfc3339(),
-        valid_to: cert.not_after_chrono().to_rfc3339(),
+        valid_from: jiff::Timestamp::try_from(cert.not_before().to_system_time())
+            .context("converting not_before to a timestamp")?
+            .to_string(),
+        valid_to: jiff::Timestamp::try_from(cert.not_after().to_system_time())
+            .context("converting not_after to a timestamp")?
+            .to_string(),
         serial_hex: hex::encode(cert.serial_bytes()),
     })
 }
