@@ -19,7 +19,7 @@ confium-tc-frost-p256 = { workspace = true }
 confium-transparency = { workspace = true }
 
 [dev-dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 confium-coordinator = { workspace = true }
 confium-net = { workspace = true }
 confium-net-noise = { workspace = true }

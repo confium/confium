@@ -23,13 +23,13 @@
 //! - Threshold enforcement (3-of-5, not 2-of-5)
 //! - Real P-256 ECDSA signature production and verification
 
-use chrono::Utc;
 use confium_tc::coordinator::{
     Commitment, Coordinator, Share,
     audit::AuditEvent,
     session::{SessionRequest, SessionState},
 };
 use confium_tc_frost_p256::{keys, scalar, shamir, sign};
+use jiff::Timestamp;
 use p256::ecdsa::{Signature, signature::Verifier};
 
 /// Simulate a distributed signer. Each signer:
@@ -63,7 +63,7 @@ impl SimulatedSigner {
             signer_id: self.signer_id.clone(),
             bytes: share_bytes.to_vec(),
             signer_signature: vec![0u8; 64], // Real protocol: signed by YubiKey identity key
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
         };
         coordinator
             .submit_commitment(session_id, commitment)
@@ -80,7 +80,7 @@ impl SimulatedSigner {
             signer_id: self.signer_id.clone(),
             bytes: share_bytes.to_vec(),
             signer_signature: vec![0u8; 64],
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
         };
         coordinator.submit_share(session_id, share_msg).unwrap();
     }
@@ -337,7 +337,7 @@ fn e2e_duplicate_submission_rejected() {
             signer_id: "director-1".into(),
             bytes: vec![0u8; 32],
             signer_signature: vec![0u8; 64],
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
         },
     );
     assert!(result.is_err(), "duplicate commitment must be rejected");

@@ -30,7 +30,7 @@ confium-pkcs11-server = { workspace = true }
 confium-store = { workspace = true }
 hex = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
-chrono = { workspace = true }
+jiff = { workspace = true }
 
 
 
@@ -43,7 +43,7 @@ chrono = { workspace = true }
 # or hyphenated names (`confium-pkcs11-server` → `confium_pkcs11_server::`).
 # Local machete runs do not flag these; CI does. Ignored to keep the gate green.
 ignored = [
-    "chrono",
+    "jiff",
     "confium-pkcs11-server",
     "confium-store",
     "confium-tc",

@@ -87,7 +87,7 @@ mod tests {
         let options = serde_json::json!({
             "transparency_included": true,
             "time_anchored": true,
-            "time_attested_at": chrono::Utc::now().to_rfc3339(),
+            "time_attested_at": jiff::Timestamp::now().to_string(),
             "accepted_labels": ["verified"],
         })
         .to_string();

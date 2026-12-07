@@ -9,9 +9,13 @@
 
 use confium_transparency::{ArtifactType, MerkleEntry, MerkleTree};
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
+use jiff::Timestamp;
 use std::hint::black_box;
 
-fn pinned_entry(i: u64, ts: chrono::DateTime<chrono::Utc>) -> MerkleEntry {
+/// The pinned tree timestamp: 2026-01-01T00:00:00Z.
+const PINNED_TS: &str = "2026-01-01T00:00:00Z";
+
+fn pinned_entry(i: u64, ts: Timestamp) -> MerkleEntry {
     let mut entry = MerkleEntry::new(
         i,
         ArtifactType::CertificateIssuance,
@@ -26,7 +30,7 @@ fn build_tree(n: usize) -> MerkleTree {
     // Pin the timestamp so a prefix tree built separately (e.g. the
     // old tree for consistency benchmarks) has identical leaf hashes
     // to the corresponding prefix of the larger tree.
-    let ts = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 1, 1, 0, 0, 0).unwrap();
+    let ts: Timestamp = PINNED_TS.parse().unwrap();
     for i in 0..n {
         tree.append(pinned_entry(i as u64, ts));
     }
@@ -42,7 +46,7 @@ fn bench_append(c: &mut Criterion) {
         // Pre-build to `size`, then measure appending the NEXT leaf —
         // the incremental path's cost at that tree size.
         let mut tree = build_tree(size);
-        let ts = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 1, 1, 0, 0, 0).unwrap();
+        let ts: Timestamp = PINNED_TS.parse().unwrap();
         let seq = std::cell::Cell::new(size as u64);
         group.bench_with_input(BenchmarkId::new("next_leaf", size), &(), |b, _| {
             b.iter_batched(

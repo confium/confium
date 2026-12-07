@@ -9,16 +9,16 @@
 //!
 //! Run with: `cargo run --example mini_cnml_demo`
 
-use chrono::TimeZone;
 use confium_tc_frost_p256::{keys, shamir, sign};
 use confium_transparency::{
     entry::{ArtifactType, MerkleEntry},
     merkle::MerkleTree,
 };
+use jiff::Timestamp;
 
 fn fixed_entry(seq: u64, hash_byte: u8, atype: ArtifactType) -> MerkleEntry {
     let mut e = MerkleEntry::new(seq, atype, [hash_byte; 32]);
-    e.timestamp = chrono::Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+    e.timestamp = "2026-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
     e
 }
 
