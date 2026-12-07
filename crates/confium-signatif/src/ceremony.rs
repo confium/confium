@@ -10,7 +10,7 @@
 //! participation, the transparency-log cross-reference, and timestamp
 //! consistency.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SignatifError, SignatifResult};
@@ -49,7 +49,7 @@ pub struct CeremonyTranscript {
     /// The authority's aggregate public key (verifies the aggregate).
     pub aggregate_key: Vec<u8>,
     /// When the ceremony concluded.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Transparency-log sequence of the artifact/certificate the
     /// ceremony produced (`transcript-log-cross-reference`).
     pub log_sequence: u64,
@@ -64,7 +64,7 @@ impl CeremonyTranscript {
             "member": member_id,
             "quorum": self.quorum,
             "payload_hash": hex::encode(self.payload_hash),
-            "timestamp": self.timestamp.to_rfc3339(),
+            "timestamp": self.timestamp.to_string(),
         });
         Ok(crate::jcs::canonicalize(&v)?.into_bytes())
     }
@@ -143,7 +143,7 @@ pub fn ceremony_audit(
     }
 
     // 5. Timestamp consistency: not in the future.
-    if transcript.timestamp > Utc::now() {
+    if transcript.timestamp > Timestamp::now() {
         return Err(SignatifError::Ceremony(
             "transcript timestamp is in the future".into(),
         ));
@@ -181,7 +181,7 @@ mod tests {
 
     fn transcript(t: u32, n: u32, participating: usize) -> (CeremonyTranscript, [u8; 32]) {
         let payload_hash = [7u8; 32];
-        let timestamp = Utc::now();
+        let timestamp = Timestamp::now();
         let mut participants = Vec::new();
         for i in 0..participating {
             let sk = generate_key();

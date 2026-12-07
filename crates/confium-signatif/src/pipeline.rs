@@ -7,7 +7,7 @@
 //! a revocation view, and the classification/acceptance policies —
 //! everything an offline verifier holds or caches.
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::artifact::TrustedArtifact;
@@ -35,7 +35,7 @@ pub struct TransparencyInputs {
     /// The externally-attested time from a verified [`crate::time::
     /// TimeAttestation`] — the freshness source preferred over the
     /// signer's self-asserted block timestamps (§8.8).
-    pub time_attested_at: Option<DateTime<Utc>>,
+    pub time_attested_at: Option<Timestamp>,
     /// Downgrade reasons the caller's soft checks produced (e.g.
     /// "transparency_missing", "time_anchor_absent").
     pub downgrades: Vec<String>,
@@ -47,16 +47,16 @@ pub struct TransparencyInputs {
 #[derive(Debug, Clone, Copy)]
 pub struct FreshnessWindow {
     /// Maximum age of a time attestation.
-    pub window: chrono::Duration,
+    pub window: SignedDuration,
     /// Secondary grace period at downgraded classification.
-    pub grace: chrono::Duration,
+    pub grace: SignedDuration,
 }
 
 impl Default for FreshnessWindow {
     fn default() -> Self {
         Self {
-            window: chrono::Duration::seconds(30 * 60),
-            grace: chrono::Duration::hours(24),
+            window: SignedDuration::from_secs(30 * 60),
+            grace: SignedDuration::from_hours(24),
         }
     }
 }
@@ -145,7 +145,7 @@ impl<'a> Pipeline<'a> {
     pub fn run(
         &self,
         artifact: &TrustedArtifact,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> SignatifResult<VerificationOutcome> {
         // Hard 1: anchor bundle validity.
         self.bundle
@@ -207,7 +207,7 @@ impl<'a> Pipeline<'a> {
                     &artifact.artifact_id,
                     &block.signer_cert_ref,
                     block.dimension.as_str(),
-                    &block.timestamp.to_rfc3339(),
+                    &block.timestamp.to_string(),
                 );
                 crate::conditions::evaluate_all(&node.scope.conditions, &ctx)
                     .map_err(|e| SignatifError::HardCheck(format!("scope_conditions: {e}")))?;
@@ -265,7 +265,7 @@ impl<'a> Pipeline<'a> {
                 .max()
         });
         if let Some(newest) = freshness_source {
-            let age = now.signed_duration_since(newest);
+            let age = now.duration_since(newest);
             if age > self.freshness.window + self.freshness.grace {
                 return Err(SignatifError::HardCheck(
                     "time_freshness: time attestation outside window and grace".into(),
@@ -388,8 +388,8 @@ mod tests {
 
         let bundle = TrustAnchorBundle {
             bundle_version: "2026.08".into(),
-            valid_from: Utc::now() - chrono::Duration::hours(1),
-            valid_until: Utc::now() + chrono::Duration::days(30),
+            valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+            valid_until: Timestamp::now() + SignedDuration::from_hours(30 * 24),
             roots: vec![AnchorRoot {
                 name: "root".into(),
                 aggregate_key: root.public_key.clone(),
@@ -453,16 +453,18 @@ mod tests {
             TransparencyInputs::default(),
             &accept_all,
         );
-        let out = pipe.run(&f.artifact, Utc::now()).unwrap();
+        let out = pipe.run(&f.artifact, Timestamp::now()).unwrap();
         assert_eq!(out.label.0, "unverified");
         assert_eq!(out.acceptance, Acceptance::Accept);
 
         let with_transparency = pipe_with(&f, true, false, &accept_all);
-        let out = with_transparency.run(&f.artifact, Utc::now()).unwrap();
+        let out = with_transparency
+            .run(&f.artifact, Timestamp::now())
+            .unwrap();
         assert_eq!(out.label.0, "basic");
 
         let with_time = pipe_with(&f, true, true, &accept_all);
-        let out = with_time.run(&f.artifact, Utc::now()).unwrap();
+        let out = with_time.run(&f.artifact, Timestamp::now()).unwrap();
         assert_eq!(out.label.0, "verified");
     }
 
@@ -506,7 +508,7 @@ mod tests {
             TransparencyInputs::default(),
             &accept_all,
         );
-        let err = pipe.run(&broken, Utc::now()).unwrap_err();
+        let err = pipe.run(&broken, Timestamp::now()).unwrap_err();
         assert!(err.to_string().contains("signature_validity"));
     }
 
@@ -551,7 +553,7 @@ mod tests {
         // payload.v == 1 -> condition unmet -> hard failure even though
         // every signature and the chain verify. The positive path is
         // exercised in the conditions module tests.
-        let err = pipe.run(&f.artifact, Utc::now()).unwrap_err();
+        let err = pipe.run(&f.artifact, Timestamp::now()).unwrap_err();
         assert!(err.to_string().contains("scope_conditions"), "got {err}");
     }
 
@@ -585,7 +587,7 @@ mod tests {
             },
             &accept_all,
         );
-        let out = pipe.run(&f.artifact, Utc::now()).unwrap();
+        let out = pipe.run(&f.artifact, Timestamp::now()).unwrap();
         assert!(
             out.report
                 .downgrades
@@ -612,9 +614,9 @@ mod tests {
             signer_pubkey: person.verifying_key().as_bytes().to_vec(),
             chain_ref: "root".into(),
             signature: person.sign(&input).to_bytes().to_vec(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
         });
-        let out = pipe.run(&rich, Utc::now()).unwrap();
+        let out = pipe.run(&rich, Timestamp::now()).unwrap();
         assert_eq!(out.label.0, "verified", "deprecated caps attested");
 
         // Retired hard-fails outright.
@@ -632,7 +634,7 @@ mod tests {
             TransparencyInputs::default(),
             &accept_all,
         );
-        assert!(pipe.run(&f.artifact, Utc::now()).is_err());
+        assert!(pipe.run(&f.artifact, Timestamp::now()).is_err());
     }
 
     #[test]
@@ -656,8 +658,8 @@ mod tests {
             &accept_all,
         )
         .with_freshness(FreshnessWindow {
-            window: chrono::Duration::seconds(60),
-            grace: chrono::Duration::seconds(60),
+            window: SignedDuration::from_secs(60),
+            grace: SignedDuration::from_secs(60),
         });
         // A properly signed TIME block whose timestamp is beyond
         // window + grace: hard failure.
@@ -671,9 +673,9 @@ mod tests {
             signer_pubkey: f.end_sk.verifying_key().as_bytes().to_vec(),
             chain_ref: "root".into(),
             signature: f.end_sk.sign(&input).to_bytes().to_vec(),
-            timestamp: Utc::now() - chrono::Duration::hours(2),
+            timestamp: Timestamp::now() - SignedDuration::from_hours(2),
         });
-        let err = pipe.run(&old, Utc::now()).unwrap_err();
+        let err = pipe.run(&old, Timestamp::now()).unwrap_err();
         assert!(err.to_string().contains("time_freshness"), "got {err}");
     }
 }

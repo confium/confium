@@ -7,7 +7,7 @@
 //! out-of-band distribution, and — per the framework — its updates are
 //! recorded in a transparency log.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SignatifError, SignatifResult};
@@ -44,9 +44,9 @@ pub struct TrustAnchorBundle {
     /// Version identifier (e.g. "2026.08").
     pub bundle_version: String,
     /// Bundle validity start.
-    pub valid_from: DateTime<Utc>,
+    pub valid_from: Timestamp,
     /// Bundle validity end.
-    pub valid_until: DateTime<Utc>,
+    pub valid_until: Timestamp,
     /// Root trust authorities.
     pub roots: Vec<AnchorRoot>,
     /// Recognized transparency logs and mirrors.
@@ -87,7 +87,7 @@ impl TrustAnchorBundle {
     /// validity window.
     pub fn verify(
         &self,
-        now: DateTime<Utc>,
+        now: Timestamp,
         verifier: &dyn crate::graph::SignatureVerifier,
     ) -> SignatifResult<()> {
         if now < self.valid_from || now > self.valid_until {
@@ -140,6 +140,7 @@ mod tests {
     use super::*;
     use crate::graph::AcceptAllVerifier;
     use ed25519_dalek::Signer;
+    use jiff::SignedDuration;
 
     fn generate_key() -> ed25519_dalek::SigningKey {
         use rand_core::RngCore;
@@ -170,8 +171,8 @@ mod tests {
         let pk = sk.verifying_key().as_bytes().to_vec();
         let mut bundle = TrustAnchorBundle {
             bundle_version: "2026.08".into(),
-            valid_from: Utc::now() - chrono::Duration::hours(1),
-            valid_until: Utc::now() + chrono::Duration::days(30),
+            valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+            valid_until: Timestamp::now() + SignedDuration::from_hours(30 * 24),
             roots: vec![AnchorRoot {
                 name: "root".into(),
                 aggregate_key: pk,
@@ -186,9 +187,9 @@ mod tests {
             .sign(&bundle.signing_bytes().unwrap())
             .to_bytes()
             .to_vec();
-        assert!(bundle.verify(Utc::now(), &Ed25519Verifier).is_ok());
+        assert!(bundle.verify(Timestamp::now(), &Ed25519Verifier).is_ok());
         bundle.bundle_signature[3] ^= 1;
-        assert!(bundle.verify(Utc::now(), &Ed25519Verifier).is_err());
+        assert!(bundle.verify(Timestamp::now(), &Ed25519Verifier).is_err());
     }
 
     #[test]
@@ -196,8 +197,8 @@ mod tests {
         let sk = generate_key();
         let mut bundle = TrustAnchorBundle {
             bundle_version: "2026.09".into(),
-            valid_from: Utc::now() - chrono::Duration::hours(1),
-            valid_until: Utc::now() + chrono::Duration::days(30),
+            valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+            valid_until: Timestamp::now() + SignedDuration::from_hours(30 * 24),
             roots: vec![AnchorRoot {
                 name: "root".into(),
                 aggregate_key: sk.verifying_key().as_bytes().to_vec(),
@@ -215,26 +216,26 @@ mod tests {
             .sign(&bundle.signing_bytes().unwrap())
             .to_bytes()
             .to_vec();
-        assert!(bundle.verify(Utc::now(), &Ed25519Verifier).is_ok());
+        assert!(bundle.verify(Timestamp::now(), &Ed25519Verifier).is_ok());
         // Flipping the log reference breaks the signature: it is
         // signed content.
         bundle.update_log.as_mut().unwrap().sequence = 4243;
-        assert!(bundle.verify(Utc::now(), &Ed25519Verifier).is_err());
+        assert!(bundle.verify(Timestamp::now(), &Ed25519Verifier).is_err());
     }
 
     #[test]
     fn expired_bundle_fails() {
         let b = TrustAnchorBundle {
             bundle_version: "1".into(),
-            valid_from: Utc::now() - chrono::Duration::days(30),
-            valid_until: Utc::now() - chrono::Duration::days(1),
+            valid_from: Timestamp::now() - SignedDuration::from_hours(30 * 24),
+            valid_until: Timestamp::now() - SignedDuration::from_hours(24),
             roots: vec![],
             transparency_logs: vec![],
             bundle_signature: vec![],
             update_log: None,
         };
         assert!(matches!(
-            b.verify(Utc::now(), &AcceptAllVerifier),
+            b.verify(Timestamp::now(), &AcceptAllVerifier),
             Err(SignatifError::BundleValidity)
         ));
     }

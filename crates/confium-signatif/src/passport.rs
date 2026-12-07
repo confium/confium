@@ -1,6 +1,6 @@
 //! Delivery formats: passports and challenge-response (SIGNATIF §16).
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SignatifError, SignatifResult};
@@ -20,9 +20,9 @@ pub struct Passport {
     /// Human- and machine-readable scope summary.
     pub scope_summary: String,
     /// Passport validity period start.
-    pub valid_from: DateTime<Utc>,
+    pub valid_from: Timestamp,
     /// Passport validity period end.
-    pub valid_until: DateTime<Utc>,
+    pub valid_until: Timestamp,
 }
 
 impl Passport {
@@ -38,7 +38,7 @@ impl Passport {
     }
 
     /// Whether the passport is valid at `now`.
-    pub fn is_valid_at(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_valid_at(&self, now: Timestamp) -> bool {
         now >= self.valid_from && now <= self.valid_until
     }
 
@@ -62,9 +62,9 @@ pub struct Challenge {
     /// The nonce (>= 128 bits of entropy; we use 256).
     pub nonce: [u8; 32],
     /// When the challenge was issued.
-    pub issued_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
     /// Freshness window.
-    pub window: chrono::Duration,
+    pub window: SignedDuration,
 }
 
 impl Challenge {
@@ -73,7 +73,7 @@ impl Challenge {
     /// # Errors
     ///
     /// Returns a revocation-category error if the OS RNG fails.
-    pub fn generate(window: chrono::Duration) -> SignatifResult<Self> {
+    pub fn generate(window: SignedDuration) -> SignatifResult<Self> {
         use rand_core::RngCore;
         let mut nonce = [0u8; 32];
         rand_core::OsRng
@@ -81,7 +81,7 @@ impl Challenge {
             .map_err(|e| SignatifError::Revocation(format!("os rng: {e}")))?;
         Ok(Self {
             nonce,
-            issued_at: Utc::now(),
+            issued_at: Timestamp::now(),
             window,
         })
     }
@@ -91,7 +91,7 @@ impl Challenge {
     pub fn expected_payload(&self) -> serde_json::Value {
         serde_json::json!({
             "challenge_nonce": hex::encode(self.nonce),
-            "challenged_at": self.issued_at.to_rfc3339(),
+            "challenged_at": self.issued_at.to_string(),
         })
     }
 
@@ -104,7 +104,7 @@ impl Challenge {
     pub fn verify_response(
         &self,
         response_payload: &serde_json::Value,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> SignatifResult<()> {
         let got = response_payload
             .get("challenge_nonce")
@@ -137,27 +137,27 @@ mod tests {
             object_id: "end-cert-7".into(),
             key_fingerprint: "ab00".into(),
             scope_summary: "domain:pharma/*".into(),
-            valid_from: Utc::now(),
-            valid_until: Utc::now() + chrono::Duration::days(365),
+            valid_from: Timestamp::now(),
+            valid_until: Timestamp::now() + SignedDuration::from_hours(365 * 24),
         };
         let bytes = p.distribution_bytes().unwrap();
         let back = Passport::from_distribution_bytes(&bytes).unwrap();
         assert_eq!(back.object_id, p.object_id);
         assert_eq!(back.distribution_bytes().unwrap(), bytes);
-        assert!(back.is_valid_at(Utc::now()));
+        assert!(back.is_valid_at(Timestamp::now()));
     }
 
     #[test]
     fn challenge_response_binds_nonce_and_freshness() {
-        let c = Challenge::generate(chrono::Duration::seconds(30)).unwrap();
+        let c = Challenge::generate(SignedDuration::from_secs(30)).unwrap();
         let payload = c.expected_payload();
-        assert!(c.verify_response(&payload, Utc::now()).is_ok());
+        assert!(c.verify_response(&payload, Timestamp::now()).is_ok());
 
         let mut wrong = payload.clone();
         wrong["challenge_nonce"] = serde_json::json!("00");
-        assert!(c.verify_response(&wrong, Utc::now()).is_err());
+        assert!(c.verify_response(&wrong, Timestamp::now()).is_err());
 
-        let late = Utc::now() + chrono::Duration::minutes(5);
+        let late = Timestamp::now() + SignedDuration::from_mins(5);
         assert!(c.verify_response(&payload, late).is_err());
     }
 }
@@ -214,7 +214,7 @@ mod qr_tests {
     use super::Passport;
     #[cfg(feature = "barcode")]
     use super::QrEcc;
-    use chrono::Utc;
+    use jiff::{SignedDuration, Timestamp};
 
     #[cfg(feature = "barcode")]
     #[test]
@@ -224,8 +224,8 @@ mod qr_tests {
             object_id: "cnml-cert-2026-00001".into(),
             key_fingerprint: "ab00".into(),
             scope_summary: "domain:metrology".into(),
-            valid_from: Utc::now(),
-            valid_until: Utc::now() + chrono::Duration::days(365),
+            valid_from: Timestamp::now(),
+            valid_until: Timestamp::now() + SignedDuration::from_hours(365 * 24),
         };
         // render::<char> yields a character grid, not SVG.
         let svg = p.qr_svg(QrEcc::High).unwrap();
