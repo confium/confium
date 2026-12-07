@@ -115,8 +115,8 @@ pub fn verify_share(
     let mut rhs = ProjectivePoint::IDENTITY;
     let j = share.party_idx;
     let mut j_pow = Scalar::ONE;
-    for i in 0..commitment.c_points_hex.len() {
-        if let Some(c_i) = decode_point(&commitment.c_points_hex[i]) {
+    for c_hex in &commitment.c_points_hex {
+        if let Some(c_i) = decode_point(c_hex) {
             rhs += ProjectivePoint::from(c_i) * j_pow;
         }
         let j_scalar = u32_to_scalar(j);
