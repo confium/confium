@@ -1,22 +1,26 @@
 //! CMP20 scheme registration.
 //!
-//! Two logical operations — DKG and signing — exposed as two scheme
-//! names so the framework's single-name/single-kind `TcScheme` trait
-//! can route each.
+//! Logical operations are exposed as separate scheme names so the
+//! framework's single-name/single-kind `TcScheme` trait can route each:
 //!
-//! | Name                    | Kind        | Produces                          |
-//! |------------------------|-------------|-----------------------------------|
-//! | `CMP20-ECDSA-P256`       | `Dkg`       | per-party `Cmp20Share` + pubkey    |
-//! | `CMP20-ECDSA-P256-SIGN`  | `Signature` | 64-byte `(r, s)` ECDSA signature  |
+//! | Name                        | Kind        | Produces                              |
+//! |----------------------------|-------------|---------------------------------------|
+//! | `CMP20-ECDSA-P256`          | `Dkg`       | per-party share + joint P-256 key     |
+//! | `CMP20-ECDSA-P256-SIGN`     | `Signature` | 64-byte `(r, s)` P-256 signature      |
+//! | `CMP20-ECDSA-P256-Dealer`   | `Dkg`       | shares of an existing P-256 scalar    |
+//! | `CMP20-ECDSA-P384`          | `Dkg`       | per-party share + joint P-384 key     |
+//! | `CMP20-ECDSA-P384-SIGN`     | `Signature` | 96-byte `(r, s)` P-384 signature      |
+//! | `CMP20-ECDSA-P384-Dealer`   | `Dkg`       | shares of an existing P-384 scalar    |
 
 use confium_tc::Result;
 use confium_tc::registry::{SessionImpl, TcScheme, TcSchemeKind};
 use confium_tc::session::SessionParams;
 
-use crate::keygen::Cmp20DkgP256;
-use crate::sign::Cmp20SignP256;
+use crate::dealer::DealerDkg;
+use crate::keygen::Cmp20Dkg;
+use crate::sign::Cmp20Sign;
 
-/// CMP20 DKG scheme (registered as `CMP20-ECDSA-P256`).
+/// CMP20 DKG scheme over P-256 (registered as `CMP20-ECDSA-P256`).
 pub struct Cmp20EcdsaP256;
 
 impl TcScheme for Cmp20EcdsaP256 {
@@ -27,11 +31,12 @@ impl TcScheme for Cmp20EcdsaP256 {
         TcSchemeKind::Dkg
     }
     fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
-        Cmp20DkgP256::build_session(params)
+        Cmp20Dkg::<p256::NistP256>::build_session(params)
     }
 }
 
-/// CMP20 signing scheme (registered as `CMP20-ECDSA-P256-SIGN`).
+/// CMP20 signing scheme over P-256 (registered as
+/// `CMP20-ECDSA-P256-SIGN`).
 pub struct Cmp20EcdsaP256Sign;
 
 impl TcScheme for Cmp20EcdsaP256Sign {
@@ -42,9 +47,76 @@ impl TcScheme for Cmp20EcdsaP256Sign {
         TcSchemeKind::Signature
     }
     fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
-        Cmp20SignP256::build_session(params)
+        Cmp20Sign::<p256::NistP256>::build_session(params)
+    }
+}
+
+/// CMP20 dealer scheme over P-256 (registered as
+/// `CMP20-ECDSA-P256-Dealer`).
+pub struct Cmp20DealerP256;
+
+impl TcScheme for Cmp20DealerP256 {
+    fn name(&self) -> &'static str {
+        crate::DEALER_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        DealerDkg::<p256::NistP256>::build_session(params)
+    }
+}
+
+/// CMP20 DKG scheme over P-384 (registered as `CMP20-ECDSA-P384`).
+pub struct Cmp20EcdsaP384;
+
+impl TcScheme for Cmp20EcdsaP384 {
+    fn name(&self) -> &'static str {
+        crate::P384_DKG_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Dkg::<p384::NistP384>::build_session(params)
+    }
+}
+
+/// CMP20 signing scheme over P-384 (registered as
+/// `CMP20-ECDSA-P384-SIGN`).
+pub struct Cmp20EcdsaP384Sign;
+
+impl TcScheme for Cmp20EcdsaP384Sign {
+    fn name(&self) -> &'static str {
+        crate::P384_SIGN_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Signature
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Sign::<p384::NistP384>::build_session(params)
+    }
+}
+
+/// CMP20 dealer scheme over P-384 (registered as
+/// `CMP20-ECDSA-P384-Dealer`).
+pub struct Cmp20DealerP384;
+
+impl TcScheme for Cmp20DealerP384 {
+    fn name(&self) -> &'static str {
+        crate::P384_DEALER_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        DealerDkg::<p384::NistP384>::build_session(params)
     }
 }
 
 confium_tc::register_tc_scheme!(Cmp20EcdsaP256);
 confium_tc::register_tc_scheme!(Cmp20EcdsaP256Sign);
+confium_tc::register_tc_scheme!(Cmp20DealerP256);
+confium_tc::register_tc_scheme!(Cmp20EcdsaP384);
+confium_tc::register_tc_scheme!(Cmp20EcdsaP384Sign);
+confium_tc::register_tc_scheme!(Cmp20DealerP384);

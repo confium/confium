@@ -1,7 +1,8 @@
-//! CMP20 threshold ECDSA signing over P-256.
+//! CMP20 threshold ECDSA signing, generic over the curve.
 //!
 //! Consumes shares from [`crate::keygen`] and produces a standard
-//! `(r, s)` ECDSA signature verifiable under `p256::ecdsa::VerifyingKey`.
+//! `(r, s)` ECDSA signature verifiable under the curve's
+//! `ecdsa::VerifyingKey`.
 //!
 //! ## Protocol (simplified — NOT production)
 //!
@@ -35,39 +36,68 @@
 //! validity is the byzantine one); real CMP20 achieves it
 //! cryptographically via range proofs and per-partial consistency checks.
 
+use elliptic_curve::CurveGroup;
+use elliptic_curve::Field;
 use elliptic_curve::Generate;
-use elliptic_curve::{PrimeField, ops::Invert, point::AffineCoordinates, sec1::ToSec1Point};
-use p256::FieldBytes;
-use p256::{AffinePoint, NonZeroScalar, ProjectivePoint, Scalar};
-use sha2::{Digest, Sha256};
+use elliptic_curve::Group;
+use elliptic_curve::sec1::{FromSec1Point, ModulusSize, ToSec1Point};
+
+use ecdsa::signature::Verifier;
+use elliptic_curve::ops::Invert;
 
 use confium_tc::Result;
 use confium_tc::message::Message;
 use confium_tc::registry::{RoundResult, SessionImpl};
 use confium_tc::session::SessionParams;
 
+use crate::curve::{
+    AffineOf, Cmp20Curve, NonZeroScalarOf, ProjectiveOf, ScalarOf, compressed_point_bytes,
+    hash_to_scalar, normalize_s_low, reduce_x_mod_n, scalar_bytes, scalar_from_repr,
+    scalar_to_repr,
+};
 use crate::error::{Cmp20ErrorCode, scheme_error};
 use crate::lagrange;
 use crate::share::Cmp20Share;
 
 /// CMP20 signing scheme over P-256. Registered as `CMP20-ECDSA-P256-SIGN`.
-pub struct Cmp20SignP256;
+pub type Cmp20SignP256 = Cmp20Sign<p256::NistP256>;
 
-impl Cmp20SignP256 {
+/// CMP20 signing scheme over P-384. Registered as `CMP20-ECDSA-P384-SIGN`.
+pub type Cmp20SignP384 = Cmp20Sign<p384::NistP384>;
+
+/// CMP20 signing scheme over curve `C`.
+pub struct Cmp20Sign<C: Cmp20Curve = p256::NistP256> {
+    _curve: std::marker::PhantomData<C>,
+}
+
+impl<C: Cmp20Curve> Default for Cmp20Sign<C> {
+    fn default() -> Self {
+        Self {
+            _curve: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<C: Cmp20Curve + 'static> Cmp20Sign<C>
+where
+    C: ecdsa::DigestAlgorithm<Digest = <C as Cmp20Curve>::Hash>,
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+{
     pub fn build_session(params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
         let party_id = params.parties.get(params.this_party_idx)?.id.clone();
         let message = params.message.clone().unwrap_or_default();
-        let share_bytes = params
+        let share_bytes_blob = params
             .local_share
             .as_ref()
             .map(|s| s.bytes().to_vec())
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_SHARE))?;
-        let share = Cmp20Share::from_bytes(&share_bytes)?;
+        let share = Cmp20Share::<C>::from_bytes(&share_bytes_blob)?;
 
-        let k_i = NonZeroScalar::generate();
-        let r_i_point = (ProjectivePoint::GENERATOR * *k_i).to_affine();
+        let k_i = NonZeroScalarOf::<C>::generate();
+        let r_i_point = (ProjectiveOf::<C>::generator() * *k_i).to_affine();
 
-        Ok(Box::new(Cmp20SignSession {
+        Ok(Box::new(Cmp20SignSession::<C> {
             party_id,
             message,
             share,
@@ -85,18 +115,22 @@ impl Cmp20SignP256 {
     }
 }
 
-pub struct Cmp20SignSession {
+pub struct Cmp20SignSession<C: Cmp20Curve = p256::NistP256>
+where
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C>,
+{
     party_id: String,
     message: Vec<u8>,
-    share: Cmp20Share,
-    k_i: NonZeroScalar,
-    r_i_point: AffinePoint,
-    round1_seen: Vec<(String, u64, AffinePoint)>,
-    round2_seen: Vec<(String, u64, Scalar)>,
-    k_inv: Option<Scalar>,
-    r_scalar: Option<Scalar>,
-    z: Option<Scalar>,
-    our_partial: Option<Scalar>,
+    share: Cmp20Share<C>,
+    k_i: NonZeroScalarOf<C>,
+    r_i_point: AffineOf<C>,
+    round1_seen: Vec<(String, u64, AffineOf<C>)>,
+    round2_seen: Vec<(String, u64, ScalarOf<C>)>,
+    k_inv: Option<ScalarOf<C>>,
+    r_scalar: Option<ScalarOf<C>>,
+    z: Option<ScalarOf<C>>,
+    our_partial: Option<ScalarOf<C>>,
     round_done: u8,
     signature: Option<Vec<u8>>,
 }
@@ -105,9 +139,15 @@ const TAG_NONCE_POINT: u8 = 0xD1;
 const TAG_NONCE_REVEAL: u8 = 0xD2;
 const TAG_PARTIAL: u8 = 0xD3;
 
-impl Cmp20SignSession {
+impl<C: Cmp20Curve> Cmp20SignSession<C>
+where
+    C: ecdsa::DigestAlgorithm<Digest = <C as Cmp20Curve>::Hash>,
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+{
     fn round1_commit(&mut self) -> Result<RoundResult> {
-        let mut payload = Vec::with_capacity(1 + 1 + 33);
+        let point_len = compressed_point_bytes::<C>();
+        let mut payload = Vec::with_capacity(1 + 1 + point_len);
         payload.push(TAG_NONCE_POINT);
         payload.push(self.share.party_idx as u8);
         payload.extend_from_slice(self.r_i_point.to_sec1_point(true).as_bytes());
@@ -121,6 +161,7 @@ impl Cmp20SignSession {
     /// round (GG18 split these across rounds 2 and 3). On entry we have
     /// every peer's nonce commitment; we broadcast our own nonce reveal.
     fn round2_reveal(&mut self, incoming: &[Message]) -> Result<RoundResult> {
+        let point_len = compressed_point_bytes::<C>();
         for msg in incoming {
             if msg.round != 1 || msg.payload.is_empty() {
                 continue;
@@ -128,11 +169,12 @@ impl Cmp20SignSession {
             if msg.payload[0] != TAG_NONCE_POINT {
                 continue;
             }
-            if msg.payload.len() != 1 + 1 + 33 {
+            if msg.payload.len() != 1 + 1 + point_len {
                 return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
             }
             let idx = msg.payload[1] as u64;
-            let pt = decode_affine(&msg.payload[2..35])?;
+            let pt = crate::curve::decode_affine::<C>(&msg.payload[2..2 + point_len])
+                .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
             if msg.from_party_id == self.party_id {
                 if idx != self.share.party_idx as u64 {
                     return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
@@ -142,10 +184,10 @@ impl Cmp20SignSession {
             self.round1_seen.push((msg.from_party_id.clone(), idx, pt));
         }
 
-        let mut reveal = Vec::with_capacity(1 + 1 + 32);
+        let mut reveal = Vec::with_capacity(1 + 1 + scalar_bytes::<C>());
         reveal.push(TAG_NONCE_REVEAL);
         reveal.push(self.share.party_idx as u8);
-        reveal.extend_from_slice(&self.k_i.to_bytes());
+        reveal.extend_from_slice(&scalar_to_repr::<C>(&self.k_i));
         Ok(RoundResult::new(
             vec![Message::broadcast(&self.party_id, 2, reveal)],
             false,
@@ -156,6 +198,7 @@ impl Cmp20SignSession {
     /// the per-party Lagrange weight, and the partial signature;
     /// broadcast the partial.
     fn round3_partial(&mut self, incoming: &[Message]) -> Result<RoundResult> {
+        let scalar_len = scalar_bytes::<C>();
         for msg in incoming {
             if msg.round != 2 || msg.payload.is_empty() {
                 continue;
@@ -163,14 +206,11 @@ impl Cmp20SignSession {
             if msg.payload[0] != TAG_NONCE_REVEAL {
                 continue;
             }
-            if msg.payload.len() != 1 + 1 + 32 {
+            if msg.payload.len() != 1 + 1 + scalar_len {
                 return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
             }
             let idx = msg.payload[1] as u64;
-            let mut kb = [0u8; 32];
-            kb.copy_from_slice(&msg.payload[2..34]);
-            let fb: p256::FieldBytes = kb.into();
-            let k: Scalar = Option::from(Scalar::from_repr(fb))
+            let k = scalar_from_repr::<C>(&msg.payload[2..2 + scalar_len])
                 .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
             if msg.from_party_id == self.party_id {
                 continue;
@@ -178,7 +218,7 @@ impl Cmp20SignSession {
             self.round2_seen.push((msg.from_party_id.clone(), idx, k));
         }
 
-        let mut parts: Vec<(u64, String, Scalar, AffinePoint)> = Vec::new();
+        let mut parts: Vec<(u64, String, ScalarOf<C>, AffineOf<C>)> = Vec::new();
         parts.push((
             self.share.party_idx as u64,
             self.party_id.clone(),
@@ -196,32 +236,32 @@ impl Cmp20SignSession {
         }
         parts.sort_by_key(|(idx, _, _, _)| *idx);
 
-        let k_sum: Scalar = parts
+        let k_sum: ScalarOf<C> = parts
             .iter()
             .map(|(_, _, k, _)| *k)
-            .fold(Scalar::ZERO, |a, b| a + b);
-        let k_nz: NonZeroScalar = Option::from(NonZeroScalar::new(k_sum))
+            .fold(ScalarOf::<C>::ZERO, |a, b| a + b);
+        let k_nz = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(k_sum))
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::INTERNAL))?;
-        let k_inv: Scalar = *k_nz.invert();
+        let k_inv: ScalarOf<C> = *k_nz.invert();
 
-        let mut r_proj = ProjectivePoint::IDENTITY;
+        let mut r_proj = ProjectiveOf::<C>::identity();
         for (_, _, _, pt) in &parts {
-            r_proj += ProjectivePoint::from(*pt);
+            r_proj += ProjectiveOf::<C>::from(*pt);
         }
-        if r_proj == ProjectivePoint::IDENTITY {
+        if r_proj == ProjectiveOf::<C>::identity() {
             return Err(scheme_error(Cmp20ErrorCode::INTERNAL));
         }
         let r_affine = r_proj.to_affine();
-        let r_scalar = reduce_x_mod_n(r_affine);
+        let r_scalar = reduce_x_mod_n::<C>(&r_affine);
 
-        let z = hash_to_scalar(&self.message);
+        let z = hash_to_scalar::<C>(&self.message);
 
-        let xs_scalar: Vec<Scalar> = parts
+        let xs_scalar: Vec<ScalarOf<C>> = parts
             .iter()
-            .map(|(idx, _, _, _)| Scalar::from(*idx))
+            .map(|(idx, _, _, _)| crate::curve::scalar_from_index::<C>(*idx))
             .collect();
-        let our_idx_scalar = Scalar::from(self.share.party_idx as u64);
-        let lambda_i = lagrange::lagrange_basis_scalar(our_idx_scalar, &xs_scalar);
+        let our_idx_scalar = crate::curve::scalar_from_index::<C>(self.share.party_idx as u64);
+        let lambda_i = lagrange::lagrange_basis_scalar::<C>(our_idx_scalar, &xs_scalar);
 
         // Simplified MtA: the per-party additive delta collapses to
         // `k^{-1} * r * lambda_i * x_i` because, in the in-clear path,
@@ -231,10 +271,10 @@ impl Cmp20SignSession {
         // differs. See `mta` module docs.
         let our_partial = k_inv * r_scalar * lambda_i * self.share.scalar();
 
-        let mut partial_payload = Vec::with_capacity(1 + 1 + 32);
+        let mut partial_payload = Vec::with_capacity(1 + 1 + scalar_len);
         partial_payload.push(TAG_PARTIAL);
         partial_payload.push(self.share.party_idx as u8);
-        partial_payload.extend_from_slice(&our_partial.to_bytes());
+        partial_payload.extend_from_slice(&scalar_to_repr::<C>(&our_partial));
 
         self.k_inv = Some(k_inv);
         self.r_scalar = Some(r_scalar);
@@ -259,6 +299,7 @@ impl Cmp20SignSession {
     /// surfaces it as four `round` invocations. See `keygen.rs` for the
     /// same pattern applied to the non-interactive DKG.
     fn round4_combine(&mut self, incoming: &[Message]) -> Result<RoundResult> {
+        let scalar_len = scalar_bytes::<C>();
         let k_inv = self
             .k_inv
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::INTERNAL))?;
@@ -272,7 +313,7 @@ impl Cmp20SignSession {
             .our_partial
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::INTERNAL))?;
 
-        let mut partials: Vec<(u64, Scalar)> = Vec::new();
+        let mut partials: Vec<(u64, ScalarOf<C>)> = Vec::new();
         for msg in incoming {
             if msg.round != 3 || msg.payload.is_empty() {
                 continue;
@@ -280,14 +321,11 @@ impl Cmp20SignSession {
             if msg.payload[0] != TAG_PARTIAL {
                 continue;
             }
-            if msg.payload.len() != 1 + 1 + 32 {
+            if msg.payload.len() != 1 + 1 + scalar_len {
                 return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
             }
             let idx = msg.payload[1] as u64;
-            let mut sb = [0u8; 32];
-            sb.copy_from_slice(&msg.payload[2..34]);
-            let fb: p256::FieldBytes = sb.into();
-            let s: Scalar = Option::from(Scalar::from_repr(fb))
+            let s = scalar_from_repr::<C>(&msg.payload[2..2 + scalar_len])
                 .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
             partials.push((idx, s));
         }
@@ -297,33 +335,30 @@ impl Cmp20SignSession {
         for (_, si) in &partials {
             s += si;
         }
-        let s = normalize_s_low(s);
+        let s = normalize_s_low::<C>(s);
 
-        let r_nz: NonZeroScalar = Option::from(NonZeroScalar::new(r_scalar))
+        let r_nz = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(r_scalar))
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_PARTIAL_SIGNATURE))?;
-        let s_nz: NonZeroScalar = Option::from(NonZeroScalar::new(s))
+        let s_nz = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(s))
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_PARTIAL_SIGNATURE))?;
-        let sig = p256::ecdsa::Signature::from_scalars(r_nz, s_nz)
+        let sig = ecdsa::Signature::<C>::from_scalars(r_nz, s_nz)
             .map_err(|_| scheme_error(Cmp20ErrorCode::INTERNAL))?;
-        let vk = p256::ecdsa::VerifyingKey::from_affine(self.share.public_key)
+        let vk = ecdsa::VerifyingKey::<C>::from_affine(self.share.public_key)
             .map_err(|_| scheme_error(Cmp20ErrorCode::INTERNAL))?;
-        use p256::ecdsa::signature::Verifier;
         if vk.verify(&self.message, &sig).is_err() {
             // Identifiable abort: walk the partials, dropping each in
             // turn. The party whose removal lets the remaining set
             // produce a valid signature is the byzantine one. We report
             // it via IDENTIFIED_BYZANTINE.
-            if let Some(byz_idx) = identify_byzantine(&partials, k_inv, z, r_nz, &vk, &self.message)
-            {
-                let _ = byz_idx;
+            if identify_byzantine::<C>(&partials, k_inv, z, r_nz, &vk, &self.message).is_some() {
                 return Err(scheme_error(Cmp20ErrorCode::IDENTIFIED_BYZANTINE));
             }
             return Err(scheme_error(Cmp20ErrorCode::BAD_PARTIAL_SIGNATURE));
         }
 
-        let mut out = Vec::with_capacity(64);
-        out.extend_from_slice(&r_scalar.to_bytes());
-        out.extend_from_slice(&s.to_bytes());
+        let mut out = Vec::with_capacity(2 * scalar_len);
+        out.extend_from_slice(&scalar_to_repr::<C>(&r_scalar));
+        out.extend_from_slice(&scalar_to_repr::<C>(&s));
         self.signature = Some(out);
 
         Ok(RoundResult::done())
@@ -335,15 +370,20 @@ impl Cmp20SignSession {
 /// Returns the 1-based index of the identified party, or `None` if no
 /// single-removal restores validity (multiple byzantine, or the fault
 /// is elsewhere).
-fn identify_byzantine(
-    partials: &[(u64, Scalar)],
-    k_inv: Scalar,
-    z: Scalar,
-    r_nz: NonZeroScalar,
-    vk: &p256::ecdsa::VerifyingKey,
+fn identify_byzantine<C>(
+    partials: &[(u64, ScalarOf<C>)],
+    k_inv: ScalarOf<C>,
+    z: ScalarOf<C>,
+    r_nz: NonZeroScalarOf<C>,
+    vk: &ecdsa::VerifyingKey<C>,
     message: &[u8],
-) -> Option<u64> {
-    use p256::ecdsa::signature::Verifier;
+) -> Option<u64>
+where
+    C: Cmp20Curve,
+    C: ecdsa::DigestAlgorithm<Digest = <C as Cmp20Curve>::Hash>,
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C>,
+{
     for (suspect_idx, _) in partials {
         let mut s = k_inv * z;
         for (j_idx, sj) in partials {
@@ -352,10 +392,9 @@ fn identify_byzantine(
             }
             s += sj;
         }
-        let s = normalize_s_low(s);
-        let s_nz_opt: Option<NonZeroScalar> = NonZeroScalar::new(s).into();
-        if let Some(s_nz) = s_nz_opt {
-            if let Ok(sig_minus) = p256::ecdsa::Signature::from_scalars(r_nz, s_nz) {
+        let s = normalize_s_low::<C>(s);
+        if let Some(s_nz) = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(s)) {
+            if let Ok(sig_minus) = ecdsa::Signature::<C>::from_scalars(r_nz, s_nz) {
                 if vk.verify(message, &sig_minus).is_ok() {
                     return Some(*suspect_idx);
                 }
@@ -365,7 +404,12 @@ fn identify_byzantine(
     None
 }
 
-impl SessionImpl for Cmp20SignSession {
+impl<C: Cmp20Curve> SessionImpl for Cmp20SignSession<C>
+where
+    C: ecdsa::DigestAlgorithm<Digest = <C as Cmp20Curve>::Hash>,
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+{
     fn round(&mut self, incoming: &[Message]) -> Result<RoundResult> {
         self.round_done = self.round_done.checked_add(1).ok_or_else(|| {
             confium_tc::error::RoundOverflowSnafu {
@@ -392,84 +436,15 @@ impl SessionImpl for Cmp20SignSession {
     }
 
     fn destroy(&mut self) {
-        self.k_i = Option::from(NonZeroScalar::new(Scalar::ONE))
-            .unwrap_or_else(|| NonZeroScalar::new(Scalar::ONE).unwrap());
+        if let Some(nz) = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(
+            elliptic_curve::Field::ONE,
+        )) {
+            self.k_i = nz;
+        }
         self.k_inv = None;
         self.r_scalar = None;
         self.z = None;
         self.our_partial = None;
         self.signature = None;
     }
-}
-
-fn reduce_x_mod_n(point: AffinePoint) -> Scalar {
-    let x = point.x();
-    let x_bytes: &[u8] = x.as_slice();
-    let mut arr = [0u8; 32];
-    let n = x_bytes.len().min(32);
-    arr[..n].copy_from_slice(&x_bytes[..n]);
-    reduce_to_scalar(arr)
-}
-
-/// Reduce 32 bytes to a scalar by rejection sampling with re-hash;
-/// never falls back to a constant.
-fn reduce_to_scalar(mut bytes: [u8; 32]) -> Scalar {
-    loop {
-        if let Some(s) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(bytes))) {
-            return s;
-        }
-        let mut h = Sha256::new();
-        h.update(b"confium-scalar-reduce-v1");
-        h.update(bytes);
-        bytes = h.finalize().into();
-    }
-}
-
-fn hash_to_scalar(message: &[u8]) -> Scalar {
-    let mut h = Sha256::new();
-    h.update(message);
-    let digest: [u8; 32] = h.finalize().into();
-    reduce_to_scalar(digest)
-}
-
-fn normalize_s_low(s: Scalar) -> Scalar {
-    use crypto_bigint::Limb;
-    use elliptic_curve::Curve;
-    use p256::NistP256;
-    let n_u = <NistP256 as Curve>::ORDER.get();
-    let half = n_u >> 1usize;
-    let s_u = decode_scalar_to_uint(s);
-    if s_u > half {
-        let (s_prime, _) = n_u.borrowing_sub(&s_u, Limb::ZERO);
-        let be = s_prime.to_be_bytes();
-        let src: &[u8] = be.as_slice();
-        let mut bytes = [0u8; 32];
-        let off = src.len().saturating_sub(32);
-        let take = src.len() - off;
-        bytes[..take].copy_from_slice(&src[off..]);
-        let fb: p256::FieldBytes = bytes.into();
-        Option::from(Scalar::from_repr(fb)).unwrap_or(s)
-    } else {
-        s
-    }
-}
-
-fn decode_scalar_to_uint(s: Scalar) -> p256::U256 {
-    use elliptic_curve::Curve;
-    use p256::NistP256;
-    let bytes = s.to_bytes();
-    <NistP256 as Curve>::Uint::from_be_slice(bytes.as_slice())
-}
-
-fn decode_affine(bytes: &[u8]) -> Result<AffinePoint> {
-    use elliptic_curve::sec1::FromSec1Point;
-    if bytes.len() != 33 {
-        return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
-    }
-    let enc = elliptic_curve::sec1::Sec1Point::<p256::NistP256>::from_bytes(bytes)
-        .map_err(|_| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
-    let pt: AffinePoint = Option::from(AffinePoint::from_sec1_point(&enc))
-        .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
-    let _ = pt.x();
-    Ok(pt)
 }

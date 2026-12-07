@@ -9,8 +9,8 @@ homepage.workspace = true
 categories = ["cryptography", "authentication"]
 readme = "README.md"
 repository.workspace = true
-keywords = ["crypto", "ecdsa", "threshold", "cmp20", "p256"]
-description = "CMP20 threshold ECDSA over P-256 for Confium"
+keywords = ["crypto", "ecdsa", "threshold", "cmp20", "p256", "p384"]
+description = "CMP20 threshold ECDSA over P-256 and P-384 for Confium"
 documentation = "https://docs.rs/confium-tc-cmp20"
 
 [lib]
@@ -27,9 +27,11 @@ confium-tc = { workspace = true }
 # Used by the `register_tc_scheme!` macro (absolute path).
 inventory = { workspace = true }
 crypto-bigint = { workspace = true }
+ecdsa = { workspace = true }
 elliptic-curve = { workspace = true, features = ["digest", "sec1"] }
 num-bigint = { workspace = true }
 num-traits = { workspace = true }
+p384 = { workspace = true, features = ["ecdsa", "arithmetic"] }
 p256 = { workspace = true, features = ["pkcs8", "serde"] }
 rand = { workspace = true }
 sha2 = { workspace = true }

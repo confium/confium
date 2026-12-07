@@ -1,4 +1,4 @@
-//! Feldman verifiable secret sharing over P-256.
+//! Feldman verifiable secret sharing, generic over [`Cmp20Curve`].
 //!
 //! A dealer samples a degree-`T-1` polynomial
 //! `f(x) = a_0 + a_1 x + ... + a_{T-1} x^{T-1}` with `a_0 = secret`,
@@ -12,37 +12,43 @@
 //! party broadcasts its full commitment list and bundles every peer's
 //! evaluation into the same message, so no second round is needed.
 
+use elliptic_curve::CurveGroup;
 use elliptic_curve::Field;
+use elliptic_curve::Group;
 use elliptic_curve::rand_core::CryptoRng;
-use elliptic_curve::sec1::ToSec1Point;
-use p256::{AffinePoint, ProjectivePoint, Scalar};
+use elliptic_curve::sec1::{ModulusSize, ToSec1Point};
 
-/// One dealer's Feldman VSS output.
+use crate::curve::{
+    AffineOf, Cmp20Curve, ProjectiveOf, ScalarOf, compressed_point_bytes, scalar_from_index,
+};
+
+/// One dealer's Feldman VSS output over curve `C`.
 #[derive(Clone, Debug)]
-pub struct FeldmanVss {
-    pub commitments: Vec<AffinePoint>,
-    pub shares: Vec<Scalar>,
-    pub secret: Scalar,
+pub struct FeldmanVss<C: Cmp20Curve = p256::NistP256> {
+    pub commitments: Vec<AffineOf<C>>,
+    pub shares: Vec<ScalarOf<C>>,
+    pub secret: ScalarOf<C>,
 }
 
-impl FeldmanVss {
+impl<C: Cmp20Curve> FeldmanVss<C> {
     pub fn deal(rng: &mut impl CryptoRng, n: usize, t: usize) -> Self {
         debug_assert!(t >= 1 && t <= n);
-        let mut coeffs: Vec<Scalar> = (0..t).map(|_| Scalar::random(&mut *rng)).collect();
+        let mut coeffs: Vec<ScalarOf<C>> =
+            (0..t).map(|_| ScalarOf::<C>::random(&mut *rng)).collect();
         let secret = coeffs[0];
-        let g = ProjectivePoint::GENERATOR;
-        let commitments: Vec<AffinePoint> = coeffs.iter().map(|a| (g * a).to_affine()).collect();
-        let shares: Vec<Scalar> = (1..=n as u64)
+        let g = ProjectiveOf::<C>::generator();
+        let commitments: Vec<AffineOf<C>> = coeffs.iter().map(|a| (g * a).to_affine()).collect();
+        let shares: Vec<ScalarOf<C>> = (1..=n as u64)
             .map(|i| {
-                let x = Scalar::from(i);
-                let mut acc = Scalar::ZERO;
+                let x = scalar_from_index::<C>(i);
+                let mut acc = ScalarOf::<C>::ZERO;
                 for &a in coeffs.iter().rev() {
                     acc = acc * x + a;
                 }
                 acc
             })
             .collect();
-        coeffs.fill(Scalar::ZERO);
+        coeffs.fill(ScalarOf::<C>::ZERO);
         FeldmanVss {
             commitments,
             shares,
@@ -50,48 +56,54 @@ impl FeldmanVss {
         }
     }
 
-    pub fn verify_share(commitments: &[AffinePoint], party_idx_1based: u64, share: Scalar) -> bool {
+    pub fn verify_share(
+        commitments: &[AffineOf<C>],
+        party_idx_1based: u64,
+        share: ScalarOf<C>,
+    ) -> bool {
         if commitments.is_empty() {
             return false;
         }
-        let g = ProjectivePoint::GENERATOR;
+        let g = ProjectiveOf::<C>::generator();
         let lhs = g * share;
-        let i_scalar = Scalar::from(party_idx_1based);
-        let mut rhs = ProjectivePoint::IDENTITY;
-        let mut i_pow = Scalar::ONE;
+        let i_scalar = scalar_from_index::<C>(party_idx_1based);
+        let mut rhs = ProjectiveOf::<C>::identity();
+        let mut i_pow = ScalarOf::<C>::ONE;
         for c in commitments {
-            rhs += ProjectivePoint::from(*c) * i_pow;
+            rhs += ProjectiveOf::<C>::from(*c) * i_pow;
             i_pow *= i_scalar;
         }
         lhs == rhs
     }
 
-    pub fn encode_commitments(commitments: &[AffinePoint]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(commitments.len() * 33);
+    pub fn encode_commitments(commitments: &[AffineOf<C>]) -> Vec<u8>
+    where
+        C::FieldBytesSize: ModulusSize,
+        AffineOf<C>: ToSec1Point<C>,
+    {
+        let mut out = Vec::with_capacity(commitments.len() * compressed_point_bytes::<C>());
         for c in commitments {
             out.extend_from_slice(c.to_sec1_point(true).as_bytes());
         }
         out
     }
 
-    pub fn decode_commitments(bytes: &[u8]) -> Option<Vec<AffinePoint>> {
-        if bytes.len() % 33 != 0 {
+    pub fn decode_commitments(bytes: &[u8]) -> Option<Vec<AffineOf<C>>>
+    where
+        C::FieldBytesSize: ModulusSize,
+        AffineOf<C>: elliptic_curve::sec1::FromSec1Point<C>,
+    {
+        if bytes.len() % compressed_point_bytes::<C>() != 0 {
             return None;
         }
-        use elliptic_curve::point::AffineCoordinates;
-        use elliptic_curve::sec1::FromSec1Point;
-        use p256::NistP256;
-        let mut out = Vec::with_capacity(bytes.len() / 33);
-        for chunk in bytes.chunks_exact(33) {
-            let enc = elliptic_curve::sec1::Sec1Point::<NistP256>::from_bytes(chunk).ok()?;
-            let pt: AffinePoint = Option::from(AffinePoint::from_sec1_point(&enc))?;
-            let _ = pt.x();
-            out.push(pt);
+        let mut out = Vec::with_capacity(bytes.len() / compressed_point_bytes::<C>());
+        for chunk in bytes.chunks_exact(compressed_point_bytes::<C>()) {
+            out.push(crate::curve::decode_affine::<C>(chunk)?);
         }
         Some(out)
     }
 
-    pub fn public_key(&self) -> AffinePoint {
+    pub fn public_key(&self) -> AffineOf<C> {
         self.commitments[0]
     }
 }
@@ -104,10 +116,10 @@ mod tests {
 
     #[test]
     fn feldman_share_verifies() {
-        let vss = FeldmanVss::deal(&mut UnwrapErr(SysRng), 5, 3);
+        let vss = FeldmanVss::<p256::NistP256>::deal(&mut UnwrapErr(SysRng), 5, 3);
         for (i, &share) in vss.shares.iter().enumerate() {
             assert!(
-                FeldmanVss::verify_share(&vss.commitments, (i + 1) as u64, share),
+                FeldmanVss::<p256::NistP256>::verify_share(&vss.commitments, (i + 1) as u64, share),
                 "share for party {} must verify",
                 i + 1
             );
@@ -115,17 +127,36 @@ mod tests {
     }
 
     #[test]
-    fn feldman_rejects_tampered_share() {
-        let vss = FeldmanVss::deal(&mut UnwrapErr(SysRng), 5, 3);
-        let bad_share = vss.shares[0] + Scalar::from(1u64);
-        assert!(!FeldmanVss::verify_share(&vss.commitments, 1, bad_share));
+    fn feldman_share_verifies_p384() {
+        let vss = FeldmanVss::<p384::NistP384>::deal(&mut UnwrapErr(SysRng), 5, 3);
+        for (i, &share) in vss.shares.iter().enumerate() {
+            assert!(
+                FeldmanVss::<p384::NistP384>::verify_share(&vss.commitments, (i + 1) as u64, share),
+                "P-384 share for party {} must verify",
+                i + 1
+            );
+        }
     }
 
     #[test]
-    fn feldman_commitments_round_trip() {
-        let vss = FeldmanVss::deal(&mut UnwrapErr(SysRng), 5, 3);
-        let enc = FeldmanVss::encode_commitments(&vss.commitments);
-        let dec = FeldmanVss::decode_commitments(&enc).expect("decode");
+    fn feldman_rejects_tampered_share() {
+        let vss = FeldmanVss::<p256::NistP256>::deal(&mut UnwrapErr(SysRng), 5, 3);
+        let bad_share = vss.shares[0] + scalar_from_index::<p256::NistP256>(1);
+        assert!(!FeldmanVss::<p256::NistP256>::verify_share(
+            &vss.commitments,
+            1,
+            bad_share
+        ));
+    }
+
+    fn round_trip_commits<C: Cmp20Curve>()
+    where
+        C::FieldBytesSize: ModulusSize,
+        AffineOf<C>: ToSec1Point<C> + elliptic_curve::sec1::FromSec1Point<C>,
+    {
+        let vss = FeldmanVss::<C>::deal(&mut UnwrapErr(SysRng), 5, 3);
+        let enc = FeldmanVss::<C>::encode_commitments(&vss.commitments);
+        let dec = FeldmanVss::<C>::decode_commitments(&enc).expect("decode");
         assert_eq!(dec.len(), vss.commitments.len());
         for (a, b) in vss.commitments.iter().zip(dec.iter()) {
             let ab = a.to_sec1_point(true);
@@ -135,7 +166,18 @@ mod tests {
     }
 
     #[test]
+    fn feldman_commitments_round_trip() {
+        round_trip_commits::<p256::NistP256>();
+    }
+
+    #[test]
+    fn feldman_commitments_round_trip_p384() {
+        round_trip_commits::<p384::NistP384>();
+    }
+
+    #[test]
     fn feldman_decode_rejects_garbage() {
-        assert!(FeldmanVss::decode_commitments(&[0u8; 10]).is_none());
+        assert!(FeldmanVss::<p256::NistP256>::decode_commitments(&[0u8; 10]).is_none());
+        assert!(FeldmanVss::<p384::NistP384>::decode_commitments(&[0u8; 10]).is_none());
     }
 }

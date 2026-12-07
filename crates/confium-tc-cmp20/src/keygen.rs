@@ -1,4 +1,4 @@
-//! CMP20 non-interactive distributed key generation over P-256.
+//! CMP20 non-interactive distributed key generation, generic over the curve.
 //!
 //! CMP20's headline DKG improvement over GG18 is that key generation is
 //! **non-interactive**: a single broadcast round suffices. Each party
@@ -21,25 +21,51 @@
 //!   evaluation addressed to us, sum the verified shares into `x_i`,
 //!   and compute the joint public key. Complete.
 
-use elliptic_curve::PrimeField;
+use elliptic_curve::CurveGroup;
+use elliptic_curve::Field;
+use elliptic_curve::Group;
 use elliptic_curve::rand_core::UnwrapErr;
+use elliptic_curve::sec1::{FromSec1Point, ModulusSize, ToSec1Point};
 use getrandom::SysRng;
-use p256::{AffinePoint, ProjectivePoint, Scalar};
 
 use confium_tc::Result;
 use confium_tc::message::Message;
 use confium_tc::registry::{RoundResult, SessionImpl};
 use confium_tc::session::SessionParams;
 
+use crate::curve::{
+    AffineOf, Cmp20Curve, ProjectiveOf, ScalarOf, compressed_point_bytes, scalar_bytes,
+    scalar_from_repr,
+};
 use crate::error::{Cmp20ErrorCode, scheme_error};
 use crate::share::{Cmp20Share, SHARE_BYTES};
 use crate::vss::FeldmanVss;
 
 /// CMP20 DKG scheme over P-256. Registered as `CMP20-ECDSA-P256`.
-pub struct Cmp20DkgP256;
+pub type Cmp20DkgP256 = Cmp20Dkg<p256::NistP256>;
 
-impl Cmp20DkgP256 {
-    pub fn build_session(params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+/// CMP20 DKG scheme over P-384. Registered as `CMP20-ECDSA-P384`.
+pub type Cmp20DkgP384 = Cmp20Dkg<p384::NistP384>;
+
+/// CMP20 non-interactive DKG scheme over curve `C`.
+pub struct Cmp20Dkg<C: Cmp20Curve = p256::NistP256> {
+    _curve: std::marker::PhantomData<C>,
+}
+
+impl<C: Cmp20Curve> Default for Cmp20Dkg<C> {
+    fn default() -> Self {
+        Self {
+            _curve: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<C: Cmp20Curve + 'static> Cmp20Dkg<C> {
+    pub fn build_session(params: &SessionParams) -> Result<Box<dyn SessionImpl>>
+    where
+        C::FieldBytesSize: ModulusSize,
+        AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+    {
         let party_id = params.parties.get(params.this_party_idx)?.id.clone();
         let n = params.parties.len();
         let t = params.threshold as usize;
@@ -51,9 +77,9 @@ impl Cmp20DkgP256 {
             .map(|p| p.id.clone())
             .collect();
 
-        let vss = FeldmanVss::deal(&mut UnwrapErr(SysRng), n, t);
+        let vss = FeldmanVss::<C>::deal(&mut UnwrapErr(SysRng), n, t);
 
-        Ok(Box::new(Cmp20DkgSession {
+        Ok(Box::new(Cmp20DkgSession::<C> {
             party_id,
             party_idx_1based,
             party_ids,
@@ -68,32 +94,37 @@ impl Cmp20DkgP256 {
     }
 }
 
-pub struct Cmp20DkgSession {
+pub struct Cmp20DkgSession<C: Cmp20Curve = p256::NistP256> {
     party_id: String,
     party_idx_1based: u32,
     party_ids: Vec<String>,
     n: usize,
     t: usize,
-    our_vss: FeldmanVss,
-    received_shares: Vec<(u64, Scalar)>,
-    joint_public_key: Option<AffinePoint>,
-    our_combined_share: Option<Scalar>,
+    our_vss: FeldmanVss<C>,
+    received_shares: Vec<(u64, ScalarOf<C>)>,
+    joint_public_key: Option<AffineOf<C>>,
+    our_combined_share: Option<ScalarOf<C>>,
     round_done: u8,
 }
 
 const TAG_COMMITMENTS: u8 = 0xCC;
 const TAG_SHARE: u8 = 0xCE;
 
-impl Cmp20DkgSession {
+impl<C: Cmp20Curve> Cmp20DkgSession<C>
+where
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+{
     /// Single non-interactive round: broadcast commitments and direct-send
     /// every peer its evaluation in one batch. All messages are tagged
     /// for round 1 — the framework delivers them all back in the same
     /// `round` call, where verification and assembly happen.
     fn round1_deal_and_assemble(&mut self, incoming: &[Message]) -> Result<RoundResult> {
+        let point_len = compressed_point_bytes::<C>();
         let mut outgoing = Vec::with_capacity(1 + self.n);
 
         // Broadcast our commitment list.
-        let commitments_bytes = FeldmanVss::encode_commitments(&self.our_vss.commitments);
+        let commitments_bytes = FeldmanVss::<C>::encode_commitments(&self.our_vss.commitments);
         let mut bc_payload = Vec::with_capacity(3 + commitments_bytes.len());
         bc_payload.push(TAG_COMMITMENTS);
         bc_payload.push(self.party_idx_1based as u8);
@@ -104,15 +135,16 @@ impl Cmp20DkgSession {
         // Directed-send each peer its polynomial evaluation in the same
         // round. CMP20's non-interactive property comes from bundling
         // these with the broadcast above.
+        let scalar_len = scalar_bytes::<C>();
         for (peer_pos, peer_id) in self.party_ids.iter().enumerate() {
             if peer_id == &self.party_id {
                 continue;
             }
             let eval = self.our_vss.shares[peer_pos];
-            let mut payload = Vec::with_capacity(2 + 32);
+            let mut payload = Vec::with_capacity(2 + scalar_len);
             payload.push(TAG_SHARE);
             payload.push(self.party_idx_1based as u8);
-            payload.extend_from_slice(&eval.to_bytes());
+            payload.extend_from_slice(&crate::curve::scalar_to_repr::<C>(&eval));
             outgoing.push(Message::directed(&self.party_id, peer_id, 1, payload));
         }
 
@@ -125,8 +157,8 @@ impl Cmp20DkgSession {
             return Ok(RoundResult::new(outgoing, false));
         }
 
-        let mut commitments_by_dealer: Vec<(u64, Vec<AffinePoint>)> = Vec::new();
-        let mut own_evaluations: Vec<(u64, Scalar)> = Vec::new();
+        let mut commitments_by_dealer: Vec<(u64, Vec<AffineOf<C>>)> = Vec::new();
+        let mut own_evaluations: Vec<(u64, ScalarOf<C>)> = Vec::new();
 
         for msg in incoming {
             if msg.round != 1 || msg.payload.is_empty() {
@@ -140,11 +172,11 @@ impl Cmp20DkgSession {
                     }
                     let dealer_idx = msg.payload[1] as u64;
                     let num_c = msg.payload[2] as usize;
-                    let expected = 3 + num_c * 33;
+                    let expected = 3 + num_c * point_len;
                     if msg.payload.len() != expected {
                         return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
                     }
-                    let cs = FeldmanVss::decode_commitments(&msg.payload[3..expected])
+                    let cs = FeldmanVss::<C>::decode_commitments(&msg.payload[3..expected])
                         .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
                     if cs.len() != num_c || cs.len() < self.t {
                         return Err(scheme_error(Cmp20ErrorCode::VSS_VERIFY_FAILED));
@@ -152,17 +184,14 @@ impl Cmp20DkgSession {
                     commitments_by_dealer.push((dealer_idx, cs));
                 }
                 TAG_SHARE => {
-                    if msg.payload.len() != 2 + 32 {
+                    if msg.payload.len() != 2 + scalar_len {
                         return Err(scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE));
                     }
                     if !msg.is_for(&self.party_id) {
                         continue;
                     }
                     let dealer_idx = msg.payload[1] as u64;
-                    let mut eval_bytes = [0u8; 32];
-                    eval_bytes.copy_from_slice(&msg.payload[2..34]);
-                    let fb: p256::FieldBytes = eval_bytes.into();
-                    let eval: Scalar = Option::from(Scalar::from_repr(fb))
+                    let eval = scalar_from_repr::<C>(&msg.payload[2..2 + scalar_len])
                         .ok_or_else(|| scheme_error(Cmp20ErrorCode::BAD_ROUND_MESSAGE))?;
                     own_evaluations.push((dealer_idx, eval));
                 }
@@ -181,14 +210,14 @@ impl Cmp20DkgSession {
             commitments_by_dealer.push((self_idx, self.our_vss.commitments.clone()));
         }
 
-        let mut verified_shares: Vec<(u64, Scalar)> = Vec::new();
+        let mut verified_shares: Vec<(u64, ScalarOf<C>)> = Vec::new();
         for (dealer_idx, eval) in &own_evaluations {
             let commitments = commitments_by_dealer
                 .iter()
                 .find(|(d, _)| d == dealer_idx)
                 .map(|(_, c)| c.as_slice())
                 .ok_or_else(|| scheme_error(Cmp20ErrorCode::VSS_VERIFY_FAILED))?;
-            if !FeldmanVss::verify_share(commitments, self.party_idx_1based as u64, *eval) {
+            if !FeldmanVss::<C>::verify_share(commitments, self.party_idx_1based as u64, *eval) {
                 return Err(scheme_error(Cmp20ErrorCode::VSS_VERIFY_FAILED));
             }
             verified_shares.push((*dealer_idx, *eval));
@@ -200,16 +229,16 @@ impl Cmp20DkgSession {
             return Err(scheme_error(Cmp20ErrorCode::BELOW_THRESHOLD));
         }
 
-        let combined: Scalar = verified_shares
+        let combined: ScalarOf<C> = verified_shares
             .iter()
-            .fold(Scalar::ZERO, |acc, &(_, ev)| acc + ev);
+            .fold(ScalarOf::<C>::ZERO, |acc, &(_, ev)| acc + ev);
         self.received_shares = verified_shares;
         self.our_combined_share = Some(combined);
 
         // Joint public key X = product over all dealers of C_0^{(d)}.
-        let mut joint = ProjectivePoint::IDENTITY;
+        let mut joint = ProjectiveOf::<C>::identity();
         for (_, cs) in &commitments_by_dealer {
-            joint += ProjectivePoint::from(cs[0]);
+            joint += ProjectiveOf::<C>::from(cs[0]);
         }
         self.joint_public_key = Some(joint.to_affine());
 
@@ -217,7 +246,11 @@ impl Cmp20DkgSession {
     }
 }
 
-impl SessionImpl for Cmp20DkgSession {
+impl<C: Cmp20Curve> SessionImpl for Cmp20DkgSession<C>
+where
+    C::FieldBytesSize: ModulusSize,
+    AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+{
     fn round(&mut self, incoming: &[Message]) -> Result<RoundResult> {
         self.round_done = self.round_done.checked_add(1).ok_or_else(|| {
             confium_tc::error::RoundOverflowSnafu {
@@ -246,9 +279,11 @@ impl SessionImpl for Cmp20DkgSession {
         let pk = self
             .joint_public_key
             .ok_or_else(|| scheme_error(Cmp20ErrorCode::INTERNAL))?;
-        let x_i: p256::NonZeroScalar = Option::from(p256::NonZeroScalar::new(combined))
-            .ok_or_else(|| scheme_error(Cmp20ErrorCode::INTERNAL))?;
-        let share = Cmp20Share::from_parts(x_i, pk, self.party_idx_1based);
+        let x_i = Option::<crate::curve::NonZeroScalarOf<C>>::from(
+            crate::curve::NonZeroScalarOf::<C>::new(combined),
+        )
+        .ok_or_else(|| scheme_error(Cmp20ErrorCode::INTERNAL))?;
+        let share = Cmp20Share::<C>::from_parts(x_i, pk, self.party_idx_1based);
         Ok(share.to_bytes())
     }
 
@@ -259,7 +294,7 @@ impl SessionImpl for Cmp20DkgSession {
         for (_, s) in self.received_shares.drain(..) {
             let _ = s;
         }
-        self.our_vss.shares.fill(Scalar::ZERO);
+        self.our_vss.shares.fill(ScalarOf::<C>::ZERO);
     }
 }
 
@@ -272,21 +307,22 @@ pub fn parse_share(bytes: &[u8]) -> Result<Cmp20Share> {
 }
 
 #[cfg(test)]
-pub(crate) fn reconstruct_secret_for_test(shares: &[Cmp20Share]) -> Scalar {
+pub(crate) fn reconstruct_secret_for_test(shares: &[Cmp20Share]) -> ScalarOf<p256::NistP256> {
     use crate::lagrange;
-    let pairs: Vec<(Scalar, Scalar)> = shares
+    let pairs: Vec<_> = shares
         .iter()
-        .map(|s| (Scalar::from(s.party_idx), s.scalar()))
+        .map(|s| (ScalarOf::<p256::NistP256>::from(s.party_idx), s.scalar()))
         .collect();
-    lagrange::lagrange_weighted_sum(&pairs)
+    lagrange::lagrange_weighted_sum::<p256::NistP256>(&pairs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::curve::scalar_from_index;
     use confium_tc::party::{Party, PartyList};
     use confium_tc::share::Share;
-    use elliptic_curve::sec1::ToSec1Point;
+    use elliptic_curve::sec1::{FromSec1Point, ModulusSize, ToSec1Point};
 
     fn params(n: usize, t: u32, idx: usize) -> SessionParams {
         let roster: Vec<Party> = (0..n).map(|i| Party::inproc(format!("p{}", i))).collect();
@@ -300,17 +336,27 @@ mod tests {
         }
     }
 
+    fn params_for(scheme: &str, n: usize, t: u32, idx: usize) -> SessionParams {
+        let mut p = params(n, t, idx);
+        p.scheme = scheme.to_string();
+        p
+    }
+
     /// Drive the non-interactive DKG to completion. The first `round`
     /// call emits each party's deal; the second receives peer deals and
     /// assembles. From the protocol's perspective this is still a single
     /// broadcast round — the two calls reflect the framework's
     /// send-then-receive cadence, not an extra protocol round.
-    fn run_dkg(n: usize, t: u32) -> Vec<Cmp20Share> {
+    fn run_dkg_generic<C: Cmp20Curve>(n: usize, t: u32, scheme: &str) -> Vec<Cmp20Share<C>>
+    where
+        C::FieldBytesSize: ModulusSize,
+        AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
+    {
         let party_ids: Vec<String> = (0..n).map(|i| format!("p{}", i)).collect();
         let mut sessions: Vec<Box<dyn SessionImpl>> = (0..n)
             .map(|i| {
-                let p = params(n, t, i);
-                Cmp20DkgP256::build_session(&p).expect("session")
+                let p = params_for(scheme, n, t, i);
+                Cmp20Dkg::<C>::build_session(&p).expect("session")
             })
             .collect();
 
@@ -351,9 +397,17 @@ mod tests {
             .iter()
             .map(|s| {
                 let bytes = s.result().expect("result");
-                Cmp20Share::from_bytes(&bytes).expect("share decodes")
+                Cmp20Share::<C>::from_bytes(&bytes).expect("share decodes")
             })
             .collect()
+    }
+
+    fn run_dkg(n: usize, t: u32) -> Vec<Cmp20Share> {
+        run_dkg_generic::<p256::NistP256>(n, t, crate::DKG_SCHEME_NAME)
+    }
+
+    fn run_dkg_p384(n: usize, t: u32) -> Vec<Cmp20Share<p384::NistP384>> {
+        run_dkg_generic::<p384::NistP384>(n, t, crate::P384_DKG_SCHEME_NAME)
     }
 
     #[test]
@@ -371,7 +425,7 @@ mod tests {
         let secret_12 = reconstruct_secret_for_test(&shares[1..3]);
         assert_eq!(secret_01, secret_02);
         assert_eq!(secret_02, secret_12);
-        let g = ProjectivePoint::GENERATOR;
+        let g = ProjectiveOf::<p256::NistP256>::generator();
         let expected_pk = (g * secret_01).to_affine();
         let got_pk = shares[0].public_key.to_sec1_point(true);
         let want_pk = expected_pk.to_sec1_point(true);
@@ -382,8 +436,67 @@ mod tests {
     fn dkg_three_of_three_produces_consistent_shares() {
         let shares = run_dkg(3, 3);
         let secret = reconstruct_secret_for_test(&shares);
-        let g = ProjectivePoint::GENERATOR;
+        let g = ProjectiveOf::<p256::NistP256>::generator();
         let pk = (g * secret).to_affine().to_sec1_point(true);
+        assert_eq!(
+            pk.as_bytes(),
+            shares[0].public_key.to_sec1_point(true).as_bytes()
+        );
+    }
+
+    #[test]
+    fn dkg_p384_two_of_three_produces_consistent_shares() {
+        let shares = run_dkg_p384(3, 2);
+        assert_eq!(shares.len(), 3);
+        let pk0 = shares[0].public_key.to_sec1_point(true);
+        for s in &shares[1..] {
+            let b = s.public_key.to_sec1_point(true);
+            assert_eq!(
+                pk0.as_bytes(),
+                b.as_bytes(),
+                "joint P-384 public key must match"
+            );
+        }
+        let g = ProjectiveOf::<p384::NistP384>::generator();
+        let pairs: Vec<_> = shares
+            .iter()
+            .map(|s| {
+                (
+                    scalar_from_index::<p384::NistP384>(s.party_idx as u64),
+                    s.scalar(),
+                )
+            })
+            .collect();
+        let secret = crate::lagrange::lagrange_weighted_sum::<p384::NistP384>(&pairs[..2]);
+        let expected_pk = (g * secret).to_affine().to_sec1_point(true);
+        assert_eq!(
+            shares[0].public_key.to_sec1_point(true).as_bytes(),
+            expected_pk.as_bytes()
+        );
+    }
+
+    #[test]
+    fn dkg_p384_three_of_five_subset_recovers() {
+        let shares = run_dkg_p384(5, 3);
+        assert_eq!(shares.len(), 5);
+        let g = ProjectiveOf::<p384::NistP384>::generator();
+        let to_pairs = |slice: &[Cmp20Share<p384::NistP384>]| {
+            slice
+                .iter()
+                .map(|s| {
+                    (
+                        scalar_from_index::<p384::NistP384>(s.party_idx as u64),
+                        s.scalar(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let s012 =
+            crate::lagrange::lagrange_weighted_sum::<p384::NistP384>(&to_pairs(&shares[0..3]));
+        let s123 =
+            crate::lagrange::lagrange_weighted_sum::<p384::NistP384>(&to_pairs(&shares[1..4]));
+        assert_eq!(s012, s123, "any 3-of-5 subset must recover the secret");
+        let pk = (g * s012).to_affine().to_sec1_point(true);
         assert_eq!(
             pk.as_bytes(),
             shares[0].public_key.to_sec1_point(true).as_bytes()
@@ -398,7 +511,7 @@ mod tests {
         assert_eq!(fw.scheme(), crate::DKG_SCHEME_NAME);
         let rt = Share::from_bytes(&fw.to_bytes()).expect("framework decode");
         assert_eq!(rt.scheme(), crate::DKG_SCHEME_NAME);
-        let inner = Cmp20Share::from_bytes(rt.bytes()).expect("inner decode");
+        let inner = Cmp20Share::<p256::NistP256>::from_bytes(rt.bytes()).expect("inner decode");
         assert_eq!(inner.party_idx, shares[0].party_idx);
     }
 }

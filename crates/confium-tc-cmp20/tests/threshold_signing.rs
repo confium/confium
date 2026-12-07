@@ -152,7 +152,7 @@ fn run_signing(
 /// Parse a 64-byte signature into a p256 Signature and verify it against
 /// the public key extracted from any share.
 fn verify_sig(share_bytes: &[u8], msg: &[u8], sig: &[u8]) -> bool {
-    let share = Cmp20Share::from_bytes(share_bytes).expect("share decodes");
+    let share: Cmp20Share = Cmp20Share::from_bytes(share_bytes).expect("share decodes");
     let vk = p256::ecdsa::VerifyingKey::from_affine(share.public_key).expect("valid pubkey");
     let sig_obj = p256::ecdsa::Signature::from_slice(sig).expect("valid sig");
     use p256::ecdsa::signature::Verifier;
@@ -257,7 +257,7 @@ fn byzantine_partial_signature_aborts() {
 
     // Corrupt carol's share: flip its party_idx so her Lagrange weight
     // is wrong, making her partial signature inconsistent.
-    let mut carol = Cmp20Share::from_bytes(&shares[2]).expect("share");
+    let mut carol: Cmp20Share = Cmp20Share::from_bytes(&shares[2]).expect("share");
     carol.party_idx = 99; // bogus index
     shares[2] = carol.to_bytes();
 
@@ -283,11 +283,13 @@ fn dkg_completes_in_single_broadcast_round() {
     let shares = run_dkg(&roster, 3);
     assert_eq!(shares.len(), 4);
     // All shares must agree on the joint public key.
-    let pk0 = Cmp20Share::from_bytes(&shares[0])
+    let pk0: p256::AffinePoint = Cmp20Share::<p256::NistP256>::from_bytes(&shares[0])
         .expect("share")
         .public_key;
     for s in &shares[1..] {
-        let pk = Cmp20Share::from_bytes(s).expect("share").public_key;
+        let pk: p256::AffinePoint = Cmp20Share::<p256::NistP256>::from_bytes(s)
+            .expect("share")
+            .public_key;
         use elliptic_curve::sec1::ToSec1Point;
         assert_eq!(
             pk0.to_sec1_point(true).as_bytes(),
