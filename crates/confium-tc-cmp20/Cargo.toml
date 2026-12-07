@@ -26,7 +26,6 @@ getrandom = { workspace = true }
 confium-tc = { workspace = true }
 # Used by the `register_tc_scheme!` macro (absolute path).
 inventory = { workspace = true }
-crypto-bigint = { workspace = true }
 ecdsa = { workspace = true }
 elliptic-curve = { workspace = true, features = ["digest", "sec1"] }
 num-bigint = { workspace = true }

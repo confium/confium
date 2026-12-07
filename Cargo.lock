@@ -1968,7 +1968,6 @@ name = "confium-tc-cmp20"
 version = "0.10.2"
 dependencies = [
  "confium-tc",
- "crypto-bigint",
  "ecdsa",
  "elliptic-curve",
  "getrandom 0.4.3",
