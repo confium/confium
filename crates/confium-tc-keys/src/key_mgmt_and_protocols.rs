@@ -2,7 +2,7 @@
 //!
 //! Production key management + advanced protocol primitives.
 
-use chrono::{DateTime, Utc};
+use jiff::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -25,9 +25,9 @@ pub struct KeyRecord {
     pub key_id: String,
     pub quorum_id: String,
     pub state: KeyState,
-    pub created_at: DateTime<Utc>,
-    pub rotated_at: Option<DateTime<Utc>>,
-    pub destroyed_at: Option<DateTime<Utc>>,
+    pub created_at: Timestamp,
+    pub rotated_at: Option<Timestamp>,
+    pub destroyed_at: Option<Timestamp>,
     pub version: u32,
 }
 
@@ -41,7 +41,7 @@ pub struct KeyLifecycleManager {
 pub struct KeyAuditEntry {
     pub key_id: String,
     pub action: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub actor: String,
 }
 
@@ -61,7 +61,7 @@ impl KeyLifecycleManager {
                 key_id: key_id.into(),
                 quorum_id: quorum_id.into(),
                 state: KeyState::Generated,
-                created_at: Utc::now(),
+                created_at: Timestamp::now(),
                 rotated_at: None,
                 destroyed_at: None,
                 version: 1,
@@ -93,7 +93,7 @@ impl KeyLifecycleManager {
         let key = keys.get_mut(key_id).ok_or("key not found")?;
         key.state = KeyState::Active;
         key.version += 1;
-        key.rotated_at = Some(Utc::now());
+        key.rotated_at = Some(Timestamp::now());
         drop(keys);
         self.audit(key_id, "rotate_complete", actor);
         Ok(())
@@ -110,7 +110,7 @@ impl KeyLifecycleManager {
             return Err("already destroyed".into());
         }
         key.state = KeyState::Destroyed;
-        key.destroyed_at = Some(Utc::now());
+        key.destroyed_at = Some(Timestamp::now());
         drop(keys);
         self.audit(key_id, "destroy", actor);
         Ok(())
@@ -168,7 +168,7 @@ impl KeyLifecycleManager {
         self.audit_log.lock().unwrap().push(KeyAuditEntry {
             key_id: key_id.into(),
             action: action.into(),
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             actor: actor.into(),
         });
     }
@@ -188,8 +188,8 @@ pub struct IssuedCertificate {
     pub serial: u64,
     pub common_name: String,
     pub public_key_hex: String,
-    pub issued_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
+    pub expires_at: Timestamp,
     pub issuer: String,
     pub signature_hex: String,
     pub revoked: bool,
@@ -222,13 +222,16 @@ impl ThresholdCa {
             *s += 1;
             v
         };
-        let now = Utc::now();
+        let now = Timestamp::now();
         let cert = IssuedCertificate {
             serial,
             common_name: csr.common_name.clone(),
             public_key_hex: csr.public_key_hex,
             issued_at: now,
-            expires_at: now + chrono::Duration::days(validity_days as i64),
+            // jiff rejects day-sized (calendar) spans on `Timestamp`; a
+            // validity window is an exact multiple of 24h, so express it
+            // in hours.
+            expires_at: now + (validity_days as i64 * 24).hours(),
             issuer: self.ca_name.clone(),
             signature_hex: format!("threshold-sig-{serial}"),
             revoked: false,
@@ -262,7 +265,7 @@ impl ThresholdCa {
             .unwrap()
             .iter()
             .find(|c| c.serial == serial)
-            .map(|c| !c.revoked && c.expires_at > Utc::now())
+            .map(|c| !c.revoked && c.expires_at > Timestamp::now())
             .unwrap_or(false)
     }
 

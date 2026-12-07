@@ -2,7 +2,7 @@
 //! time-locked/conditional signing, cross-quorum aggregation, config reload,
 //! wallet policy, replay protection, proactive security.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Span, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TamperProofEntry {
     pub sequence: u64,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     pub event_type: String,
     pub payload_hex: String,
     pub prev_hash_hex: String,
@@ -49,7 +49,7 @@ impl TamperProofLog {
         let entry_hash = hex::encode(hasher.finalize());
         let entry = TamperProofEntry {
             sequence: seq,
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event_type: event_type.into(),
             payload_hex: hex::encode(payload),
             prev_hash_hex: prev_hash.clone(),
@@ -106,8 +106,8 @@ impl Default for TamperProofLog {
 
 #[derive(Debug, Clone)]
 pub struct GcConfig {
-    pub max_completed_age: Duration,
-    pub max_expired_age: Duration,
+    pub max_completed_age: Span,
+    pub max_expired_age: Span,
     pub max_retained: usize,
     pub gc_interval_secs: u64,
 }
@@ -115,8 +115,8 @@ pub struct GcConfig {
 impl Default for GcConfig {
     fn default() -> Self {
         Self {
-            max_completed_age: Duration::hours(24),
-            max_expired_age: Duration::hours(48),
+            max_completed_age: 24.hours(),
+            max_expired_age: 48.hours(),
             max_retained: 10_000,
             gc_interval_secs: 300,
         }
@@ -127,7 +127,7 @@ impl Default for GcConfig {
 pub struct GcSessionInfo {
     pub session_id: String,
     pub state: String,
-    pub last_updated: DateTime<Utc>,
+    pub last_updated: Timestamp,
 }
 
 pub struct SessionGarbageCollector {
@@ -144,13 +144,15 @@ impl SessionGarbageCollector {
     }
 
     pub fn collect(&self, sessions: &mut Vec<GcSessionInfo>) -> usize {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let before = sessions.len();
+        // `Span` is not `Ord` in jiff (calendar units aren't totally
+        // ordered), so compare instants: "younger than max age" is
+        // equivalent to `now < last_updated + max_age`.
         sessions.retain(|s| {
-            let age = now - s.last_updated;
             match s.state.as_str() {
-                "completed" => age < self.config.max_completed_age,
-                "expired" | "aborted" => age < self.config.max_expired_age,
+                "completed" => now < s.last_updated + self.config.max_completed_age,
+                "expired" | "aborted" => now < s.last_updated + self.config.max_expired_age,
                 _ => true, // never GC pending/active sessions
             }
         });
@@ -177,17 +179,17 @@ pub struct SignerReputation {
     pub good_count: u32,
     pub bad_count: u32,
     pub quarantined: bool,
-    pub quarantine_until: Option<DateTime<Utc>>,
+    pub quarantine_until: Option<Timestamp>,
 }
 
 pub struct SignerQuarantine {
     reputations: Mutex<HashMap<String, SignerReputation>>,
     bad_threshold: u32,
-    quarantine_duration: Duration,
+    quarantine_duration: Span,
 }
 
 impl SignerQuarantine {
-    pub fn new(bad_threshold: u32, quarantine_duration: Duration) -> Self {
+    pub fn new(bad_threshold: u32, quarantine_duration: Span) -> Self {
         Self {
             reputations: Mutex::new(HashMap::new()),
             bad_threshold,
@@ -227,7 +229,7 @@ impl SignerQuarantine {
         rep.bad_count += 1;
         if rep.bad_count >= self.bad_threshold {
             rep.quarantined = true;
-            rep.quarantine_until = Some(Utc::now() + self.quarantine_duration);
+            rep.quarantine_until = Some(Timestamp::now() + self.quarantine_duration);
         }
     }
 
@@ -239,7 +241,7 @@ impl SignerQuarantine {
                     return false;
                 }
                 if let Some(until) = r.quarantine_until {
-                    return Utc::now() < until;
+                    return Timestamp::now() < until;
                 }
                 true
             })
@@ -271,7 +273,7 @@ impl SignerQuarantine {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimeLockCondition {
-    pub unlock_at: DateTime<Utc>,
+    pub unlock_at: Timestamp,
 }
 
 pub struct TimeLockedSession {
@@ -282,7 +284,7 @@ pub struct TimeLockedSession {
 }
 
 impl TimeLockedSession {
-    pub fn new(session_id: &str, unlock_at: DateTime<Utc>) -> Self {
+    pub fn new(session_id: &str, unlock_at: Timestamp) -> Self {
         Self {
             session_id: session_id.into(),
             condition: TimeLockCondition { unlock_at },
@@ -292,7 +294,7 @@ impl TimeLockedSession {
     }
 
     pub fn check_unlock(&mut self) -> bool {
-        if Utc::now() >= self.condition.unlock_at {
+        if Timestamp::now() >= self.condition.unlock_at {
             self.ready = true;
         }
         self.ready
@@ -312,17 +314,9 @@ impl TimeLockedSession {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SigningCondition {
     Always,
-    QuorumVote {
-        required: u32,
-    },
-    OracleValue {
-        oracle_id: String,
-        min_value: f64,
-    },
-    TimeWindow {
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
-    },
+    QuorumVote { required: u32 },
+    OracleValue { oracle_id: String, min_value: f64 },
+    TimeWindow { start: Timestamp, end: Timestamp },
 }
 
 impl SigningCondition {
@@ -334,7 +328,7 @@ impl SigningCondition {
                 context.oracle_value.unwrap_or(f64::MIN) >= *min_value
             }
             Self::TimeWindow { start, end } => {
-                let now = Utc::now();
+                let now = Timestamp::now();
                 now >= *start && now <= *end
             }
         }
@@ -354,7 +348,7 @@ pub struct CrossQuorumAggSig {
     pub quorum_ids: Vec<String>,
     pub message_hash_hex: String,
     pub aggregate_signature_hex: String,
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
 }
 
 pub fn aggregate_cross_quorum(
@@ -371,7 +365,7 @@ pub fn aggregate_cross_quorum(
         quorum_ids: quorum_sigs.iter().map(|(q, _)| q.clone()).collect(),
         message_hash_hex: hex::encode(message_hash),
         aggregate_signature_hex: hex::encode(&agg),
-        timestamp: Utc::now(),
+        timestamp: Timestamp::now(),
     }
 }
 
@@ -401,7 +395,7 @@ impl Default for CoordinatorConfig {
 pub struct ConfigManager {
     config: Mutex<CoordinatorConfig>,
     reload_count: AtomicU64,
-    last_reload: Mutex<Option<DateTime<Utc>>>,
+    last_reload: Mutex<Option<Timestamp>>,
 }
 
 impl ConfigManager {
@@ -421,7 +415,7 @@ impl ConfigManager {
             ..new_config
         };
         self.reload_count.fetch_add(1, Ordering::SeqCst);
-        *self.last_reload.lock().unwrap() = Some(Utc::now());
+        *self.last_reload.lock().unwrap() = Some(Timestamp::now());
     }
 
     pub fn config(&self) -> CoordinatorConfig {
@@ -430,7 +424,7 @@ impl ConfigManager {
     pub fn reload_count(&self) -> u64 {
         self.reload_count.load(Ordering::SeqCst)
     }
-    pub fn last_reload(&self) -> Option<DateTime<Utc>> {
+    pub fn last_reload(&self) -> Option<Timestamp> {
         *self.last_reload.lock().unwrap()
     }
     pub fn config_version(&self) -> u32 {
@@ -446,7 +440,7 @@ pub struct WalletPolicy {
     pub total_signers: u32,
     pub max_amount: Option<u64>,
     pub allowed_recipients: Option<HashSet<String>>,
-    pub time_window: Option<(DateTime<Utc>, DateTime<Utc>)>,
+    pub time_window: Option<(Timestamp, Timestamp)>,
 }
 
 impl WalletPolicy {
@@ -468,7 +462,7 @@ impl WalletPolicy {
             }
         }
         if let Some((start, end)) = self.time_window {
-            let now = Utc::now();
+            let now = Timestamp::now();
             if now < start || now > end {
                 return Err("outside time window".into());
             }
@@ -528,16 +522,16 @@ impl ReplayProtection {
 // === Proactive Security Scheduler ===
 
 pub struct ProactiveScheduler {
-    last_refresh: Mutex<DateTime<Utc>>,
-    refresh_interval: Duration,
+    last_refresh: Mutex<Timestamp>,
+    refresh_interval: Span,
     refresh_count: AtomicU64,
     auto_refresh: Mutex<bool>,
 }
 
 impl ProactiveScheduler {
-    pub fn new(refresh_interval: Duration) -> Self {
+    pub fn new(refresh_interval: Span) -> Self {
         Self {
-            last_refresh: Mutex::new(Utc::now()),
+            last_refresh: Mutex::new(Timestamp::now()),
             refresh_interval,
             refresh_count: AtomicU64::new(0),
             auto_refresh: Mutex::new(true),
@@ -548,12 +542,12 @@ impl ProactiveScheduler {
         if !*self.auto_refresh.lock().unwrap() {
             return false;
         }
-        let last = *self.last_refresh.lock().unwrap();
-        Utc::now() - last >= self.refresh_interval
+        // `Span` is not `Ord` in jiff, so compare the scheduled instant.
+        Timestamp::now() >= self.next_refresh_at()
     }
 
     pub fn mark_refreshed(&self) {
-        *self.last_refresh.lock().unwrap() = Utc::now();
+        *self.last_refresh.lock().unwrap() = Timestamp::now();
         self.refresh_count.fetch_add(1, Ordering::SeqCst);
     }
 
@@ -563,11 +557,11 @@ impl ProactiveScheduler {
     pub fn refresh_count(&self) -> u64 {
         self.refresh_count.load(Ordering::SeqCst)
     }
-    pub fn last_refresh(&self) -> DateTime<Utc> {
+    pub fn last_refresh(&self) -> Timestamp {
         *self.last_refresh.lock().unwrap()
     }
 
-    pub fn next_refresh_at(&self) -> DateTime<Utc> {
+    pub fn next_refresh_at(&self) -> Timestamp {
         *self.last_refresh.lock().unwrap() + self.refresh_interval
     }
 }
@@ -609,19 +603,19 @@ mod tests {
     #[test]
     fn gc_collects_old_completed() {
         let gc = SessionGarbageCollector::new(GcConfig {
-            max_completed_age: Duration::seconds(0),
+            max_completed_age: 0.seconds(),
             ..Default::default()
         });
         let mut sessions = vec![
             GcSessionInfo {
                 session_id: "s1".into(),
                 state: "completed".into(),
-                last_updated: Utc::now() - Duration::hours(48),
+                last_updated: Timestamp::now() - 48.hours(),
             },
             GcSessionInfo {
                 session_id: "s2".into(),
                 state: "pending".into(),
-                last_updated: Utc::now(),
+                last_updated: Timestamp::now(),
             },
         ];
         let collected = gc.collect(&mut sessions);
@@ -635,7 +629,9 @@ mod tests {
         let mut sessions = vec![GcSessionInfo {
             session_id: "s1".into(),
             state: "pending".into(),
-            last_updated: Utc::now() - Duration::days(365),
+            // jiff rejects day-sized (calendar) spans on `Timestamp`; 365
+            // days is an exact multiple of 24h, so express it in hours.
+            last_updated: Timestamp::now() - (365 * 24).hours(),
         }];
         gc.collect(&mut sessions);
         assert_eq!(sessions.len(), 1);
@@ -644,7 +640,7 @@ mod tests {
     // Signer quarantine
     #[test]
     fn quarantine_after_bad_threshold() {
-        let q = SignerQuarantine::new(3, Duration::hours(1));
+        let q = SignerQuarantine::new(3, 1.hour());
         q.record_bad("s1");
         q.record_bad("s1");
         assert!(!q.is_quarantined("s1"));
@@ -654,7 +650,7 @@ mod tests {
 
     #[test]
     fn quarantine_release() {
-        let q = SignerQuarantine::new(1, Duration::hours(1));
+        let q = SignerQuarantine::new(1, 1.hour());
         q.record_bad("s1");
         assert!(q.is_quarantined("s1"));
         q.release("s1");
@@ -663,7 +659,7 @@ mod tests {
 
     #[test]
     fn quarantine_good_records_recover() {
-        let q = SignerQuarantine::new(1, Duration::hours(1));
+        let q = SignerQuarantine::new(1, 1.hour());
         q.record_bad("s1");
         assert!(q.is_quarantined("s1"));
         for _ in 0..10 {
@@ -675,14 +671,14 @@ mod tests {
     // Time-locked signing
     #[test]
     fn time_lock_not_ready_before() {
-        let mut session = TimeLockedSession::new("s1", Utc::now() + Duration::hours(1));
+        let mut session = TimeLockedSession::new("s1", Timestamp::now() + 1.hour());
         assert!(!session.check_unlock());
         assert!(session.store_signature(vec![1]).is_err());
     }
 
     #[test]
     fn time_lock_ready_after() {
-        let mut session = TimeLockedSession::new("s1", Utc::now() - Duration::seconds(1));
+        let mut session = TimeLockedSession::new("s1", Timestamp::now() - 1.second());
         assert!(session.check_unlock());
         assert!(session.store_signature(vec![1]).is_ok());
     }
@@ -725,10 +721,10 @@ mod tests {
 
     #[test]
     fn condition_time_window() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let cond = SigningCondition::TimeWindow {
-            start: now - Duration::hours(1),
-            end: now + Duration::hours(1),
+            start: now - 1.hour(),
+            end: now + 1.hour(),
         };
         assert!(cond.evaluate(&SigningContext::default()));
     }
@@ -877,20 +873,20 @@ mod tests {
     // Proactive security
     #[test]
     fn proactive_should_refresh_after_interval() {
-        let scheduler = ProactiveScheduler::new(Duration::milliseconds(1));
+        let scheduler = ProactiveScheduler::new(1.millisecond());
         std::thread::sleep(std::time::Duration::from_millis(5));
         assert!(scheduler.should_refresh());
     }
 
     #[test]
     fn proactive_not_ready_before_interval() {
-        let scheduler = ProactiveScheduler::new(Duration::hours(1));
+        let scheduler = ProactiveScheduler::new(1.hour());
         assert!(!scheduler.should_refresh());
     }
 
     #[test]
     fn proactive_mark_refreshed_resets() {
-        let scheduler = ProactiveScheduler::new(Duration::hours(1));
+        let scheduler = ProactiveScheduler::new(1.hour());
         assert!(!scheduler.should_refresh());
         scheduler.mark_refreshed();
         assert_eq!(scheduler.refresh_count(), 1);
@@ -899,7 +895,7 @@ mod tests {
 
     #[test]
     fn proactive_auto_refresh_toggle() {
-        let scheduler = ProactiveScheduler::new(Duration::milliseconds(1));
+        let scheduler = ProactiveScheduler::new(1.millisecond());
         std::thread::sleep(std::time::Duration::from_millis(5));
         scheduler.set_auto_refresh(false);
         assert!(!scheduler.should_refresh());
