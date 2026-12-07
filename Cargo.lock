@@ -1937,10 +1937,10 @@ dependencies = [
 name = "confium-tc"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-tc-core",
  "hmac",
  "inventory",
+ "jiff",
  "num-bigint",
  "num-integer",
  "num-traits",
@@ -1986,11 +1986,11 @@ dependencies = [
 name = "confium-tc-core"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "getrandom 0.4.3",
  "hex",
  "hmac",
  "inventory",
+ "jiff",
  "p256",
  "proptest",
  "rand_core 0.6.4",
@@ -2092,10 +2092,10 @@ dependencies = [
 name = "confium-tc-keys"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-tc-core",
  "getrandom 0.4.3",
  "hex",
+ "jiff",
  "p256",
  "rand_core 0.6.4",
  "serde",
