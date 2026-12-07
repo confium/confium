@@ -27,7 +27,7 @@ sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
 subtle = { workspace = true }
 rand_core = { workspace = true }
