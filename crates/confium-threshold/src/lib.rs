@@ -40,6 +40,10 @@ pub use confium_tc_bls as bls;
 /// Threshold ElGamal encryption over P-256.
 pub use confium_tc_elgamal_p256 as elgamal_p256;
 
+#[cfg(feature = "rsa")]
+/// Shoup threshold RSA for existing keys.
+pub use confium_tc_rsa as rsa;
+
 #[cfg(feature = "coordinator")]
 /// Multi-round orchestration coordinator.
 pub use confium_coordinator as coordinator;
