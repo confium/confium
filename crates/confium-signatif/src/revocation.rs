@@ -15,11 +15,11 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 /// Default offline CRL grace period before a stale CRL hard-rejects.
-pub const DEFAULT_GRACE_PERIOD: Duration = Duration::hours(24);
+pub const DEFAULT_GRACE_PERIOD: SignedDuration = SignedDuration::from_hours(24);
 
 /// Why a credential was revoked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ pub struct RevokedEntry {
     /// Fingerprint of the revoked credential.
     pub fingerprint: String,
     /// When it was revoked.
-    pub revoked_at: DateTime<Utc>,
+    pub revoked_at: Timestamp,
     /// Why.
     pub reason: RevocationReason,
 }
@@ -55,9 +55,9 @@ pub struct Crl {
     /// Revoked credentials.
     pub revoked: Vec<RevokedEntry>,
     /// CRL validity start.
-    pub this_update: DateTime<Utc>,
+    pub this_update: Timestamp,
     /// CRL validity end.
-    pub next_update: DateTime<Utc>,
+    pub next_update: Timestamp,
     /// Transparency-log sequence of this CRL's own publication.
     pub log_sequence: u64,
     /// The issuer's signature over the canonical CRL body.
@@ -81,14 +81,14 @@ impl Crl {
 
     /// Whether the CRL covers `fingerprint` with a revocation time at
     /// or before `at`.
-    pub fn revokes(&self, fingerprint: &str, at: DateTime<Utc>) -> Option<&RevokedEntry> {
+    pub fn revokes(&self, fingerprint: &str, at: Timestamp) -> Option<&RevokedEntry> {
         self.revoked
             .iter()
             .find(|e| e.fingerprint == fingerprint && e.revoked_at <= at)
     }
 
     /// Whether the CRL is stale: `now` past `next_update`.
-    pub fn is_stale(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_stale(&self, now: Timestamp) -> bool {
         now > self.next_update
     }
 }
@@ -104,7 +104,7 @@ pub struct AuthorityStateBinding {
     /// Fingerprints of authority states the artifact depends on.
     pub authority_fingerprints: Vec<String>,
     /// When the binding was recorded.
-    pub bound_at: DateTime<Utc>,
+    pub bound_at: Timestamp,
 }
 
 /// Revocation status of a signer as seen by the pipeline.
@@ -121,10 +121,10 @@ pub enum RevocationStatus {
 /// The offline-verifier revocation lens.
 pub trait RevocationView {
     /// Status of the authority identified by `id` at time `now`.
-    fn authority_status(&self, id: &str, now: DateTime<Utc>) -> RevocationStatus;
+    fn authority_status(&self, id: &str, now: Timestamp) -> RevocationStatus;
 
     /// Age of the freshest CRL consulted (zero when none exist).
-    fn max_crl_age(&self, now: DateTime<Utc>) -> Duration;
+    fn max_crl_age(&self, now: Timestamp) -> SignedDuration;
 }
 
 /// A view with no revocations — for sealed offline bundles with empty
@@ -133,12 +133,12 @@ pub trait RevocationView {
 pub struct NoRevocations;
 
 impl RevocationView for NoRevocations {
-    fn authority_status(&self, _id: &str, _now: DateTime<Utc>) -> RevocationStatus {
+    fn authority_status(&self, _id: &str, _now: Timestamp) -> RevocationStatus {
         RevocationStatus::Good
     }
 
-    fn max_crl_age(&self, _now: DateTime<Utc>) -> Duration {
-        Duration::zero()
+    fn max_crl_age(&self, _now: Timestamp) -> SignedDuration {
+        SignedDuration::ZERO
     }
 }
 
@@ -152,7 +152,7 @@ pub struct CrlView {
 }
 
 impl RevocationView for CrlView {
-    fn authority_status(&self, id: &str, now: DateTime<Utc>) -> RevocationStatus {
+    fn authority_status(&self, id: &str, now: Timestamp) -> RevocationStatus {
         let Some(fp) = self.authority_fingerprints.get(id) else {
             return RevocationStatus::Good;
         };
@@ -169,12 +169,12 @@ impl RevocationView for CrlView {
         }
     }
 
-    fn max_crl_age(&self, now: DateTime<Utc>) -> Duration {
+    fn max_crl_age(&self, now: Timestamp) -> SignedDuration {
         self.crls
             .iter()
-            .map(|c| now.signed_duration_since(c.this_update))
+            .map(|c| now.duration_since(c.this_update))
             .max()
-            .unwrap_or_else(Duration::zero)
+            .unwrap_or(SignedDuration::ZERO)
     }
 }
 
@@ -256,13 +256,14 @@ impl RevocationIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jiff::Timestamp;
 
     fn crl(revoked: Vec<RevokedEntry>) -> Crl {
         Crl {
             issuer: "root".into(),
             revoked,
-            this_update: Utc::now() - Duration::hours(1),
-            next_update: Utc::now() + Duration::days(7),
+            this_update: Timestamp::now() - SignedDuration::from_hours(1),
+            next_update: Timestamp::now() + SignedDuration::from_hours(7 * 24),
             log_sequence: 42,
             signature: vec![],
         }
@@ -273,12 +274,15 @@ mod tests {
         let fp = "abc";
         let c = crl(vec![RevokedEntry {
             fingerprint: fp.into(),
-            revoked_at: Utc::now() - Duration::minutes(5),
+            revoked_at: Timestamp::now() - SignedDuration::from_mins(5),
             reason: RevocationReason::KeyCompromise,
         }]);
-        assert!(c.revokes(fp, Utc::now()).is_some());
-        assert!(c.revokes(fp, Utc::now() - Duration::hours(1)).is_none());
-        assert!(c.revokes("other", Utc::now()).is_none());
+        assert!(c.revokes(fp, Timestamp::now()).is_some());
+        assert!(
+            c.revokes(fp, Timestamp::now() - SignedDuration::from_hours(1))
+                .is_none()
+        );
+        assert!(c.revokes("other", Timestamp::now()).is_none());
     }
 
     #[test]
@@ -288,11 +292,11 @@ mod tests {
         view.authority_fingerprints.insert("end".into(), fp.into());
         view.crls.push(crl(vec![RevokedEntry {
             fingerprint: fp.into(),
-            revoked_at: Utc::now(),
+            revoked_at: Timestamp::now(),
             reason: RevocationReason::Withdrawn,
         }]));
         assert_eq!(
-            view.authority_status("end", Utc::now()),
+            view.authority_status("end", Timestamp::now()),
             RevocationStatus::Revoked
         );
 
@@ -303,14 +307,14 @@ mod tests {
             crls: vec![crl(vec![])],
         };
         assert_eq!(
-            fresh_view.authority_status("end", Utc::now()),
+            fresh_view.authority_status("end", Timestamp::now()),
             RevocationStatus::Good
         );
 
         let mut stale = fresh_view.clone();
-        stale.crls[0].next_update = Utc::now() - Duration::hours(1);
+        stale.crls[0].next_update = Timestamp::now() - SignedDuration::from_hours(1);
         assert_eq!(
-            stale.authority_status("end", Utc::now()),
+            stale.authority_status("end", Timestamp::now()),
             RevocationStatus::GraceDowngrade
         );
     }
@@ -321,12 +325,12 @@ mod tests {
         idx.bind(AuthorityStateBinding {
             artifact_hash: "h1".into(),
             authority_fingerprints: vec!["fp-root".into(), "fp-end".into()],
-            bound_at: Utc::now(),
+            bound_at: Timestamp::now(),
         });
         idx.bind(AuthorityStateBinding {
             artifact_hash: "h2".into(),
             authority_fingerprints: vec!["fp-other".into()],
-            bound_at: Utc::now(),
+            bound_at: Timestamp::now(),
         });
 
         idx.revoke_state("fp-end");

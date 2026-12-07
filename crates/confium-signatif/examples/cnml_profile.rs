@@ -9,8 +9,8 @@
 //! the W3C Verifiable Credentials composition pattern (Annex G): a VC
 //! is the SIGNATIF payload, co-signatures become the VC proof.
 
-use chrono::Utc;
 use ed25519_dalek::Signer;
+use jiff::{SignedDuration, Timestamp};
 use rand_core::RngCore;
 
 use confium_signatif::artifact::{ArtifactVersion, TrustedArtifact};
@@ -125,8 +125,8 @@ fn main() {
     // ----------------------------------------------------------------
     let mut bundle = TrustAnchorBundle {
         bundle_version: "2026.08".into(),
-        valid_from: Utc::now() - chrono::Duration::hours(1),
-        valid_until: Utc::now() + chrono::Duration::days(365),
+        valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+        valid_until: Timestamp::now() + SignedDuration::from_hours(365 * 24),
         roots: vec![AnchorRoot {
             name: "nmi-root".into(),
             aggregate_key: root.public_key.clone(),
@@ -196,7 +196,7 @@ fn main() {
     let mut time_att = TimeAttestation {
         authority: "time-authority-1".into(),
         artifact_hash: hex::encode(artifact.canonical_payload_hash),
-        attested_at: Utc::now(),
+        attested_at: Timestamp::now(),
         external_anchor: b"ots://bitcoin-commitment".to_vec(),
         signature: vec![],
     };
@@ -237,7 +237,7 @@ fn main() {
             },
             &acceptance,
         );
-        let out = pipe.run(&artifact, Utc::now()).expect("pipeline");
+        let out = pipe.run(&artifact, Timestamp::now()).expect("pipeline");
         println!(
             "transparency={transparency} time={time_anchored} -> label={} paths={} dims={}",
             out.label.0,
@@ -263,7 +263,7 @@ fn main() {
         },
         &acceptance,
     );
-    let out = pipe.run(&artifact, Utc::now()).unwrap();
+    let out = pipe.run(&artifact, Timestamp::now()).unwrap();
     println!(
         "\ncoverage = {}",
         serde_json::to_string_pretty(&out.report).unwrap()
@@ -300,7 +300,7 @@ fn main() {
             &registry,
         )
         .unwrap();
-    let vc_out = pipe.run(&vc_artifact, Utc::now()).unwrap();
+    let vc_out = pipe.run(&vc_artifact, Timestamp::now()).unwrap();
     println!("\nVC-as-payload label = {}", vc_out.label.0);
 
     // ----------------------------------------------------------------
@@ -311,8 +311,8 @@ fn main() {
         object_id: "cnml-cert-2026-00001".into(),
         key_fingerprint: hex::encode(&device.public_key),
         scope_summary: "domain:metrology/cnml:instrument-class:mass".into(),
-        valid_from: Utc::now(),
-        valid_until: Utc::now() + chrono::Duration::days(365),
+        valid_from: Timestamp::now(),
+        valid_until: Timestamp::now() + SignedDuration::from_hours(365 * 24),
     };
     println!(
         "\npassport bytes = {} bytes",

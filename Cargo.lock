@@ -1845,11 +1845,11 @@ name = "confium-signatif"
 version = "0.10.2"
 dependencies = [
  "base64ct",
- "chrono",
  "confium-composite",
  "confium-pki",
  "ed25519-dalek",
  "hex",
+ "jiff",
  "p256",
  "qrcode",
  "rand_core 0.6.4",
@@ -2184,13 +2184,13 @@ name = "confium-verify-server"
 version = "0.10.2"
 dependencies = [
  "axum",
- "chrono",
  "clap",
  "confium-composite",
  "confium-signatif",
  "confium-transparency",
  "ed25519-dalek",
  "hex",
+ "jiff",
  "rand_core 0.6.4",
  "serde",
  "serde_json",

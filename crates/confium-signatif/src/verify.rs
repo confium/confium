@@ -32,6 +32,7 @@
 //! revocation input. Schemes that need a [`CrlView`](crate::revocation::CrlView)
 //! today assemble the [`Pipeline`] directly.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::artifact::TrustedArtifact;
@@ -153,9 +154,8 @@ pub fn verify_trusted_artifact(
     let time_attested_at = match &options.time_attested_at {
         None => None,
         Some(s) => Some(
-            chrono::DateTime::parse_from_rfc3339(s)
-                .map_err(|e| SignatifError::Encoding(format!("time_attested_at: {e}")))?
-                .with_timezone(&chrono::Utc),
+            s.parse::<Timestamp>()
+                .map_err(|e| SignatifError::Encoding(format!("time_attested_at: {e}")))?,
         ),
     };
     let no_revocations = crate::revocation::NoRevocations;
@@ -177,7 +177,7 @@ pub fn verify_trusted_artifact(
         },
         &acceptance,
     );
-    let outcome = pipe.run(artifact, chrono::Utc::now())?;
+    let outcome = pipe.run(artifact, Timestamp::now())?;
     Ok(Verdict {
         label: outcome.label.0,
         accept: outcome.acceptance == Acceptance::Accept,
@@ -214,7 +214,7 @@ mod tests {
         let options = VerifyOptions {
             transparency_included: true,
             time_anchored: true,
-            time_attested_at: Some(chrono::Utc::now().to_rfc3339()),
+            time_attested_at: Some(Timestamp::now().to_string()),
             accepted_labels: vec!["verified".into()],
             ..VerifyOptions::default()
         };

@@ -13,6 +13,7 @@
 //! ([`TrustedArtifact::add_attestation`]) while the original canonical
 //! payload hash stays fixed.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -62,7 +63,7 @@ pub struct CoSignatureBlock {
     /// The signature over the co-signature signing input.
     pub signature: Vec<u8>,
     /// When this attestation was produced.
-    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub timestamp: Timestamp,
 }
 
 /// A trusted artifact: payload + dimension attestations.
@@ -158,7 +159,7 @@ impl TrustedArtifact {
             signer_pubkey,
             chain_ref: chain_ref.into(),
             signature,
-            timestamp: chrono::Utc::now(),
+            timestamp: Timestamp::now(),
         });
         Ok(())
     }

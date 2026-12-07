@@ -14,6 +14,7 @@
 
 use confium_composite::cose::CoseSign1;
 use confium_composite::cose::alg as AlgorithmIds;
+use jiff::Timestamp;
 
 use crate::artifact::{CoSignatureBlock, TrustedArtifact};
 use crate::error::{SignatifError, SignatifResult};
@@ -184,14 +185,12 @@ pub fn decode_artifact_cose(chain: &[Vec<u8>]) -> SignatifResult<TrustedArtifact
                 .unwrap_or_default()
                 .to_string(),
             signature: cose.signature,
-            timestamp: chrono::DateTime::parse_from_rfc3339(
-                headers
-                    .get("signatif:timestamp")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("1970-01-01T00:00:00Z"),
-            )
-            .map(|t| t.with_timezone(&chrono::Utc))
-            .unwrap_or_default(),
+            timestamp: headers
+                .get("signatif:timestamp")
+                .and_then(|v| v.as_str())
+                .unwrap_or("1970-01-01T00:00:00Z")
+                .parse::<Timestamp>()
+                .unwrap_or_default(),
         });
     }
 
@@ -210,7 +209,6 @@ mod tests {
     use super::*;
     use crate::artifact::ArtifactVersion;
     use crate::registry::Registry;
-    use chrono::Utc;
     use ed25519_dalek::Signer;
     use rand_core::RngCore;
 
@@ -292,6 +290,5 @@ mod tests {
     #[test]
     fn empty_chain_rejected() {
         assert!(decode_artifact_cose(&[]).is_err());
-        let _ = Utc::now();
     }
 }

@@ -335,7 +335,7 @@ mod tests {
     use super::*;
     use crate::bundle::AnchorRoot;
     use crate::scope::ScopeValue;
-    use chrono::{Duration, Utc};
+    use jiff::{SignedDuration, Timestamp};
     use sha2::Digest as _;
 
     fn generate_key() -> ed25519_dalek::SigningKey {
@@ -404,8 +404,8 @@ mod tests {
     fn bundle_for(root_node: &AuthorityNode) -> TrustAnchorBundle {
         TrustAnchorBundle {
             bundle_version: "2026.08".into(),
-            valid_from: Utc::now() - Duration::hours(1),
-            valid_until: Utc::now() + Duration::days(365),
+            valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+            valid_until: Timestamp::now() + SignedDuration::from_hours(365 * 24),
             roots: vec![AnchorRoot {
                 name: root_node.id.clone(),
                 aggregate_key: root_node.public_key.clone(),

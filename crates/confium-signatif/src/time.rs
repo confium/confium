@@ -6,7 +6,7 @@
 //! (OpenTimestamps commitments in Confium). The signer's self-asserted
 //! timestamp is never the sole evidence.
 
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{SignatifError, SignatifResult};
@@ -21,7 +21,7 @@ pub struct TimeAttestation {
     /// The artifact's canonical payload hash (hex).
     pub artifact_hash: String,
     /// When the authority attests the artifact existed.
-    pub attested_at: DateTime<Utc>,
+    pub attested_at: Timestamp,
     /// The external anchor: serialized OpenTimestamps proof (or
     /// equivalent) binding the hash to an irrefutable time source.
     pub external_anchor: Vec<u8>,
@@ -39,7 +39,7 @@ impl TimeAttestation {
         let v = serde_json::json!({
             "authority": self.authority,
             "artifact_hash": self.artifact_hash,
-            "attested_at": self.attested_at.to_rfc3339(),
+            "attested_at": self.attested_at.to_string(),
             "external_anchor": hex::encode(&self.external_anchor),
         });
         Ok(jcs::canonicalize(&v)?.into_bytes())
@@ -75,11 +75,11 @@ impl TimeAttestation {
     /// (downgrade) inside `window + grace`, rejected beyond.
     pub fn freshness(
         &self,
-        now: DateTime<Utc>,
-        window: chrono::Duration,
-        grace: chrono::Duration,
+        now: Timestamp,
+        window: SignedDuration,
+        grace: SignedDuration,
     ) -> TimeFreshness {
-        let age = now.signed_duration_since(self.attested_at);
+        let age = now.duration_since(self.attested_at);
         if age <= window {
             TimeFreshness::Fresh
         } else if age <= window + grace {
@@ -134,7 +134,7 @@ mod tests {
         let mut a = TimeAttestation {
             authority: "time-authority-1".into(),
             artifact_hash: hex::encode([1u8; 32]),
-            attested_at: Utc::now(),
+            attested_at: Timestamp::now(),
             external_anchor: b"ots-proof".to_vec(),
             signature: vec![],
         };
@@ -161,15 +161,21 @@ mod tests {
     #[test]
     fn freshness_ladder() {
         let (mut a, _) = attestation();
-        let window = chrono::Duration::minutes(5);
-        let grace = chrono::Duration::minutes(5);
-        a.attested_at = Utc::now() - chrono::Duration::minutes(1);
-        assert_eq!(a.freshness(Utc::now(), window, grace), TimeFreshness::Fresh);
-        a.attested_at = Utc::now() - chrono::Duration::minutes(8);
-        assert_eq!(a.freshness(Utc::now(), window, grace), TimeFreshness::Stale);
-        a.attested_at = Utc::now() - chrono::Duration::minutes(30);
+        let window = SignedDuration::from_mins(5);
+        let grace = SignedDuration::from_mins(5);
+        a.attested_at = Timestamp::now() - SignedDuration::from_mins(1);
         assert_eq!(
-            a.freshness(Utc::now(), window, grace),
+            a.freshness(Timestamp::now(), window, grace),
+            TimeFreshness::Fresh
+        );
+        a.attested_at = Timestamp::now() - SignedDuration::from_mins(8);
+        assert_eq!(
+            a.freshness(Timestamp::now(), window, grace),
+            TimeFreshness::Stale
+        );
+        a.attested_at = Timestamp::now() - SignedDuration::from_mins(30);
+        assert_eq!(
+            a.freshness(Timestamp::now(), window, grace),
             TimeFreshness::Expired
         );
     }

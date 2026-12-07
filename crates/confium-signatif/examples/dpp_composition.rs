@@ -8,8 +8,8 @@
 //! registry as a multi-operator transparency log) is demonstrated via
 //! the M-of-K multi-log policy.
 
-use chrono::Utc;
 use ed25519_dalek::Signer;
+use jiff::{SignedDuration, Timestamp};
 use rand_core::RngCore;
 
 use confium_signatif::artifact::{ArtifactVersion, TrustedArtifact};
@@ -105,8 +105,8 @@ fn main() {
 
     let mut bundle = TrustAnchorBundle {
         bundle_version: "2026.08".into(),
-        valid_from: Utc::now() - chrono::Duration::hours(1),
-        valid_until: Utc::now() + chrono::Duration::days(365),
+        valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+        valid_until: Timestamp::now() + SignedDuration::from_hours(365 * 24),
         roots: vec![AnchorRoot {
             name: "eu-ms-root".into(),
             aggregate_key: root.public_key.clone(),
@@ -201,13 +201,13 @@ fn main() {
         TransparencyInputs {
             artifact_included: true,
             time_anchored: true,
-            time_attested_at: Some(Utc::now()),
+            time_attested_at: Some(Timestamp::now()),
             multi_log_quorum,
             downgrades: vec![],
         },
         &acceptance,
     );
-    let out = pipe.run(&dpp, Utc::now()).expect("pipeline");
+    let out = pipe.run(&dpp, Timestamp::now()).expect("pipeline");
     assert_eq!(out.report.hard_checks, HardCheckStatus::Pass);
     assert_eq!(out.report.dimensions_verified, vec!["data", "person"]);
     println!("DPP classification: {}", out.label.0);

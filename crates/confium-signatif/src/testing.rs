@@ -13,6 +13,7 @@
 //! dependencies beyond what `confium-signatif` already links.
 
 use ed25519_dalek::Signer;
+use jiff::{SignedDuration, Timestamp};
 
 use crate::artifact::TrustedArtifact;
 use crate::bundle::{AnchorRoot, TrustAnchorBundle};
@@ -81,8 +82,8 @@ impl Fixture {
         let bundle = Self::sign_bundle(
             root.public_key.clone(),
             &root_secret,
-            chrono::Utc::now() - chrono::Duration::hours(1),
-            chrono::Utc::now() + chrono::Duration::days(30),
+            Timestamp::now() - SignedDuration::from_hours(1),
+            Timestamp::now() + SignedDuration::from_hours(30 * 24),
         );
 
         let mut artifact = TrustedArtifact::new(
@@ -117,8 +118,8 @@ impl Fixture {
     fn sign_bundle(
         root_key: Vec<u8>,
         root_secret: &ed25519_dalek::SigningKey,
-        valid_from: chrono::DateTime<chrono::Utc>,
-        valid_until: chrono::DateTime<chrono::Utc>,
+        valid_from: Timestamp,
+        valid_until: Timestamp,
     ) -> TrustAnchorBundle {
         let mut bundle = TrustAnchorBundle {
             bundle_version: "1".into(),
@@ -153,8 +154,8 @@ impl Fixture {
         Self::sign_bundle(
             self.root_secret.verifying_key().as_bytes().to_vec(),
             &self.root_secret,
-            chrono::Utc::now() - chrono::Duration::days(30),
-            chrono::Utc::now() - chrono::Duration::hours(1),
+            Timestamp::now() - SignedDuration::from_hours(30 * 24),
+            Timestamp::now() - SignedDuration::from_hours(1),
         )
     }
 }
@@ -170,7 +171,7 @@ mod tests {
         let options = VerifyOptions {
             transparency_included: true,
             time_anchored: true,
-            time_attested_at: Some(chrono::Utc::now().to_rfc3339()),
+            time_attested_at: Some(Timestamp::now().to_string()),
             accepted_labels: vec!["verified".into()],
             ..VerifyOptions::default()
         };

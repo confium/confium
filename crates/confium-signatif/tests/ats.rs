@@ -4,8 +4,8 @@
 //! Each test names the `/conf` class it witnesses. A scheme claims
 //! conformance by pointing at these tests plus its own profile tests.
 
-use chrono::Utc;
 use ed25519_dalek::Signer;
+use jiff::{SignedDuration, Timestamp};
 use rand_core::RngCore;
 
 use confium_signatif::artifact::{ArtifactVersion, TrustedArtifact};
@@ -74,8 +74,8 @@ fn build() -> Fixture {
 
     let mut bundle = TrustAnchorBundle {
         bundle_version: "1".into(),
-        valid_from: Utc::now() - chrono::Duration::hours(1),
-        valid_until: Utc::now() + chrono::Duration::days(30),
+        valid_from: Timestamp::now() - SignedDuration::from_hours(1),
+        valid_until: Timestamp::now() + SignedDuration::from_hours(30 * 24),
         roots: vec![AnchorRoot {
             name: "root".into(),
             aggregate_key: root.public_key.clone(),
@@ -140,7 +140,7 @@ fn ats_verifier_classes() {
         },
         &strict,
     );
-    let out = pipe.run(&f.artifact, Utc::now()).unwrap();
+    let out = pipe.run(&f.artifact, Timestamp::now()).unwrap();
     assert_eq!(out.report.hard_checks, HardCheckStatus::Pass);
     assert!(out.acceptance == confium_signatif::coverage::Acceptance::Reject);
 }
@@ -176,7 +176,7 @@ fn ats_root_authority() {
     let f = build();
     assert!(
         f.bundle
-            .verify(Utc::now(), &confium_signatif::verify::Fleet::Ed25519)
+            .verify(Timestamp::now(), &confium_signatif::verify::Fleet::Ed25519)
             .is_ok()
     );
 }
@@ -238,9 +238,13 @@ fn ats_format_jws() {
 #[test]
 fn ats_device_signer() {
     let challenge =
-        confium_signatif::passport::Challenge::generate(chrono::Duration::seconds(30)).unwrap();
+        confium_signatif::passport::Challenge::generate(SignedDuration::from_secs(30)).unwrap();
     let response = challenge.expected_payload();
-    assert!(challenge.verify_response(&response, Utc::now()).is_ok());
+    assert!(
+        challenge
+            .verify_response(&response, Timestamp::now())
+            .is_ok()
+    );
 }
 
 /// Revocation semantics: propagation marks bound artifacts reversibly.
@@ -250,7 +254,7 @@ fn ats_revocation_propagation() {
     index.bind(AuthorityStateBinding {
         artifact_hash: "h1".into(),
         authority_fingerprints: vec!["fp-end".into()],
-        bound_at: Utc::now(),
+        bound_at: Timestamp::now(),
     });
     index.revoke_state("fp-end");
     let (_, mark) = index.artifact_status("h1");
@@ -317,8 +321,8 @@ fn ats_passport() {
         object_id: "o1".into(),
         key_fingerprint: "ab".into(),
         scope_summary: "domain:pharma".into(),
-        valid_from: Utc::now(),
-        valid_until: Utc::now() + chrono::Duration::days(1),
+        valid_from: Timestamp::now(),
+        valid_until: Timestamp::now() + SignedDuration::from_hours(24),
     };
     let bytes = p.distribution_bytes().unwrap();
     assert!(Passport::from_distribution_bytes(&bytes).is_ok());
