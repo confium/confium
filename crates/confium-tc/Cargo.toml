@@ -30,7 +30,7 @@ snafu = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 zeroize = { workspace = true, features = ["zeroize_derive"] }
 num-bigint = { workspace = true }
 num-integer = { workspace = true }

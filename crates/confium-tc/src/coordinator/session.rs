@@ -1,6 +1,6 @@
 //! Coordinator session state machine.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Unique session identifier.
@@ -57,7 +57,7 @@ pub struct Commitment {
     /// Signer's identity signature on the commitment (non-repudiation).
     pub signer_signature: Vec<u8>,
     /// When the commitment was submitted.
-    pub submitted_at: DateTime<Utc>,
+    pub submitted_at: Timestamp,
 }
 
 /// A share submitted by a signer (round 2).
@@ -70,7 +70,7 @@ pub struct Share {
     /// Signer's identity signature on the share.
     pub signer_signature: Vec<u8>,
     /// When the share was submitted.
-    pub submitted_at: DateTime<Utc>,
+    pub submitted_at: Timestamp,
 }
 
 /// The final aggregated signature.
@@ -81,7 +81,7 @@ pub struct AggregatedSignature {
     /// Algorithm identifier.
     pub algorithm: String,
     /// When aggregation completed.
-    pub completed_at: DateTime<Utc>,
+    pub completed_at: Timestamp,
     /// List of signers who contributed.
     pub contributing_signers: Vec<SignerId>,
 }

@@ -1,14 +1,14 @@
 //! Audit log for coordinator sessions.
 
 use crate::coordinator::session::{SessionId, SignerId};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A single audit log entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditEntry {
     /// When the event occurred.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// Type of event.
     pub event: AuditEvent,
     /// Session involved.
@@ -62,7 +62,7 @@ impl AuditLog {
     /// Append an entry.
     pub fn append(&mut self, session_id: impl Into<SessionId>, event: AuditEvent) {
         self.entries.push(AuditEntry {
-            timestamp: Utc::now(),
+            timestamp: Timestamp::now(),
             event,
             session_id: session_id.into(),
         });

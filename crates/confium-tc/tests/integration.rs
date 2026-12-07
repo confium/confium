@@ -3,12 +3,12 @@
 //! Verifies that all four areas (session primitives, coordinator, reshare,
 //! kem) work together via the public API.
 
-use chrono::Utc;
 use confium_tc::coordinator::{
     Commitment, Coordinator, Share,
     session::{SessionRequest, SessionState, SignerId},
 };
 use confium_tc::reshare::{RefreshContribution, lagrange};
+use jiff::Timestamp;
 
 fn sample_session_request() -> SessionRequest {
     SessionRequest {
@@ -133,7 +133,7 @@ fn sample_commitment(signer: &SignerId) -> Commitment {
         signer_id: signer.clone(),
         bytes: vec![1u8; 32],
         signer_signature: vec![0u8; 64],
-        submitted_at: Utc::now(),
+        submitted_at: Timestamp::now(),
     }
 }
 
@@ -142,6 +142,6 @@ fn sample_share(signer: &SignerId) -> Share {
         signer_id: signer.clone(),
         bytes: vec![2u8; 64],
         signer_signature: vec![0u8; 64],
-        submitted_at: Utc::now(),
+        submitted_at: Timestamp::now(),
     }
 }

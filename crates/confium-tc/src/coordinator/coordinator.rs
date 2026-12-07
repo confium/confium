@@ -6,7 +6,7 @@ use crate::coordinator::audit::{AuditEvent, AuditLog};
 use crate::coordinator::session::{
     AggregatedSignature, Commitment, SessionError, SessionId, SessionRequest, SessionState, Share,
 };
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Timestamp, ToSpan};
 
 /// A single signing session managed by the coordinator.
 pub struct CoordinatorSession {
@@ -21,18 +21,18 @@ pub struct CoordinatorSession {
     pub(crate) state: SessionState,
     pub(crate) commitments: Vec<Commitment>,
     pub(crate) shares: Vec<Share>,
-    pub(crate) created_at: DateTime<Utc>,
-    pub(crate) completed_at: Option<DateTime<Utc>>,
+    pub(crate) created_at: Timestamp,
+    pub(crate) completed_at: Option<Timestamp>,
 }
 
 impl CoordinatorSession {
     /// When the session expires (created + unlock window).
-    pub fn expires_at(&self) -> DateTime<Utc> {
-        self.created_at + Duration::minutes(self.request.unlock_window_minutes as i64)
+    pub fn expires_at(&self) -> Timestamp {
+        self.created_at + (self.request.unlock_window_minutes as i64).minutes()
     }
 
     /// Is the session still within its unlock window?
-    pub fn is_unlocked(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_unlocked(&self, now: Timestamp) -> bool {
         now <= self.expires_at()
     }
 
@@ -69,7 +69,7 @@ impl Coordinator {
             state: SessionState::Pending,
             commitments: Vec::new(),
             shares: Vec::new(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             completed_at: None,
         };
         self.audit_log.append(
@@ -94,7 +94,7 @@ impl Coordinator {
             .get_mut(session_id)
             .ok_or_else(|| SessionError::NotFound(session_id.into()))?;
 
-        if !session.is_unlocked(Utc::now()) {
+        if !session.is_unlocked(Timestamp::now()) {
             session.state = SessionState::Expired;
             self.audit_log
                 .append(session_id.to_string(), AuditEvent::Expired);
@@ -141,7 +141,7 @@ impl Coordinator {
             .get_mut(session_id)
             .ok_or_else(|| SessionError::NotFound(session_id.into()))?;
 
-        if !session.is_unlocked(Utc::now()) {
+        if !session.is_unlocked(Timestamp::now()) {
             session.state = SessionState::Expired;
             self.audit_log
                 .append(session_id.to_string(), AuditEvent::Expired);
@@ -208,12 +208,12 @@ impl Coordinator {
         let sig = AggregatedSignature {
             bytes: aggregated,
             algorithm: session.request.scheme.clone(),
-            completed_at: Utc::now(),
+            completed_at: Timestamp::now(),
             contributing_signers: contributing,
         };
 
         session.state = SessionState::Completed;
-        session.completed_at = Some(Utc::now());
+        session.completed_at = Some(Timestamp::now());
         self.audit_log
             .append(session_id.to_string(), AuditEvent::Aggregated);
         Ok(sig)
@@ -284,7 +284,7 @@ mod tests {
             signer_id: signer.into(),
             bytes: vec![1u8; 32],
             signer_signature: vec![0u8; 64],
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
         }
     }
 
@@ -293,7 +293,7 @@ mod tests {
             signer_id: signer.into(),
             bytes: vec![2u8; 64],
             signer_signature: vec![0u8; 64],
-            submitted_at: Utc::now(),
+            submitted_at: Timestamp::now(),
         }
     }
 
