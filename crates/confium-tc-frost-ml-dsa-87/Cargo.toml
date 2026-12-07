@@ -1,0 +1,29 @@
+[package]
+name = "confium-tc-frost-ml-dsa-87"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Threshold ML-DSA-87 (FIPS 204) research scheme for Confium — re-export of the parameterised confium-tc-ml-dsa core"
+documentation = "https://docs.rs/confium-tc-frost-ml-dsa-87"
+keywords = ["crypto", "threshold", "ml-dsa", "pqc", "fips204"]
+
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+
+[dev-dependencies]
+confium-tc = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]

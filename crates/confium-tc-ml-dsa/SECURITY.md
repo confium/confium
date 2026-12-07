@@ -1,0 +1,240 @@
+# Security notes — `confium-tc-ml-dsa`
+
+**Status: research prototype. No production claims. Not audited. Do not
+deploy this crate as a production threshold signer, and do not use it for
+RNP release signing.**
+
+This document states the assumptions the implementation relies on, the
+leakage its protocol design produces, and where it differs from the
+published threshold-lattice literature. It is the authoritative caveat
+for the `Threshold-ML-DSA-44/65/87` and `Threshold-ML-DSA-*-DEALER`
+registered schemes.
+
+## What is implemented
+
+- Dealer-based sharing of an **existing expanded** ML-DSA key
+  (`rho ‖ K ‖ tr ‖ s1 ‖ s2 ‖ t0`): coefficient-wise Shamir shares of
+  s1, s2 and t0 over Z_q, per-party hash commitments, and the unchanged
+  standard ML-DSA public key `pk = rho ‖ t1`, where `t = A·s1 + s2`.
+- Five-round T-of-N aggregation producing a standard FIPS 204 signature
+  `(c̃, z, h)` in the FIPS 204 §7.2 encoding, verified before emission
+  with the unmodified `ml_dsa` crate
+  (`ml_dsa::VerifyingKey::<P>::verify`).
+- Restart-on-rejection with fresh masks, and an in-session
+  self-verification against the aggregate public key before the result
+  is emitted.
+- Zeroization of secret state on drop and on `SessionImpl::destroy`.
+
+## Trust model and assumptions
+
+1. **The dealer is trusted and air-gapped.** It holds the expanded
+   signing key, distributes shares, and is assumed to zeroize its copy.
+   The crate zeroizes every parsed copy of the key material, but the
+   caller owns its input buffer (use
+   `confium_tc_ml_dsa::inprocess::zeroize_expanded_key`). The dealer is
+   modelled as roster slot 0 in the registered `*-DEALER` schemes.
+2. **Share distribution is integrity-protected, not verifiable.** Each
+   share blob carries a SHAKE256 commitment over its material and the
+   dealer publishes the commitment list plus a digest. A tampered blob
+   fails to parse. A party cannot, however, check that its share is
+   consistent with the other parties' shares (there is no VSS/Feldman
+   commitment scheme over Z_q here). A malicious dealer can hand out
+   inconsistent shares; the first signing ceremony then fails the final
+   verification. This is *detectable*, not *preventable*, and differs
+   from VSS-based DKG protocols.
+3. **The session transport is authenticated and private in
+   deployment.** The framework's messages are plaintext in the
+   in-process driver. Directed share delivery in the dealer ceremony is
+   confidential only if the transport is.
+4. **All participants compute the aggregate** (all-to-all broadcast).
+   There is no separate trusted coordinator; every participating
+   session performs the same aggregation computation. Statements about
+   "the coordinator" below therefore apply to every participant.
+5. **Randomness comes from the OS** (`getrandom`). There is no
+   deterministic nonce derivation (unlike RFC 9591's H3 in FROST);
+   repeated mask reuse never happens in the protocol as written, but an
+   RNG failure or fork-safety bug in the caller's environment would be
+   catastrophic for a threshold lattice signer just as for single-party
+   ML-DSA.
+6. **Parameter sets are the FIPS 204 sets verbatim.** The mask bound is
+   scaled (see below); the signature encoding is not.
+
+## What the transcript hides
+
+Individual secrets are never transmitted:
+
+- Individual shares s1_i, s2_i, t0_i never leave a party.
+- Individual masks y_i never leave a party.
+- Every secret-dependent transmission is a vector of polynomials
+  masked by a uniform one-time pad over Z_q (samples from SHAKE256 with
+  rejection sampling), and the pads cancel exactly in the aggregate
+  because the participant with the lowest x-coordinate (the
+  *canceller*) uses the negated sum of the others' pads.
+- Seeds are bound by SHAKE256 commitments in round 1 and revealed in
+  round 2; a participant that deviates from its commitment is detected
+  and the ceremony aborts (`InvalidCommitment`).
+
+## What the transcript reveals — the central limitation
+
+The FIPS 204 checks and the signature itself require aggregate values,
+and in this architecture those aggregates are visible to every
+participant:
+
+| Value | How it becomes visible | Consequence |
+|---|---|---|
+| `w = A·Σ y_i` | sum of the round-3 masked `A·y_i` shares | linear image of the aggregate mask |
+| `z = Σ y_i + c·s1` | final signature (public) and sum of round-4 shares | public in the signature |
+| `c·s2` | sum of the round-4 `λ_i·c·s2_i` shares (needed for `r0`) | direct multiple of a secret vector |
+| `c·t0` | sum of the round-4 `λ_i·c·t0_i` shares (needed for the hint) | direct multiple of a secret vector |
+| `r0 = LowBits(w − c·s2)`, hint `h` | computed in the aggregator; `h` is public | range information about `c·s2` |
+
+The challenge `c = SampleInBall(c̃)` is public (derivable from the
+signature), and multiplication by `c` is linear over `R_q =
+Z_q[X]/(X^256+1)`. Therefore a participant that performs the
+aggregation can compute:
+
+```text
+c·s1 = z − Σ y_i        (Σ y_i is recoverable from w for k ≥ l,
+                         which holds for all three parameter sets)
+c·s2 = Σ λ_i·c·s2_i     (revealed for the r0 check)
+c·t0 = Σ λ_i·c·t0_i     (revealed for the hint check)
+```
+
+and then recover the long-term secrets by multiplying with `c⁻¹` in
+`R_q` (generically invertible; `q ≡ 1 mod 512`, so `X^256 + 1` splits
+completely and the NTT is invertible pointwise). **One signature is
+sufficient for a participant to recover s1, s2 and t0.** Even without
+inverting `c`, the leaked multiples are devastating: the *norms* of
+`c·s2` and `c·t0` are checked and the hint exposes per-coefficient
+comparisons.
+
+Consequently:
+
+- The construction protects key material **at rest** and against a
+  party that holds a share but does **not** participate in an
+  aggregation. It distributes custody and availability, but it does
+  **not** provide signing privacy against any participant of a signing
+  ceremony.
+- Any deployment that needs the standard threshold-security notion
+  (nothing beyond the signature leaks, even to a curious coalition)
+  must compute the challenge, the `r0`/hint checks, and the rejection
+  decisions under MPC so that no single entity sees `w`, `c·s2`,
+  `c·t0`, or `Σ y_i`. That is a substantially larger protocol and is
+  explicitly out of scope for this prototype.
+
+This limitation is inherited from the task-shaped protocol in which a
+single "coordinator" derives `w`, `r0` and the hint; the TODO
+(`TODO.pqc/04-threshold-ml-dsa.md`) flagged the hint computation as an
+open question for exactly this reason.
+
+## Mask distribution and statistical distance
+
+FIPS 204 samples the single-party mask uniformly from `[−γ1+1, γ1]`.
+This implementation samples each party's mask uniformly from
+`[−(γ1−β)/N, (γ1−β)/N]` so that the sum over any `T ≤ N` participants
+stays inside the FIPS range and the rejection checks can succeed. The
+aggregate mask is a sum of uniforms (bell-shaped, bounded), not a
+single uniform:
+
+- The aggregate mask variance is roughly `γ1²/(3·N)` instead of
+  `γ1²/3`, i.e. the noise in `z` is about `√N` times smaller than in
+  single-party ML-DSA.
+- The statistical distance between the distributions of `z` under two
+  different secrets scales roughly as `β·√N/γ1` rather than
+  `β/γ1`. For ML-DSA-44 (`β = 78`, `γ1 = 2^17`) and N = 5 this is
+  about 0.0013 versus 0.0006 — small, but a real weakening, and it
+  grows with N and with `β/γ1` (ML-DSA-65/87 have `β/γ1 ≈ 3.7·10⁻⁴`,
+  a factor `√N` larger in this construction).
+- The published constructions avoid this by sampling the aggregate mask
+  from the exact target distribution (distributed sampling / MPC), or
+  by choosing parameter sets with additional noise slack. Both are out
+  of scope here because the signature must remain a *standard* FIPS 204
+  signature.
+
+## Rejection / abort leakage
+
+- **Honest executions almost never reject.** Because the mask support
+  is bounded by `γ1−β`, `‖z‖∞ < γ1−β` and `‖r0‖∞ < γ2−β` hold with
+  probability overwhelming in the honest case; `‖c·t0‖∞ < γ2` and
+  `wt(h) ≤ ω` are the binding checks (they depend on fresh masks too).
+  The retry loop therefore mostly guards against malicious deviations.
+- **Abort bits are public.** Every participant learns whether each
+  attempt was accepted (fresh `w`, fresh pads, no signature). The
+  leakage of a rejected attempt in this architecture is subsumed by the
+  aggregate leakage above: the aggregator already holds `w`, `c·s2`
+  and `c·t0`. The rejection predicate only reveals range comparisons
+  on values it already sees.
+- **A malicious participant can grind aborts.** It can force
+  restarts (denial of service) by sending malformed masked shares;
+  the budget `MAX_SIGN_ATTEMPTS = 256` bounds the work per call. The
+  protocol does not identify the offending party (no identifiable
+  abort): the final verification failure is attributed to the whole
+  coalition.
+- **Mask grinding is prevented for honest parties** because masks are
+  committed before the challenge is known (round-1 commitment over the
+  seeds, round-2 reveal). A participant cannot choose `y_i` after
+  seeing `w` or `c` without breaking its commitment.
+
+## Constant-time and side-channel posture
+
+The polynomial layer is written for clarity: it uses data-dependent
+branches (`decompose`, `mod_pm`), variable-time division for
+`diff / 2γ2`, and `min`-based norms. It is **not constant-time** and is
+unsuitable wherever a local timing adversary can observe signing.
+The `ml-dsa` crate's own signing path is constant-time; this crate's
+threshold arithmetic is not. Restoring constant-time behavior (Barrett
+reductions, branch-free decompose, ct-select) is required before any
+production use.
+
+## Differences from published threshold Dilithium constructions
+
+The reference construction for threshold lattice signatures with a
+standard verifier is del Pino, Katsumata, Maller, Mouhartem, Prest and
+Saarinen, "Threshold Cryptography on Lattices" (CRYPTO 2022) (and the
+line of follow-up work on threshold ML-DSA reviewed in the NIST MPTS
+process). This implementation differs in ways that matter:
+
+1. **No MPC for the challenge and checks.** The published
+   constructions keep `w`, the aggregate response intermediate, and
+   the rejection predicates secret-shared and evaluate the
+   decomposition/hint logic with MPC subprotocols. Here every
+   participant computes them in the clear, which is exactly the
+   aggregate leakage analysed above.
+2. **Dealer-based only, no distributed key generation.** There is no
+   VSS/Feldman commitment for the key generation phase (Z_q has no
+   suitable group of known order in this setting) and therefore no
+   complaint/identification round; the dealer is trusted.
+3. **Scaled mask support instead of distributed uniform sampling.**
+   See the statistical-distance analysis above.
+4. **Hash commitments instead of algebraic commitments.** Round-1
+   commitments are SHAKE256 hashes of seeds. They are binding for a
+   computationally bounded party but provide no fairness: a party can
+   abort after seeing others' seeds (it just cannot change its own
+   mask).
+5. **No proactive refresh / resharing.** Shares are static for the
+   lifetime of the key; there is no epoch refresh, no share
+   redistribution, and no protection against gradual share compromise
+   over time.
+6. **No formal security proof and no audit.** The argument above is an
+   engineering analysis, not a reduction.
+
+## Scope statement for RNP
+
+ML-DSA-87 is implemented and tested because it is the RNP 0.19
+release-key parameter set (ML-DSA-87+Ed448, RFC 9980), but **this crate
+must not be used to sign RNP releases.** The RNP release story needs a
+threshold ML-DSA-87 construction with the MPC-based aggregation privacy
+outlined above, reviewed and audited, plus the Ed448 component and the
+composite AND-combination. This crate is the lattice-arithmetic and
+protocol scaffold toward that goal.
+
+## Testing evidence
+
+- Dealer sharing reproduces the original expanded key's s1 exactly
+  when all N shares are interpolated, and the recomputed public key is
+  byte-identical to `ml_dsa`'s for all three parameter sets.
+- T-of-N signatures verify with the unmodified `ml_dsa` verifier for
+  all three parameter sets; fewer than T shares cannot sign; tampered
+  shares, wrong parameter sets, and tampered signatures are rejected.
+- See `tests/threshold.rs` and the benchmark in `benches/aggregation.rs`
+  (2-of-3 and 3-of-5 at ML-DSA-65 and ML-DSA-87).
