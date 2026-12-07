@@ -11,7 +11,7 @@ use std::thread;
 use crate::coordinator::coordinator::Coordinator;
 use crate::coordinator::net::{ProtocolMessage, recv_message, send_message};
 use crate::coordinator::session::{Commitment, Share};
-use chrono::Utc;
+use jiff::Timestamp;
 
 /// Thread-safe coordinator shared across connection handlers.
 pub type SharedCoordinator = Arc<Mutex<Coordinator>>;
@@ -128,7 +128,7 @@ fn process_message(
                 signer_id: signer_id.clone(),
                 bytes,
                 signer_signature: signature,
-                submitted_at: Utc::now(),
+                submitted_at: Timestamp::now(),
             };
             match coord.submit_commitment(&session_id, commitment) {
                 Ok(()) => Some(ProtocolMessage::Ack { session_id }),
@@ -149,7 +149,7 @@ fn process_message(
                 signer_id: signer_id.clone(),
                 bytes,
                 signer_signature: signature,
-                submitted_at: Utc::now(),
+                submitted_at: Timestamp::now(),
             };
             match coord.submit_share(&session_id, share) {
                 Ok(()) => {

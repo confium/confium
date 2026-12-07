@@ -1,7 +1,7 @@
 //! Re-sharing session parameters and state.
 
 use crate::reshare::lagrange::FieldElement;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Old committee member with their share.
@@ -62,7 +62,7 @@ pub struct ReshareSession {
     // set per party) doesn't require an API break.
     #[allow(dead_code)]
     new_shares: Vec<(u32, FieldElement)>,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 /// Re-sharing errors.
@@ -94,7 +94,7 @@ impl ReshareSession {
             params,
             state: ReshareState::Pending,
             new_shares: Vec::new(),
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         }
     }
 
@@ -143,7 +143,7 @@ impl ReshareSession {
     }
 
     /// When the session was created.
-    pub fn created_at(&self) -> DateTime<Utc> {
+    pub fn created_at(&self) -> Timestamp {
         self.created_at
     }
 

@@ -6,7 +6,7 @@
 
 use crate::kem::encapsulate::{EncapsulateError, EncapsulatedKey};
 use crate::kem::share::ThresholdShare;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Parameters for a decapsulation session.
@@ -49,7 +49,7 @@ pub struct KemSession {
     local_share: Option<ThresholdShare>,
     partial_decryptions: Vec<PartialDecryption>,
     result: Option<Vec<u8>>,
-    created_at: DateTime<Utc>,
+    created_at: Timestamp,
 }
 
 /// A single party's partial decryption contribution.
@@ -105,7 +105,7 @@ impl KemSession {
             local_share: None,
             partial_decryptions: Vec::new(),
             result: None,
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
         }
     }
 
@@ -166,7 +166,7 @@ impl KemSession {
     }
 
     /// When the session was created.
-    pub fn created_at(&self) -> DateTime<Utc> {
+    pub fn created_at(&self) -> Timestamp {
         self.created_at
     }
 
