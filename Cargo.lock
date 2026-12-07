@@ -1374,11 +1374,11 @@ dependencies = [
 name = "confium-coordinator"
 version = "0.10.2"
 dependencies = [
- "chrono",
  "confium-net",
  "getrandom 0.4.3",
  "hex",
  "hmac",
+ "jiff",
  "p256",
  "proptest",
  "rand_core 0.6.4",
