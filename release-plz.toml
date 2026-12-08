@@ -36,3 +36,12 @@ body = """
 # - fix: patch version bump
 # - BREAKING CHANGE: major version bump
 # - docs, chore, refactor, test, ci: no version bump (changelog only)
+
+
+# confium-store-tpm is excluded from semver checks for the same reason
+# the CI semver job passes --exclude: its `tpm` feature pulls
+# tss-esapi-sys, whose build script cannot build on CI runners, so
+# cargo-semver-checks cannot generate its rustdoc baseline.
+[[package]]
+name = "confium-store-tpm"
+semver_check = false
