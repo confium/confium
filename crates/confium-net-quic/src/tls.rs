@@ -56,7 +56,13 @@ pub(crate) fn server_config() -> std::result::Result<quinn::ServerConfig, String
     let cert = CertificateDer::from(signed.cert_der.clone());
     let key = PrivateKeyDer::try_from(signed.key_der.clone())
         .map_err(|e| format!("decode private key: {e}"))?;
-    let rustls_cfg = rustls::server::ServerConfig::builder()
+    // Explicit provider: the workspace graph enables both rustls crypto
+    // backends, so the process-level default cannot be auto-detected.
+    // aws-lc-rs is the backend with post-quantum support.
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let rustls_cfg = rustls::server::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| format!("select TLS 1.3: {e}"))?
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .map_err(|e| format!("build rustls server config: {e}"))?;
@@ -73,7 +79,10 @@ pub(crate) fn client_config() -> std::result::Result<quinn::ClientConfig, String
     // Confium's model because every TC round message carries an
     // application-layer signature from the sender's long-term key; a
     // MITM without that key cannot forge protocol messages.
-    let rustls_cfg = rustls::client::ClientConfig::builder()
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let rustls_cfg = rustls::client::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|e| format!("select TLS 1.3: {e}"))?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NoVerify))
         .with_no_client_auth();
