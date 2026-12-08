@@ -36,8 +36,8 @@ pub struct ShareDelivery {
 /// Auditable record of one dealer ceremony.
 ///
 /// The transcript contains no secret material. `digest` is the hash
-/// chain head over every other field; [`Ceremony::verify`] re-derives
-/// it (see [`crate::ceremony`]).
+/// chain head over every other field; [`Ceremony::verify`](crate::Ceremony::verify)
+/// re-derives it (see [`Ceremony`](crate::Ceremony)).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transcript {
     /// Transcript format version.
