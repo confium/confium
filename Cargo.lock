@@ -2074,6 +2074,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-tc-frost-ed448"
+version = "0.10.3"
+dependencies = [
+ "confium-tc",
+ "ed448-goldilocks",
+ "hex",
+ "inventory",
+ "rand 0.8.8",
+ "shake",
+ "snafu",
+ "zeroize",
+]
+
+[[package]]
 name = "confium-tc-frost-ml-dsa-65"
 version = "0.10.3"
 dependencies = [
@@ -2202,6 +2216,7 @@ dependencies = [
  "confium-tc-core",
  "confium-tc-elgamal-p256",
  "confium-tc-frost-ed25519",
+ "confium-tc-frost-ed448",
  "confium-tc-frost-p256",
  "confium-tc-gg18",
  "confium-tc-keys",
@@ -2717,7 +2732,7 @@ dependencies = [
  "cpufeatures 0.3.1",
  "curve25519-dalek-derive",
  "digest 0.11.3",
- "fiat-crypto",
+ "fiat-crypto 0.3.0",
  "rand_core 0.10.1",
  "rustc_version",
  "subtle",
@@ -2957,6 +2972,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ed448-goldilocks"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88322282bccdc6fa7ab65b0c30cb877fba541547653436d08bb775fa4a4307b4"
+dependencies = [
+ "fiat-crypto 0.1.20",
+ "hex",
+ "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3127,6 +3154,12 @@ dependencies = [
  "rand_core 0.10.1",
  "subtle",
 ]
+
+[[package]]
+name = "fiat-crypto"
+version = "0.1.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e825f6987101665dea6ec934c09ec6d721de7bc1bf92248e1d5810c8cd636b77"
 
 [[package]]
 name = "fiat-crypto"
@@ -4863,7 +4896,7 @@ checksum = "d17b851e6b3e378ab4ecb07fa2ed23f4d15f075735f8fec9fa1e7bdce5f8301f"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
- "fiat-crypto",
+ "fiat-crypto 0.3.0",
  "primefield",
  "primeorder",
  "sha2 0.11.3",
