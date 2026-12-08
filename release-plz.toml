@@ -18,6 +18,13 @@ allow_dirty = false
 # The 0.x line is released as patch releases until the owner decides on 1.0.
 features_always_increment_minor = false
 
+# Version computation uses conventional commits only. Semver-based bump
+# detection is disabled: the 0.x line ships PATCH releases per the policy
+# above (semver-checks would otherwise push API-evolving crates to
+# 0.(x+1)), while API compatibility itself keeps being tracked by the
+# CI "Semver Compatibility" job for review.
+semver_check = false
+
 [changelog]
 # Group commits by conventional-commit type
 body = """
