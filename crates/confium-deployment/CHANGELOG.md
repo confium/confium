@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Migrate chrono to jiff by @[object]
+
+### Other
+
 - Update Cargo.toml dependencies by @[object]
 
 ### Other

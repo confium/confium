@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Parameterised threshold ML-DSA-44/65/87 with real aggregation by @[object]
+
+### Fixed
+
+- CI gates — machete inventory ignore, rustdoc links by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]
