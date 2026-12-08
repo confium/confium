@@ -1,0 +1,40 @@
+[package]
+name = "confium-ceremony"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Auditable dealer ceremony transcripts, destruction attestations, and committee rotation for Confium threshold schemes"
+documentation = "https://docs.rs/confium-ceremony"
+keywords = ["crypto", "threshold", "ceremony", "audit", "transcript"]
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc = { workspace = true }
+confium-tc-cmp20 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+confium-tc-rsa = { workspace = true }
+getrandom = { workspace = true }
+hex = { workspace = true }
+hmac = { workspace = true }
+jiff = { workspace = true }
+ml-dsa = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+rsa = { version = "0.10", features = ["pkcs1v15"] }
