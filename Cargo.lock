@@ -1329,6 +1329,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-ceremony"
+version = "0.10.3"
+dependencies = [
+ "confium-tc",
+ "confium-tc-cmp20",
+ "confium-tc-ml-dsa",
+ "confium-tc-rsa",
+ "getrandom 0.4.4",
+ "hex",
+ "hmac",
+ "jiff 1.1.0",
+ "ml-dsa",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "confium-cli"
 version = "0.10.3"
 dependencies = [
