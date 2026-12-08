@@ -1,0 +1,44 @@
+[package]
+name = "confium-tc-frost-ed448"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+categories = ["cryptography", "authentication"]
+readme = "README.md"
+repository.workspace = true
+keywords = ["crypto", "frost", "ed448", "threshold", "signature"]
+description = "FROST threshold signature over Ed448 for Confium"
+documentation = "https://docs.rs/confium-tc-frost-ed448"
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc = { workspace = true }
+ed448-goldilocks = { workspace = true }
+# `inventory` is referenced via the `register_tc_scheme!` macro's
+# `::inventory::submit!` expansion, not by a textual `use` in this crate.
+# cargo-machete's source scan therefore can't see the dependency even
+# though the crate fails to link without it.
+inventory = { workspace = true }
+rand = { workspace = true }
+shake = { workspace = true }
+snafu = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+hex = { workspace = true }
+
+# `inventory` is referenced via the `register_tc_scheme!` macro's
+# `::inventory::submit!` expansion, not by a textual `use` in this crate.
+# cargo-machete's source scan therefore can't see the dependency even
+# though the crate fails to link without it.
+[package.metadata.cargo-machete]
+ignored = ["inventory"]
