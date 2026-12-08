@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Migrate chrono to jiff in benchmarks, examples, it, deployment, python, wasm by @[object]
+
 ### Added
 
 - Specimen kit for the abstract test suite by @[object]

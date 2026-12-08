@@ -7,6 +7,14 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Added
+
+- Add Shoup threshold RSA (2048/3072/4096) with dealer mode by @[object]
+
+### Fixed
+
+- Re-export the rsa scheme behind its feature by @[object]
+
 No unreleased changes yet.
 
 ## [0.4.0] — 2026-08-07

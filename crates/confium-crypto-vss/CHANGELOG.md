@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Iterate commitments directly in share verification by @[object]
+
 ### Added
 
 - Real Pedersen range proof (sigma-protocol, OR-composition) by @[object]

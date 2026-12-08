@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Curve abstraction, P-384 schemes, dealer-based sharing by @[object]
+
+### Fixed
+
+- Drop unused crypto-bigint dependency by @[object]
+
 ### Fixed
 
 - MtA runs under the initiators Paillier key (BREAKING) by @[object]

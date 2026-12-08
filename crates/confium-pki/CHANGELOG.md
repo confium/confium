@@ -7,6 +7,14 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep not_before_chrono/not_after_chrono as deprecated aliases by @[object]
+
+### Other
+
+- Migrate chrono to jiff by @[object]
+
 ### Added
 
 - CertError::der_offset exposes the DER decode position by @[object]

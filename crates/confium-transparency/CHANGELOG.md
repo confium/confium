@@ -7,6 +7,14 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Fixed
+
+- Iterate levels directly in inclusion proof generation by @[object]
+
+### Other
+
+- Migrate chrono to jiff by @[object]
+
 ### Other
 
 - Remove the deprecated MtA demo path and fabricated stamp (BREAKING) by @[object]
