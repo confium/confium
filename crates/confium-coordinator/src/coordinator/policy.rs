@@ -123,7 +123,7 @@ pub struct TimeWindowRule {
 
 impl Rule for TimeWindowRule {
     fn evaluate(&self, _request: &SessionRequest, ctx: &PolicyContext) -> Result<(), PolicyDenial> {
-        let hour = ctx.now.to_zoned(TimeZone::UTC).hour() as u32;
+        let hour = ctx.now.to_zoned_datetime(TimeZone::UTC).hour() as u32;
         if hour >= self.start_hour && hour < self.end_hour {
             Ok(())
         } else {
@@ -202,7 +202,7 @@ mod tests {
     /// The current instant with the hour forced to `hour` (UTC).
     fn now_with_hour(hour: i8) -> Timestamp {
         Timestamp::now()
-            .to_zoned(TimeZone::UTC)
+            .to_zoned_datetime(TimeZone::UTC)
             .with()
             .hour(hour)
             .build()
