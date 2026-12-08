@@ -610,7 +610,6 @@ impl<P: MlDsaParams> SignSession<P> {
             h.push(bits);
         }
         if hint_weight > self.params.omega {
-            #[cfg(test)]
             return Err(Error::RestartRequired);
         }
 
