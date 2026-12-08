@@ -9,7 +9,7 @@ homepage.workspace = true
 categories = ["cryptography", "authentication"]
 readme = "README.md"
 repository.workspace = true
-keywords = ["crypto", "ecdsa", "threshold", "cmp20", "p256", "p384"]
+keywords = ["crypto", "ecdsa", "threshold", "cmp20", "p384"]
 description = "CMP20 threshold ECDSA over P-256 and P-384 for Confium"
 documentation = "https://docs.rs/confium-tc-cmp20"
 
