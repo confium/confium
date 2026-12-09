@@ -1,14 +1,22 @@
-//! TLS 1.3 signature callback satisfying via threshold.
+//! TLS 1.3 threshold integration for Confium: the signature callback
+//! half and the ML-KEM hybrid key exchange half.
 //!
 //! For high-value TLS endpoints (root CAs, payment gateways), the
 //! server signing key is threshold-held across multiple data centers.
 //! This crate provides the TLS callback that routes the signature
 //! request through a Confium coordinator.
 //!
+//! The [`kex`] module adds the Mode 2 key-exchange half: ML-KEM
+//! hybrid named groups per draft-ietf-tls-ecdhe-mlkem as rustls
+//! `SupportedKxGroup` implementations, delegating the component
+//! cryptography to `confium-hybrid-kem`.
+//!
 //! See `TODO.roadmap/28-mode2-pki-replacement.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![warn(missing_docs)]
+
+pub mod kex;
 
 use serde::{Deserialize, Serialize};
 
