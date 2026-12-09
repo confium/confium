@@ -196,7 +196,14 @@ fn tampered_transcript_rejected() {
 
     // Tampered share digest -> digest mismatch.
     let mut t = transcript.clone();
-    t.share_deliveries[1].share_digest.replace_range(0..1, "0");
+    let flipped = if t.share_deliveries[1].share_digest.starts_with('0') {
+        '1'
+    } else {
+        '0'
+    };
+    t.share_deliveries[1]
+        .share_digest
+        .replace_range(0..1, &flipped.to_string());
     assert!(matches!(
         Ceremony::verify(&t),
         Err(CeremonyError::DigestMismatch { .. })
@@ -212,7 +219,12 @@ fn tampered_transcript_rejected() {
 
     // Tampered recorded digest -> mismatch against the computed one.
     let mut t = transcript.clone();
-    t.digest.replace_range(0..1, "0");
+    let flipped = if t.digest.starts_with('0') {
+        '1'
+    } else {
+        '0'
+    };
+    t.digest.replace_range(0..1, &flipped.to_string());
     assert!(matches!(
         Ceremony::verify(&t),
         Err(CeremonyError::DigestMismatch { .. })
