@@ -19,7 +19,7 @@ use crate::mont::MontFamily as _;
 /// public key. Dropping the value zeroizes the private key.
 pub struct Keypair {
     /// Private key (clamped RFC 7748 scalar for X25519/X448, canonical
-    /// scalar for P-256/P-384).
+    /// scalar for the P-curves).
     pub secret: ZeroizingSecret,
     /// Public key (u-coordinate / compressed SEC1).
     pub public: Vec<u8>,
@@ -105,6 +105,21 @@ pub fn keygen(curve: Curve) -> Result<Keypair> {
                 .ok_or(Error::InvalidSecretKey)?;
             crate::weier::weier_public_key_for::<p384::NistP384>(&scalar)?
         }
+        #[cfg(feature = "p521")]
+        Curve::P521 => {
+            // P-521's 521-bit order spans only 65.125 of its 66
+            // storage bytes, so a uniform 66-byte draw is canonical
+            // with probability ≈ 2⁻⁷ — rejection-sample until it is.
+            let scalar: p521::Scalar = loop {
+                if let Some(s) = crate::field::FieldScalar::from_canonical(&secret)
+                    .filter(|s: &p521::Scalar| *s != crate::field::FieldScalar::zero())
+                {
+                    break s;
+                }
+                random_bytes(&mut secret)?;
+            };
+            crate::weier::weier_public_key_for::<p521::NistP521>(&scalar)?
+        }
     };
     Ok(Keypair {
         secret: ZeroizingSecret(secret),
@@ -148,6 +163,8 @@ pub fn dh(curve: Curve, secret_key: &[u8], peer: &[u8]) -> Result<Vec<u8>> {
         Curve::P256 => dh_weier::<p256::NistP256>(&key, peer),
         #[cfg(feature = "p384")]
         Curve::P384 => dh_weier::<p384::NistP384>(&key, peer),
+        #[cfg(feature = "p521")]
+        Curve::P521 => dh_weier::<p521::NistP521>(&key, peer),
     };
     key.zeroize();
     out
@@ -155,7 +172,7 @@ pub fn dh(curve: Curve, secret_key: &[u8], peer: &[u8]) -> Result<Vec<u8>> {
 
 /// P-curve one-shot via the standard `ecdh` module: the shared secret
 /// is the x-coordinate of `[s]·Y`.
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 fn dh_weier<C>(key: &[u8], peer: &[u8]) -> Result<Vec<u8>>
 where
     C: elliptic_curve::Curve + elliptic_curve::CurveArithmetic,

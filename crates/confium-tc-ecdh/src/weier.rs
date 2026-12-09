@@ -1,7 +1,7 @@
-//! NIST P-curve family (P-256 / P-384): SEC1 point handling, Feldman
-//! point commitments, and the in-group threshold combination.
+//! NIST P-curve family (P-256 / P-384 / P-521): SEC1 point handling,
+//! Feldman point commitments, and the in-group threshold combination.
 //!
-//! # Combiner choice (P-256 / P-384)
+//! # Combiner choice (P-256 / P-384 / P-521)
 //!
 //! Prime-order Weierstrass groups have real point addition, so the
 //! threshold agreement combines **partials in the group**: party `i`
@@ -17,7 +17,8 @@
 //! — this is genuine T-of-N **computation**, strictly stronger than
 //! the Montgomery scalar-combining model. The output is the
 //! x-coordinate of `[x]·Y`, byte-identical to the single-holder
-//! `p256`/`p384` ECDH shared secret.
+//! `p256`/`p384`/`p521` ECDH shared secret (the 521-bit P-521
+//! x-coordinate is the fixed-width 66-byte left-padded encoding).
 //!
 //! Share verification uses **Feldman commitments** `Cⱼ = [aⱼ]·G` (the
 //! CMP20 VSS approach): party `i` checks `xᵢ·G == Σⱼ iʲ·Cⱼ` before
@@ -36,7 +37,7 @@ type ScalarOf<C> = <C as CurveArithmetic>::Scalar;
 type AffineOf<C> = <C as CurveArithmetic>::AffinePoint;
 type ProjectiveOf<C> = <C as CurveArithmetic>::ProjectivePoint;
 
-/// P-curve family surface implemented by P-256 and P-384.
+/// P-curve family surface implemented by P-256, P-384, and P-521.
 pub(crate) trait WeierFamily: 'static + Copy {
     /// Share-blob curve tag.
     const TAG: u8;
@@ -45,7 +46,7 @@ pub(crate) trait WeierFamily: 'static + Copy {
     /// Scalar field type.
     type S: FieldScalar;
     /// Family binding digest (32 bytes): SHA-256 for P-256, truncated
-    /// SHA-384 for P-384.
+    /// SHA-384 for P-384, truncated SHA-512 for P-521.
     fn bind_digest(parts: &[&[u8]]) -> [u8; 32];
     /// Family digest for the commitment list.
     fn list_digest(parts: &[&[u8]]) -> [u8; 32];
@@ -163,6 +164,30 @@ impl WeierFamily for P384Family {
 
     fn list_digest(parts: &[&[u8]]) -> [u8; 32] {
         crate::hash::sha384_truncated_32(parts)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// P-521
+// ---------------------------------------------------------------------------
+
+/// P-521 family.
+#[cfg(feature = "p521")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct P521Family;
+
+#[cfg(feature = "p521")]
+impl WeierFamily for P521Family {
+    const TAG: u8 = 5;
+    type C = p521::NistP521;
+    type S = p521::Scalar;
+
+    fn bind_digest(parts: &[&[u8]]) -> [u8; 32] {
+        crate::hash::sha512_truncated_32(parts)
+    }
+
+    fn list_digest(parts: &[&[u8]]) -> [u8; 32] {
+        crate::hash::sha512_truncated_32(parts)
     }
 }
 
@@ -371,4 +396,123 @@ where
         commitments,
         commitment_digest,
     })
+}
+
+#[cfg(all(test, feature = "p521"))]
+mod p521_tests {
+    use crate::curve::Curve;
+    use crate::dealer::parse_share;
+    use crate::error::Error;
+    use crate::inprocess as drv;
+
+    /// The plain single-holder P-521 ECDH output: the fixed-width
+    /// 66-byte big-endian x-coordinate of `[s]·Y` via the `p521`
+    /// crate's standard ECDH module.
+    fn one_shot(secret: &[u8], peer: &[u8]) -> Vec<u8> {
+        drv::dh(Curve::P521, secret, peer).expect("one-shot P-521 DH")
+    }
+
+    #[test]
+    fn two_of_three_all_subsets_match_one_shot() {
+        let keypair = drv::keygen(Curve::P521).expect("keygen");
+        let output =
+            drv::dealer_keygen(keypair.secret.bytes(), Curve::P521, 2, 3).expect("dealer ceremony");
+        let peer = drv::keygen(Curve::P521).expect("peer keygen");
+        let reference = one_shot(keypair.secret.bytes(), &peer.public);
+
+        assert_eq!(
+            reference.len(),
+            66,
+            "P-521 secret is the 66-byte x-coordinate"
+        );
+        for subset in [[0usize, 1], [1, 2], [0, 2]] {
+            let blobs: Vec<Vec<u8>> = subset.iter().map(|&i| output.shares[i].clone()).collect();
+            let shared = drv::threshold_agreement(&blobs, 2, &peer.public)
+                .unwrap_or_else(|e| panic!("subset {subset:?}: {e}"));
+            assert_eq!(shared, reference, "subset {subset:?}");
+        }
+    }
+
+    #[test]
+    fn three_of_five_non_prefix_subsets_match_one_shot() {
+        let keypair = drv::keygen(Curve::P521).expect("keygen");
+        let output =
+            drv::dealer_keygen(keypair.secret.bytes(), Curve::P521, 3, 5).expect("dealer ceremony");
+        let peer = drv::keygen(Curve::P521).expect("peer keygen");
+        let reference = one_shot(keypair.secret.bytes(), &peer.public);
+
+        // Non-prefix subsets only: interpolation must not depend on
+        // which holders show up.
+        for subset in [[0usize, 2, 4], [1, 2, 4], [0, 3, 4]] {
+            let blobs: Vec<Vec<u8>> = subset.iter().map(|&i| output.shares[i].clone()).collect();
+            let shared = drv::threshold_agreement(&blobs, 3, &peer.public)
+                .unwrap_or_else(|e| panic!("subset {subset:?}: {e}"));
+            assert_eq!(shared, reference, "subset {subset:?}");
+        }
+    }
+
+    #[test]
+    fn below_threshold_is_rejected() {
+        let keypair = drv::keygen(Curve::P521).expect("keygen");
+        let output =
+            drv::dealer_keygen(keypair.secret.bytes(), Curve::P521, 2, 3).expect("dealer ceremony");
+        let peer = drv::keygen(Curve::P521).expect("peer keygen");
+        let one_blob = vec![output.shares[0].clone()];
+        let err = drv::threshold_agreement(&one_blob, 2, &peer.public)
+            .expect_err("one share must not reach the threshold");
+        assert!(
+            matches!(err, Error::BelowThreshold { have: 1, need: 2 }),
+            "got {err}"
+        );
+    }
+
+    #[test]
+    fn tampered_share_is_rejected() {
+        let keypair = drv::keygen(Curve::P521).expect("keygen");
+        let output =
+            drv::dealer_keygen(keypair.secret.bytes(), Curve::P521, 2, 3).expect("dealer ceremony");
+
+        // Flip one byte inside the scalar-share tail of party 2's blob.
+        let mut blob = output.shares[1].clone();
+        let last = blob.len() - 1;
+        blob[last] ^= 0x01;
+        let err = parse_share(&blob).expect_err("tampered blob must fail");
+        assert!(
+            matches!(
+                err,
+                Error::ShareBindingMismatch | Error::ShareFeldmanMismatch
+            ),
+            "got {err}"
+        );
+    }
+
+    #[test]
+    fn wrong_peer_point_is_rejected() {
+        let keypair = drv::keygen(Curve::P521).expect("keygen");
+        let output =
+            drv::dealer_keygen(keypair.secret.bytes(), Curve::P521, 2, 3).expect("dealer ceremony");
+        let blobs: Vec<Vec<u8>> = output.shares[..2].to_vec();
+
+        // Session-level peer validation surfaces through the framework
+        // envelope with this crate's INVALID_PEER_POINT sub-code.
+        let peer_point_code = |err: &Error| match err {
+            Error::InvalidPeerPoint(_) => true,
+            Error::Framework { code } => {
+                *code == crate::error::ECDH_ERROR_BASE | crate::error::code::INVALID_PEER_POINT
+            }
+            _ => false,
+        };
+
+        // Wrong length.
+        let short_peer = vec![2u8; 66];
+        let err = drv::threshold_agreement(&blobs, 2, &short_peer)
+            .expect_err("66-byte peer must be rejected");
+        assert!(peer_point_code(&err), "got {err}");
+
+        // Right length, but not a valid SEC1 point (invalid tag).
+        let bad_tag = vec![0x07u8; 67];
+        let err = drv::threshold_agreement(&blobs, 2, &bad_tag)
+            .expect_err("bogus SEC1 tag must be rejected");
+        assert!(peer_point_code(&err), "got {err}");
+    }
 }

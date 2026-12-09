@@ -14,21 +14,22 @@ Supported groups (one feature each, all enabled by default):
 | X448 | `x448` | `Threshold-ECDH-X448` | `Threshold-ECDH-X448-DEALER` | 56-byte u-coordinate |
 | P-256 | `p256` | `Threshold-ECDH-P256` | `Threshold-ECDH-P256-DEALER` | 32-byte x-coordinate |
 | P-384 | `p384` | `Threshold-ECDH-P384` | `Threshold-ECDH-P384-DEALER` | 48-byte x-coordinate |
+| P-521 | `p521` | `Threshold-ECDH-P521` | `Threshold-ECDH-P521-DEALER` | 66-byte x-coordinate |
 
 Gap table:
 
 | Group | Status |
 |-------|--------|
-| X25519, X448, P-256, P-384 | Supported |
-| P-521 | **Unsupported** — no mature Rust crate; the curve family (feature plumbing, SEC1 helpers) is in place for an instantiation |
+| X25519, X448, P-256, P-384, P-521 | Supported |
 | X25519+ML-KEM-768 / X448+ML-KEM-1024 hybrid KEM | Out of scope here — compose this crate with `confium-tc-ml-kem` |
 
 ## Combiner model (per family)
 
-- **P-256 / P-384 — in-group combining (T-of-N computation).** Party
-  `i` publishes only the partial point `Xᵢ = [xᵢ]·Y`; the combiner
+- **P-256 / P-384 / P-521 — in-group combining (T-of-N computation).**
+  Party `i` publishes only the partial point `Xᵢ = [xᵢ]·Y`; the combiner
   Lagrange-combines partials in the group (`Σ [λᵢ]·Xᵢ = [x]·Y` by
-  linearity of scalar multiplication) and outputs the x-coordinate.
+  linearity of scalar multiplication) and outputs the x-coordinate
+  (the fixed-width left-padded encoding: 32/48/66 bytes).
   Scalar shares never leave their parties; nobody reconstructs the
   key. Shares verify against **Feldman commitments** `Cⱼ = [aⱼ]·G`
   (the CMP20 VSS approach), so tampered shares and inconsistent
@@ -50,8 +51,8 @@ Gap table:
 
 Both combiners are tested byte-identical against the plain one-shot
 libraries (`x25519-dalek`'s `x25519`, the `x448` crate, and the
-`p256`/`p384` ECDH modules) for prefix and non-prefix subsets at
-2-of-3 and 3-of-5.
+`p256`/`p384`/`p521` ECDH modules) for prefix and non-prefix subsets
+at 2-of-3 and 3-of-5.
 
 ## Standard-output equivalence
 
@@ -68,6 +69,18 @@ rejection for the Montgomery curves). As in plain RFC 7748, the
 byte-identity contract covers standard peer public keys; applications
 needing contributory guarantees should authenticate the agreement
 result (AEAD).
+
+## Crate maintenance notes
+
+- The `p521` crate (0.14) provides the P-521 arithmetic
+  (`NistP521`/`Scalar` via `primefield`/`primeorder`) and the standard
+  one-shot ECDH module, exactly mirroring the `p256`/`p384` crates.
+  Two P-521-specific quirks are handled in-crate: the 521-bit order
+  spans only 65.125 of the 66 storage bytes, so keygen rejection-samples
+  until the drawn scalar is canonical (≈2⁻⁷ acceptance per draw), and
+  the scalar `FieldScalar::random` re-hash path widens its entropy draw
+  to the full 66-byte encoding (the 64-byte wide draw the other curves
+  use would leave the top 9 bits always zero).
 
 ## Crate maintenance notes
 

@@ -1,9 +1,9 @@
 //! Dealer-based sharing of an **existing** static private scalar, and
-//! the share-blob wire format shared by all four curves.
+//! the share-blob wire format shared by all curves.
 //!
 //! The dealer holds the standard private-key encoding (the RFC 7748
 //! clamped scalar for X25519/X448, the canonical big-endian scalar for
-//! P-256/P-384) and:
+//! the P-curves) and:
 //!
 //! - normalizes the key and derives its public key;
 //! - builds a degree-`T-1` polynomial `f(X) = s + a₁·X + … + a_{T-1}·X^{T-1}`
@@ -22,7 +22,7 @@
 //! offset  size  field
 //! 0       5     magic "CECDH"
 //! 5       1     format version (1)
-//! 6       1     curve tag (1=X25519, 2=X448, 3=P-256, 4=P-384)
+//! 6       1     curve tag (1=X25519, 2=X448, 3=P-256, 4=P-384, 5=P-521)
 //! 7       2     threshold (BE u16)
 //! 9       2     party count (BE u16)
 //! 11      2     party index, 1-based (BE u16)
@@ -33,18 +33,18 @@
 //!               compressed SEC1 points for P-256/P-384)
 //! +       32    this party's binding digest
 //! +       32    commitment-list digest
-//! +       S     scalar share (32/56/32/48, curve's canonical encoding)
+//! +       S     scalar share (32/56/32/48/66, curve's canonical encoding)
 //! ```
 
 use zeroize::Zeroize;
 
 use crate::curve::Curve;
 use crate::error::{Error, Result};
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 use crate::field::FieldScalar;
 #[cfg(any(feature = "x25519", feature = "x448"))]
 use crate::mont::MontFamily as _;
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 use crate::weier::WeierFamily as _;
 
 /// Magic marker at the start of every share blob: `"CECDH"`.
@@ -64,6 +64,8 @@ pub(crate) fn commitment_len(curve: Curve) -> usize {
         Curve::P256 => 33,
         #[cfg(feature = "p384")]
         Curve::P384 => 49,
+        #[cfg(feature = "p521")]
+        Curve::P521 => 67,
     }
 }
 
@@ -371,6 +373,12 @@ fn verify_commitments(share: &ParsedShare) -> Result<()> {
             crate::weier::P384Family::bind_digest,
             share,
         ),
+        #[cfg(feature = "p521")]
+        Curve::P521 => crate::weier::weier_verify_share_for::<p521::NistP521>(
+            crate::weier::P521Family::TAG,
+            crate::weier::P521Family::bind_digest,
+            share,
+        ),
     }
 }
 
@@ -379,7 +387,7 @@ fn verify_commitments(share: &ParsedShare) -> Result<()> {
 /// `secret_key` is the curve's standard private-key encoding: the
 /// RFC 7748 (clamped) scalar, little-endian, for X25519/X448 — the
 /// dealer re-clamps defensively, which is a no-op for standard keys —
-/// and the canonical big-endian scalar for P-256/P-384.
+/// and the canonical big-endian scalar for the P-curves.
 ///
 /// # Errors
 ///
@@ -450,6 +458,22 @@ pub fn dealer_share(
                 crate::weier::P384Family::TAG,
                 crate::weier::P384Family::list_digest,
                 crate::weier::P384Family::bind_digest,
+                &public_key,
+                threshold,
+                party_count,
+            )
+        }
+        #[cfg(feature = "p521")]
+        Curve::P521 => {
+            let secret: p521::Scalar = <p521::Scalar as FieldScalar>::from_canonical(&normalized)
+                .filter(|s| *s != <p521::Scalar as FieldScalar>::zero())
+                .ok_or(Error::InvalidSecretKey)?;
+            let public_key = crate::weier::weier_public_key_for::<p521::NistP521>(&secret)?;
+            crate::weier::weier_deal_for::<p521::NistP521>(
+                secret,
+                crate::weier::P521Family::TAG,
+                crate::weier::P521Family::list_digest,
+                crate::weier::P521Family::bind_digest,
                 &public_key,
                 threshold,
                 party_count,

@@ -9,16 +9,17 @@ homepage.workspace = true
 repository.workspace = true
 categories.workspace = true
 readme = "README.md"
-description = "Threshold ECDH — dealer sharing of a static private scalar and T-of-N Diffie-Hellman key agreement over X25519, X448, P-256, and P-384"
+description = "Threshold ECDH — dealer sharing of a static private scalar and T-of-N Diffie-Hellman key agreement over X25519, X448, P-256, P-384, and P-521"
 documentation = "https://docs.rs/confium-tc-ecdh"
 keywords = ["crypto", "threshold", "ecdh", "key-agreement", "x25519"]
 
 [features]
-default = ["x25519", "x448", "p256", "p384"]
+default = ["x25519", "x448", "p256", "p384", "p521"]
 x25519 = ["dep:x25519-dalek", "dep:curve25519-dalek"]
 x448 = ["dep:x448", "dep:num-bigint"]
 p256 = ["dep:p256", "dep:elliptic-curve"]
 p384 = ["dep:p384", "dep:elliptic-curve"]
+p521 = ["dep:p521", "dep:elliptic-curve"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -45,6 +46,7 @@ num-bigint = { workspace = true, optional = true }
 # NIST P-curves: arithmetic + the standard one-shot ECDH module.
 p256 = { workspace = true, optional = true, features = ["arithmetic", "ecdh"] }
 p384 = { workspace = true, optional = true, features = ["arithmetic", "ecdh"] }
+p521 = { workspace = true, optional = true, features = ["arithmetic", "ecdh"] }
 elliptic-curve = { workspace = true, optional = true, features = ["digest", "sec1"] }
 
 [dev-dependencies]

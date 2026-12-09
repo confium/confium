@@ -8,7 +8,7 @@
 //!   Feldman point commitments for the P-curves (no hash).
 //! - Binding digests — 32-byte values over each party's material:
 //!   truncated SHA-512 for X25519, SHAKE256 for X448, SHA-256 for
-//!   P-256, truncated SHA-384 for P-384.
+//!   P-256, truncated SHA-384 for P-384, truncated SHA-512 for P-521.
 
 use sha2::Digest as _;
 use shake::digest::ExtendableOutput as _;

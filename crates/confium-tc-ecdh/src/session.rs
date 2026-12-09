@@ -100,6 +100,8 @@ impl AgreementSession {
             Curve::P256 => self.round1_weier_for::<p256::NistP256>(),
             #[cfg(feature = "p384")]
             Curve::P384 => self.round1_weier_for::<p384::NistP384>(),
+            #[cfg(feature = "p521")]
+            Curve::P521 => self.round1_weier_for::<p521::NistP521>(),
         }
     }
 
@@ -115,7 +117,7 @@ impl AgreementSession {
         Ok(confium_tc::RoundResult::new(outgoing, false))
     }
 
-    #[cfg(any(feature = "p256", feature = "p384"))]
+    #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
     fn round1_weier_for<C>(&mut self) -> Result<confium_tc::RoundResult>
     where
         C: elliptic_curve::Curve + elliptic_curve::CurveArithmetic,
@@ -144,6 +146,8 @@ impl AgreementSession {
             Curve::P256 => self.round2_weier_for::<p256::NistP256>(incoming),
             #[cfg(feature = "p384")]
             Curve::P384 => self.round2_weier_for::<p384::NistP384>(incoming),
+            #[cfg(feature = "p521")]
+            Curve::P521 => self.round2_weier_for::<p521::NistP521>(incoming),
         }
     }
 
@@ -203,7 +207,7 @@ impl AgreementSession {
 
     /// P-curve combination: collect partials, Lagrange-combine in the
     /// group, take the x-coordinate.
-    #[cfg(any(feature = "p256", feature = "p384"))]
+    #[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
     fn round2_weier_for<C>(
         &mut self,
         incoming: &[confium_tc::Message],
@@ -299,6 +303,11 @@ pub(crate) fn check_peer_for(curve: Curve, peer: &[u8]) -> Result<()> {
         #[cfg(feature = "p384")]
         Curve::P384 => {
             let _ = crate::weier::peer_affine::<p384::NistP384>(peer)?;
+            Ok(())
+        }
+        #[cfg(feature = "p521")]
+        Curve::P521 => {
+            let _ = crate::weier::peer_affine::<p521::NistP521>(peer)?;
             Ok(())
         }
     }

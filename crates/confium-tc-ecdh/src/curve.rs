@@ -1,8 +1,9 @@
-//! The four supported groups and their wire constants.
+//! The supported groups and their wire constants.
 //!
 //! Each variant is gated behind its feature (`x25519`, `x448`, `p256`,
-//! `p384`; all enabled by default). Every curve carries its RFC 7748 /
-//! SEC1 wire sizes, its share-blob tag, and the registered scheme names.
+//! `p384`, `p521`; all enabled by default). Every curve carries its
+//! RFC 7748 / SEC1 wire sizes, its share-blob tag, and the registered
+//! scheme names.
 
 /// Byte length of every share-blob binding digest and commitment-list
 /// digest (32 bytes on every curve; see [`crate::dealer`] for how the
@@ -10,10 +11,6 @@
 pub const DIGEST_LEN: usize = 32;
 
 /// The groups this crate implements threshold ECDH over.
-///
-/// P-521 is deliberately absent: no mature Rust crate provides it and
-/// threshold support stops at the four groups below (see the README's
-/// gap table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Curve {
     /// X25519 (Curve25519, RFC 7748) — feature `x25519`.
@@ -28,6 +25,9 @@ pub enum Curve {
     /// NIST P-384 (secp384r1) — feature `p384`.
     #[cfg(feature = "p384")]
     P384,
+    /// NIST P-521 (secp521r1) — feature `p521`.
+    #[cfg(feature = "p521")]
+    P521,
 }
 
 impl Curve {
@@ -44,6 +44,8 @@ impl Curve {
         all.push(Curve::P256);
         #[cfg(feature = "p384")]
         all.push(Curve::P384);
+        #[cfg(feature = "p521")]
+        all.push(Curve::P521);
         all
     }
 
@@ -59,6 +61,8 @@ impl Curve {
             Curve::P256 => 3,
             #[cfg(feature = "p384")]
             Curve::P384 => 4,
+            #[cfg(feature = "p521")]
+            Curve::P521 => 5,
         }
     }
 
@@ -74,11 +78,14 @@ impl Curve {
             3 => Some(Curve::P256),
             #[cfg(feature = "p384")]
             4 => Some(Curve::P384),
+            #[cfg(feature = "p521")]
+            5 => Some(Curve::P521),
             _ => None,
         }
     }
 
-    /// Display name (`"X25519"`, `"X448"`, `"P-256"`, `"P-384"`).
+    /// Display name (`"X25519"`, `"X448"`, `"P-256"`, `"P-384"`,
+    /// `"P-521"`).
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -90,11 +97,14 @@ impl Curve {
             Curve::P256 => "P-256",
             #[cfg(feature = "p384")]
             Curve::P384 => "P-384",
+            #[cfg(feature = "p521")]
+            Curve::P521 => "P-521",
         }
     }
 
     /// Private-key (scalar) encoding length: 32 bytes for X25519 and
-    /// P-256, 56 for X448, 48 for P-384.
+    /// P-256, 56 for X448, 48 for P-384, 66 for P-521 (the 521-bit
+    /// field is 66 bytes, left-padded).
     #[must_use]
     pub fn scalar_len(self) -> usize {
         match self {
@@ -106,12 +116,14 @@ impl Curve {
             Curve::P256 => 32,
             #[cfg(feature = "p384")]
             Curve::P384 => 48,
+            #[cfg(feature = "p521")]
+            Curve::P521 => 66,
         }
     }
 
     /// Peer public-key length in the canonical encoding: the 32/56-byte
-    /// Montgomery u-coordinate, or the compressed SEC1 point (33 / 49
-    /// bytes) for the P-curves. Session input also accepts the
+    /// Montgomery u-coordinate, or the compressed SEC1 point (33 / 49 /
+    /// 67 bytes) for the P-curves. Session input also accepts the
     /// uncompressed SEC1 form for the P-curves.
     #[must_use]
     pub fn public_len(self) -> usize {
@@ -124,11 +136,14 @@ impl Curve {
             Curve::P256 => 33,
             #[cfg(feature = "p384")]
             Curve::P384 => 49,
+            #[cfg(feature = "p521")]
+            Curve::P521 => 67,
         }
     }
 
     /// Shared-secret length: the full u-coordinate (32 / 56) for the
-    /// Montgomery curves, the x-coordinate (32 / 48) for the P-curves.
+    /// Montgomery curves, the x-coordinate (32 / 48 / 66) for the
+    /// P-curves.
     #[must_use]
     pub fn shared_secret_len(self) -> usize {
         match self {
@@ -140,6 +155,8 @@ impl Curve {
             Curve::P256 => 32,
             #[cfg(feature = "p384")]
             Curve::P384 => 48,
+            #[cfg(feature = "p521")]
+            Curve::P521 => 66,
         }
     }
 
@@ -156,6 +173,8 @@ impl Curve {
             Curve::P256 => "Threshold-ECDH-P256",
             #[cfg(feature = "p384")]
             Curve::P384 => "Threshold-ECDH-P384",
+            #[cfg(feature = "p521")]
+            Curve::P521 => "Threshold-ECDH-P521",
         }
     }
 
@@ -173,6 +192,8 @@ impl Curve {
             Curve::P256 => "Threshold-ECDH-P256-DEALER",
             #[cfg(feature = "p384")]
             Curve::P384 => "Threshold-ECDH-P384-DEALER",
+            #[cfg(feature = "p521")]
+            Curve::P521 => "Threshold-ECDH-P521-DEALER",
         }
     }
 
@@ -237,6 +258,10 @@ mod tests {
                 #[cfg(feature = "p384")]
                 Curve::P384 => {
                     assert_eq!((c.scalar_len(), c.public_len()), (48, 49));
+                }
+                #[cfg(feature = "p521")]
+                Curve::P521 => {
+                    assert_eq!((c.scalar_len(), c.public_len()), (66, 67));
                 }
             }
         }

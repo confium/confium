@@ -1,6 +1,6 @@
 //! Threshold ECDH — dealer-based threshold Diffie-Hellman key
-//! agreement for Confium, over X25519, X448, P-256, and P-384 (each
-//! behind its feature; all four by default).
+//! agreement for Confium, over X25519, X448, P-256, P-384, and P-521
+//! (each behind its feature; all five by default).
 //!
 //! A trusted dealer Shamir-splits an **existing** static private
 //! scalar with a degree-(T−1) polynomial over the scalar field; any
@@ -22,6 +22,8 @@
 //! | `Threshold-ECDH-P256-DEALER` | `Dkg` | per-party share + public key |
 //! | `Threshold-ECDH-P384` | `Kem` | 48-byte shared secret |
 //! | `Threshold-ECDH-P384-DEALER` | `Dkg` | per-party share + public key |
+//! | `Threshold-ECDH-P521` | `Kem` | 66-byte shared secret |
+//! | `Threshold-ECDH-P521-DEALER` | `Dkg` | per-party share + public key |
 //!
 //! X25519 and X448 are the Montgomery KEM components of the RNP 0.19
 //! hybrid KEMs (X25519+ML-KEM-768, X448+ML-KEM-1024); this crate
@@ -31,11 +33,11 @@
 //!
 //! # Combiner model — per family
 //!
-//! - **P-256 / P-384 (in-group combining, T-of-N *computation*).**
-//!   Party `i` publishes only the partial point `Xᵢ = [xᵢ]·Y`; the
-//!   combiner Lagrange-combines the partials in the group
-//!   (`Σ [λᵢ]·Xᵢ = [x]·Y` by linearity of scalar multiplication) and
-//!   outputs the x-coordinate. The scalar shares never leave their
+//! - **P-256 / P-384 / P-521 (in-group combining, T-of-N
+//!   *computation*).** Party `i` publishes only the partial point
+//!   `Xᵢ = [xᵢ]·Y`; the combiner Lagrange-combines the partials in the
+//!   group (`Σ [λᵢ]·Xᵢ = [x]·Y` by linearity of scalar multiplication)
+//!   and outputs the x-coordinate. The scalar shares never leave their
 //!   parties and no one reconstructs the private key. Shares verify
 //!   against Feldman commitments `Cⱼ = [aⱼ]·G`.
 //! - **X25519 / X448 (scalar combining, T-of-N *control*).** The
@@ -55,9 +57,9 @@
 //!   of scope there, as for every hash-committed VSS).
 //!
 //! Both combiners produce byte-identical outputs to the plain one-shot
-//! libraries (`x25519-dalek`, `x448`, `p256`/`p384` ECDH) for standard
-//! keys and standard peer public keys — every test in this crate
-//! asserts exactly that equality.
+//! libraries (`x25519-dalek`, `x448`, `p256`/`p384`/`p521` ECDH) for
+//! standard keys and standard peer public keys — every test in this
+//! crate asserts exactly that equality.
 //!
 //! # Example
 //!
@@ -77,8 +79,8 @@
 //! let mut key_copy = keypair.secret.bytes().to_vec();
 //! inprocess::zeroize_key(&mut key_copy);
 //!
-//! // The peer is an ordinary single-holder X25519/X448/P-256/P-384
-//! // party with its own keypair.
+//! // The peer is an ordinary single-holder
+//! // X25519/X448/P-256/P-384/P-521 party with its own keypair.
 //! let peer = inprocess::keygen(curve)?;
 //!
 //! // Any 2 of the 3 holders agree with the peer; the secret matches
@@ -114,15 +116,16 @@
 //!
 //! # Layout
 //!
-//! - [`curve`] — the four groups, their tags, sizes, scheme names.
+//! - [`curve`] — the groups, their tags, sizes, scheme names.
 //! - [`field`] — scalar-field abstraction, Shamir polynomial, Lagrange.
 //! - [`mont`] — X25519/X448 family (clamping, ladders, hash commitments).
-//! - [`weier`] — P-256/P-384 family (SEC1, Feldman, group combining).
+//! - [`weier`] — P-256/P-384/P-521 family (SEC1, Feldman, group
+//!   combining).
 //! - [`dealer`] — sharing of an existing key and the `CECDH` blob
 //!   format; [`parse_share`] validates every blob.
 //! - [`session`], [`dkg`] — the framework-registry agreement and
 //!   dealer-ceremony sessions.
-//! - [`scheme`] — the eight registrations.
+//! - [`scheme`] — the registrations.
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),
 //!   [`dealer_keygen`](inprocess::dealer_keygen),
 //!   [`dh`](inprocess::dh), and
@@ -130,9 +133,8 @@
 //!
 //! # Unsupported groups
 //!
-//! P-521 is out of scope (no mature Rust crate); the gap table in the
-//! README records it. X25519+ML-KEM-768 / X448+ML-KEM-1024 hybrid
-//! *composition* lives with the ML-KEM side, not here.
+//! X25519+ML-KEM-768 / X448+ML-KEM-1024 hybrid *composition* lives
+//! with the ML-KEM side, not here.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -147,7 +149,7 @@ pub mod inprocess;
 pub mod mont;
 pub mod scheme;
 pub mod session;
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(feature = "p256", feature = "p384", feature = "p521"))]
 pub mod weier;
 
 pub use crate::curve::Curve;
@@ -158,6 +160,8 @@ pub use crate::error::{ECDH_ERROR_BASE, Error, Result, code};
 pub use crate::scheme::{ThresholdEcdhP256, ThresholdEcdhP256Dealer};
 #[cfg(feature = "p384")]
 pub use crate::scheme::{ThresholdEcdhP384, ThresholdEcdhP384Dealer};
+#[cfg(feature = "p521")]
+pub use crate::scheme::{ThresholdEcdhP521, ThresholdEcdhP521Dealer};
 #[cfg(feature = "x448")]
 pub use crate::scheme::{ThresholdEcdhX448, ThresholdEcdhX448Dealer};
 #[cfg(feature = "x25519")]

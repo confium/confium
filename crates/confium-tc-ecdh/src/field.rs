@@ -139,11 +139,21 @@ pub(crate) fn lagrange_coefficient<S: FieldScalar>(i: u32, participants: &[u32])
     den.invert().map(|inv| num.mul(inv))
 }
 
+/// The entropy-draw buffer for [`random_canonical`]: at least 64 bytes
+/// (the wide forms the Montgomery reductions consume) and at least one
+/// full scalar encoding (P-521's 66-byte encoding exceeds 64).
+fn zeroed_draw_buffer<S: FieldScalar>() -> Vec<u8> {
+    let draw = if S::BYTE_LEN > 64 { S::BYTE_LEN } else { 64 };
+    vec![0u8; draw]
+}
+
 /// Reduce arbitrary bytes to a scalar by rejection sampling with
 /// re-hash; never falls back to a constant. Used by every curve's
 /// [`FieldScalar::random`].
 pub(crate) fn random_canonical<S: FieldScalar>() -> Result<S> {
-    let mut buf = [0u8; 64];
+    // At least 64 bytes (the wide Montgomery forms) and at least one
+    // full scalar encoding (P-521's 66-byte encoding exceeds 64).
+    let mut buf = zeroed_draw_buffer::<S>();
     getrandom::fill(&mut buf).map_err(|e| Error::Randomness(e.to_string()))?;
     let wide = S::from_bytes_mod(&buf);
     if wide == S::zero() {
@@ -330,7 +340,7 @@ mod x448_scalar {
 pub(crate) use x448_scalar::L448Scalar;
 
 // ---------------------------------------------------------------------------
-// NIST P-curve scalars (p256 / p384), big-endian canonical encoding.
+// NIST P-curve scalars (p256 / p384 / p521), big-endian canonical encoding.
 // ---------------------------------------------------------------------------
 
 #[cfg(any(feature = "p256", feature = "p384"))]
@@ -422,6 +432,123 @@ impl_weier_field_scalar!(p256::Scalar, sha2::Sha256, 32);
 
 #[cfg(feature = "p384")]
 impl_weier_field_scalar!(p384::Scalar, sha2::Sha384, 48);
+
+// P-521 cannot use `impl_weier_field_scalar!`: the macro's re-hash
+// produces exactly `BYTE_LEN` bytes from one digest finalization, and
+// SHA-512 yields 64 bytes while the 521-bit scalar encoding is 66. The
+// impl below mirrors the macro but re-hashes with two SHA-512 blocks
+// (66 = 64 + 2).
+#[cfg(feature = "p521")]
+mod p521_scalar {
+    use super::{FieldScalar, Result, random_canonical};
+    use sha2::Digest as _;
+
+    impl FieldScalar for p521::Scalar {
+        const BYTE_LEN: usize = 66;
+
+        fn zero() -> Self {
+            Self::ZERO
+        }
+
+        fn one() -> Self {
+            Self::ONE
+        }
+
+        fn from_index(index: u32) -> Self {
+            let mut repr = <Self as elliptic_curve::PrimeField>::Repr::default();
+            let bytes = index.to_be_bytes();
+            let start = repr.len() - bytes.len();
+            repr[start..].copy_from_slice(&bytes);
+            Option::<Self>::from(<Self as elliptic_curve::PrimeField>::from_repr(repr))
+                .expect("party index is a field element")
+        }
+
+        fn random() -> Result<Self> {
+            random_canonical::<Self>()
+        }
+
+        fn from_canonical(bytes: &[u8]) -> Option<Self> {
+            if bytes.len() != Self::BYTE_LEN {
+                return None;
+            }
+            let mut repr = <Self as elliptic_curve::PrimeField>::Repr::default();
+            repr.copy_from_slice(bytes);
+            Option::<Self>::from(<Self as elliptic_curve::PrimeField>::from_repr(repr))
+        }
+
+        fn from_bytes_mod(bytes: &[u8]) -> Self {
+            // Rejection sampling with re-hash: reinterpretation as a
+            // scalar via from_repr, re-hashing on every rejection.
+            // Never falls back to a constant. (The 521-bit order is
+            // 2^521 − 1, so a 66-byte encoding is canonical exactly
+            // when its leading byte is 0x00 or 0x01 — minus the single
+            // all-ones-tail value 0x01‖0xff* that equals the order —
+            // and the re-hash loop handles whatever arrives.)
+            let mut fb = <Self as elliptic_curve::PrimeField>::Repr::default();
+            let take = bytes.len().min(fb.len());
+            fb[..take].copy_from_slice(&bytes[..take]);
+            loop {
+                if let Some(s) =
+                    Option::<Self>::from(<Self as elliptic_curve::PrimeField>::from_repr(fb))
+                {
+                    return s;
+                }
+                let block = |domain: &[u8]| -> [u8; 64] {
+                    let mut h = sha2::Sha512::new();
+                    sha2::Digest::update(&mut h, domain);
+                    sha2::Digest::update(&mut h, &fb[..]);
+                    h.finalize().into()
+                };
+                let wide = block(b"confium-tc-ecdh/scalar-reduce/v1");
+                let tail = block(b"confium-tc-ecdh/scalar-reduce-tail/v1");
+                fb[..64].copy_from_slice(&wide);
+                fb[64..66].copy_from_slice(&tail[..2]);
+            }
+        }
+
+        fn to_bytes(self) -> Vec<u8> {
+            <Self as elliptic_curve::PrimeField>::to_repr(&self).to_vec()
+        }
+
+        fn mul(self, rhs: Self) -> Self {
+            self * rhs
+        }
+
+        fn add(self, rhs: Self) -> Self {
+            self + rhs
+        }
+
+        fn sub(self, rhs: Self) -> Self {
+            self - rhs
+        }
+
+        fn invert(self) -> Option<Self> {
+            Option::<Self>::from(elliptic_curve::Field::invert(&self))
+        }
+    }
+
+    #[test]
+    fn scalar_encoding_round_trip() {
+        assert_eq!(<p521::Scalar as FieldScalar>::BYTE_LEN, 66);
+        // 66-byte left-padded encoding of 1.
+        let one_bytes = <p521::Scalar as FieldScalar>::one().to_bytes();
+        assert_eq!(one_bytes.len(), 66);
+        assert_eq!(one_bytes[65], 1);
+        assert!(one_bytes[..65].iter().all(|&b| b == 0));
+        let one = <p521::Scalar as FieldScalar>::from_canonical(&one_bytes).expect("canonical");
+        assert_eq!(one, <p521::Scalar as FieldScalar>::one());
+
+        // The all-ones 66-byte encoding is 2^528 − 1, far above the
+        // order (leading byte 0xff ≥ 0x02), so it must be rejected.
+        let non_canonical = [0xffu8; 66];
+        assert!(<p521::Scalar as FieldScalar>::from_canonical(&non_canonical).is_none());
+
+        // from_bytes_mod never falls back and stays in the field.
+        let reduced = <p521::Scalar as FieldScalar>::from_bytes_mod(&non_canonical);
+        let repr = <p521::Scalar as FieldScalar>::from_canonical(&reduced.to_bytes());
+        assert!(repr.is_some(), "from_bytes_mod output must be canonical");
+    }
+}
 
 #[cfg(test)]
 mod tests {
