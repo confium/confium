@@ -2326,8 +2326,12 @@ dependencies = [
 name = "confium-tls-signer"
 version = "0.10.3"
 dependencies = [
+ "confium-hybrid-kem",
+ "hex",
+ "rustls",
  "serde",
  "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
