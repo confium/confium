@@ -55,6 +55,12 @@ pub use confium_tc_rsa as rsa;
 #[cfg(feature = "ecdh")]
 /// Threshold ECDH key agreement over X25519, X448, P-256, and P-384.
 pub use confium_tc_ecdh as ecdh;
+
+#[cfg(feature = "hybrid-kem")]
+/// PQ/T hybrid KEM combiners per the CFRG concrete hybrid KEMs draft
+/// (ML-KEM-768+X25519, ML-KEM-768+P-256, ML-KEM-1024+P-384,
+/// ML-KEM-1024+P-521), with threshold variants.
+pub use confium_hybrid_kem as hybrid_kem;
 #[cfg(feature = "slh-dsa-research")]
 /// Threshold SLH-DSA (FIPS 205) research prototype — dealer-shared
 /// seed, T-of-N **controlled** signing.

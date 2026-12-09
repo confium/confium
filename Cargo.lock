@@ -1543,6 +1543,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-hybrid-kem"
+version = "0.10.3"
+dependencies = [
+ "confium-tc-ecdh",
+ "confium-tc-ml-kem",
+ "elliptic-curve",
+ "getrandom 0.4.4",
+ "hex",
+ "ml-kem",
+ "p256",
+ "p384",
+ "p521",
+ "sha3",
+ "shake",
+ "thiserror 2.0.21",
+ "x25519-dalek",
+ "zeroize",
+]
+
+[[package]]
 name = "confium-it"
 version = "0.10.3"
 dependencies = [
@@ -2285,6 +2305,7 @@ version = "0.10.3"
 dependencies = [
  "confium-composite-threshold",
  "confium-coordinator",
+ "confium-hybrid-kem",
  "confium-tc-bls",
  "confium-tc-cmp20",
  "confium-tc-core",

@@ -10,6 +10,7 @@ members = [
     "crates/confium-cli",
     "crates/confium-composite",
     "crates/confium-composite-threshold",
+    "crates/confium-hybrid-kem",
     "crates/confium-deployment",
     "crates/confium-core",
     "crates/confium-daemon",
@@ -138,6 +139,7 @@ confium-tc-frost-p256 = { path = "crates/confium-tc-frost-p256", version = "0.10
 confium-tc-gg18 = { path = "crates/confium-tc-gg18", version = "0.10.3" }
 confium-tc-ml-dsa = { path = "crates/confium-tc-ml-dsa", version = "0.10.3" }
 confium-tc-ml-kem = { path = "crates/confium-tc-ml-kem", version = "0.10.3" }
+confium-hybrid-kem = { path = "crates/confium-hybrid-kem", version = "0.10.3" }
 confium-tc-slh-dsa = { path = "crates/confium-tc-slh-dsa", version = "0.10.3" }
 confium-tc-rsa = { path = "crates/confium-tc-rsa", version = "0.10.3" }
 confium-test-harness = { path = "crates/confium-test-harness", version = "0.10.3" }
@@ -217,6 +219,7 @@ spki = "0.8"
 ml-dsa = { version = "0.1", features = ["rand_core"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
 shake = "0.1"
+sha3 = "0.12"
 typenum = "1.20"
 slh-dsa = { version = "=0.2.0" }
 p256 = { version = "0.14", features = ["ecdsa", "pem", "arithmetic"] }
