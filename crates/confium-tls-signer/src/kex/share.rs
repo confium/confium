@@ -6,10 +6,8 @@
 //! side) and a classical component (X25519 u-coordinate or
 //! uncompressed SEC1 point), in the per-group order the draft fixes.
 //! [`HybridShare`] validates the framing and exposes the two
-//! components; [`HybridShare::to_cg_encoding`] reassembles them in
-//! the (PQ, T) order the `confium-hybrid-kem` combiner consumes, and
-//! [`HybridShare::from_cg_encoding`] is its inverse for emitting
-//! shares the combiner produced.
+//! components; [`HybridShare::from_components`] is its inverse,
+//! framing freshly generated components into the wire layout.
 
 use crate::kex::{HybridGroup, KexError};
 
@@ -81,30 +79,39 @@ impl<'a> HybridShare<'a> {
         })
     }
 
-    /// Frame a share the combiner produced: `cg` is the hybrid
-    /// encapsulation key (client side) or hybrid ciphertext (server
-    /// side) in `confium-hybrid-kem`'s (PQ, T) layout, and the result
-    /// views it split for [`HybridShare::to_wire`].
+    /// Frame freshly generated components into the group's wire
+    /// layout: the inverse of the [`HybridShare::parse`] +
+    /// component-accessors view, used by the handshake flows to emit
+    /// shares.
     ///
     /// # Errors
     ///
-    /// [`KexError::InvalidShareLength`] when `cg` does not have the
-    /// exact length the group and side require.
-    pub fn from_cg_encoding(
+    /// [`KexError::InvalidShareLength`] when a component does not have
+    /// the exact length the group and side require.
+    pub fn from_components(
         group: HybridGroup,
         side: ShareSide,
-        cg: &'a [u8],
+        ml_kem: &'a [u8],
+        classical: &'a [u8],
     ) -> Result<Self, KexError> {
-        let expected = group.share_len(side);
-        if cg.len() != expected {
+        let expected_pq = group.pq_len(side);
+        if ml_kem.len() != expected_pq {
             return Err(KexError::InvalidShareLength {
                 group,
                 side,
-                expected,
-                found: cg.len(),
+                expected: expected_pq,
+                found: ml_kem.len(),
             });
         }
-        let (ml_kem, classical) = cg.split_at(group.pq_len(side));
+        let expected_classical = group.classical_len();
+        if classical.len() != expected_classical {
+            return Err(KexError::InvalidShareLength {
+                group,
+                side,
+                expected: expected_classical,
+                found: classical.len(),
+            });
+        }
         Ok(Self {
             group,
             side,
@@ -130,12 +137,5 @@ impl<'a> HybridShare<'a> {
         } else {
             [self.classical, self.ml_kem].concat()
         }
-    }
-
-    /// The combiner layout: the components concatenated in the
-    /// (PQ, T) order `confium-hybrid-kem`'s encapsulation key and
-    /// ciphertext use, regardless of the wire order.
-    pub fn to_cg_encoding(&self) -> Vec<u8> {
-        [self.ml_kem, self.classical].concat()
     }
 }

@@ -19,14 +19,14 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-confium-hybrid-kem = { workspace = true }
+ml-kem = { workspace = true }
+p256 = { workspace = true, features = ["ecdh"] }
+p384 = { workspace = true, features = ["ecdh"] }
 rustls = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+x25519-dalek = { workspace = true, features = ["getrandom", "static_secrets"] }
 zeroize = { workspace = true }
-
-[dev-dependencies]
-hex = { workspace = true }
 
 [lib]
 crate-type = ["rlib"]

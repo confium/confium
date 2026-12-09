@@ -3,58 +3,50 @@
 //! as pluggable rustls key exchange groups.
 //!
 //! The layer covers the three hybrid groups the draft registers in the
-//! IANA "Supported Groups" registry (§7), each backed by the matching
-//! `confium-hybrid-kem` instance (the CG framework of
-//! draft-irtf-cfrg-concrete-hybrid-kems):
+//! IANA "Supported Groups" registry (§7), with the component
+//! cryptography running directly on the `ml-kem`, `x25519-dalek`,
+//! `p256` and `p384` crates:
 //!
-//! | TLS group | IANA value | Instance | Client share | Server share |
-//! |-----------|------------|----------|--------------|--------------|
-//! | [`HybridGroup::X25519MlKem768`] | `0x11EC` | [`MlKem768X25519`](confium_hybrid_kem::MlKem768X25519) | 1216 B | 1120 B |
-//! | [`HybridGroup::SecP256r1MlKem768`] | `0x11EB` | [`MlKem768P256`](confium_hybrid_kem::MlKem768P256) | 1249 B | 1153 B |
-//! | [`HybridGroup::SecP384r1MlKem1024`] | `0x11ED` | [`MlKem1024P384`](confium_hybrid_kem::MlKem1024P384) | 1665 B | 1665 B |
+//! | TLS group | IANA value | Components | Client share | Server share | Shared secret |
+//! |-----------|------------|------------|--------------|--------------|---------------|
+//! | [`HybridGroup::X25519MlKem768`] | `0x11EC` | ML-KEM-768 + X25519 | 1216 B | 1120 B | 64 B |
+//! | [`HybridGroup::SecP256r1MlKem768`] | `0x11EB` | ML-KEM-768 + P-256 | 1249 B | 1153 B | 64 B |
+//! | [`HybridGroup::SecP384r1MlKem1024`] | `0x11ED` | ML-KEM-1024 + P-384 | 1665 B | 1665 B | 80 B |
 //!
 //! Note the decimal/hex trap: the draft publishes X25519MLKEM768 as
 //! decimal "4588", i.e. **0x11EC** — the pre-standard Kyber codepoints
 //! (X25519Kyber768Draft00 = 0x6399) are obsoleted by the draft (§7.4).
 //!
-//! # Key share framing
+//! # Key share framing (draft §4.1/§4.2)
 //!
-//! The wire framing follows the draft exactly (§4.1 client share,
-//! §4.2 server share): each share is the concatenation of the ML-KEM
-//! component (encapsulation key on the client side, ciphertext on the
-//! server side) and the classical component (X25519 u-coordinate, or
-//! the uncompressed SEC1 point for the P-curves), **in the per-group
-//! order the draft fixes** — ML-KEM first for X25519MLKEM768, the
-//! classical share first for the two P-curve groups. Component
-//! encodings are byte-compatible with `confium-hybrid-kem`'s draft
-//! encodings, so [`HybridShare`] only ever reorders the two
-//! components between the TLS layout and the combiner's (PQ, T)
-//! layout.
+//! Each share is the concatenation of the ML-KEM component
+//! (encapsulation key on the client side, ciphertext on the server
+//! side) and the classical component (X25519 u-coordinate, or the
+//! uncompressed SEC1 point for the P-curves), **in the per-group order
+//! the draft fixes** — ML-KEM first for X25519MLKEM768, the classical
+//! share first for the two P-curve groups. [`HybridShare`] validates
+//! the framing and exposes the two components.
 //!
-//! # Shared-secret derivation (deliberate divergence)
+//! # Shared-secret derivation (draft §4.3)
 //!
-//! The shared secret this layer derives is `confium-hybrid-kem`'s
-//! combiner output — the C2PRI combiner of
-//! draft-irtf-cfrg-concrete-hybrid-kems,
+//! Both peers derive the handshake shared secret by concatenating the
+//! two component secrets in the per-group order the draft fixes:
 //!
-//! ```text
-//! ss_H = SHA3-256(ss_PQ || ss_T || ct_T || ek_T || label)
-//! ```
+//! - X25519MLKEM768: `ML-KEM ss (32) || X25519 ss (32)` = 64 bytes;
+//! - SecP256r1MLKEM768: `P-256 ss (32) || ML-KEM ss (32)` = 64 bytes;
+//! - SecP384r1MLKEM1024: `P-384 ss (48) || ML-KEM ss (32)` = 80 bytes.
 //!
-//! a fixed 32-byte secret verified against the CFRG draft's official
-//! test vectors. This differs from draft-ietf-tls-ecdhe-mlkem §4.3,
-//! which feeds the plain concatenation `ss_A || ss_B` (64/64/80 bytes,
-//! per-group order) to the TLS 1.3 key schedule. The two derivations
-//! are not wire-compatible: a stock X25519MLKEM768 peer computes a
-//! different secret from the same shares. The combiner is chosen
-//! because it binds the two components at the KEM level, independent
-//! of the TLS transcript — the draft itself warns (§6) that its
-//! concatenation construction "relies crucially on the TLS 1.3 message
-//! transcript" and "one cannot assume a similar hybridisation is
-//! secure in other protocols", which matters for Confium's
-//! non-TLS reuse of the same ceremonies. Spec-conformant
-//! concatenation derivation is a possible future mode; it is not
-//! exposed here.
+//! The classical secret is the x-coordinate of the Diffie-Hellman
+//! result (the raw u-coordinate for X25519), per RFC 8446 §7.4.2, and
+//! both sides MUST apply RFC 8446 §7.4.2 semantics including the
+//! all-zero check for X25519, aborting with `illegal_parameter`
+//! ([`KexError::DegenerateX25519Share`]). The ML-KEM secret is the
+//! FIPS 203 decapsulated shared key with **implicit rejection**: a
+//! tampered ciphertext yields a deterministic pseudorandom secret on
+//! both peers (never an error); the TLS 1.3 key schedule then binds
+//! the concatenation to the handshake transcript. The result feeds
+//! the TLS 1.3 key schedule directly — no intermediate combiner KEM
+//! sits in the TLS path.
 //!
 //! # rustls integration
 //!
@@ -82,8 +74,7 @@
 //!   registry/sizing metadata.
 //! - [`HybridShare`] / [`ShareSide`] — the per-group share framing.
 //! - [`ClientKeyExchange`] / [`ServerEncapsulation`] /
-//!   [`server_encapsulate`] — the two handshake flows, delegating to
-//!   `confium-hybrid-kem`.
+//!   [`server_encapsulate`] — the two handshake flows.
 //! - [`supported_kx_groups`] and the per-group statics — the rustls
 //!   [`rustls::crypto::SupportedKxGroup`] adapters.
 
@@ -118,33 +109,73 @@ pub enum KexError {
         found: usize,
     },
 
-    /// The underlying hybrid KEM rejected an input after framing
-    /// succeeded (a component of the wrong shape, a rejected group
-    /// element, a failed randomness source, or a degenerate seed).
-    #[error("hybrid KEM failure: {0}")]
-    Hybrid(#[from] confium_hybrid_kem::Error),
+    /// The peer's ML-KEM component was rejected after framing
+    /// succeeded: a ciphertext of a wrong shape (client side) or an
+    /// encapsulation key the standard decoder rejects (server side).
+    /// The draft obliges the receiving peer to reject such a share.
+    #[error("rejected {side:?} ML-KEM component for {group:?}")]
+    InvalidMlKemComponent {
+        /// The negotiated group.
+        group: HybridGroup,
+        /// Which side's share was rejected.
+        side: ShareSide,
+    },
+
+    /// The peer's classical share was rejected: not a valid element of
+    /// the group's curve in the wire encoding (draft §4.3 obliges the
+    /// receiving peer to abort with `illegal_parameter`).
+    #[error("rejected {side:?} classical component for {group:?}")]
+    InvalidClassicalComponent {
+        /// The negotiated group.
+        group: HybridGroup,
+        /// Which side's share was rejected.
+        side: ShareSide,
+    },
+
+    /// X25519 produced the all-zero shared secret: the peer share is
+    /// degenerate (a low-order point). Both sides MUST abort with
+    /// `illegal_parameter` (draft §4.3 via RFC 8446 §7.4.2).
+    #[error("degenerate X25519 share for {group:?}: all-zero shared secret")]
+    DegenerateX25519Share {
+        /// The negotiated group.
+        group: HybridGroup,
+    },
+
+    /// A caller-supplied ML-KEM seed does not have the 64-byte
+    /// `(d, z)` length FIPS 203 §7.1 requires
+    /// ([`ClientKeyExchange::from_seed`]).
+    #[error("invalid ML-KEM seed: expected {expected} bytes, found {found}")]
+    InvalidSeedLength {
+        /// The seed length FIPS 203 requires (64).
+        expected: usize,
+        /// The supplied seed length.
+        found: usize,
+    },
+
+    /// A caller-supplied classical secret was rejected: a wrong
+    /// length for the group's scalar encoding, or a scalar the curve
+    /// rejects (zero, or outside the scalar field)
+    /// ([`ClientKeyExchange::from_seed`]).
+    #[error("invalid classical secret for {group:?}")]
+    InvalidClassicalSecret {
+        /// The negotiated group.
+        group: HybridGroup,
+    },
 }
 
 /// A draft-ietf-tls-ecdhe-mlkem hybrid negotiated group.
 ///
 /// Each variant pairs the draft's IANA-registered codepoint (§7) with
-/// the `confium-hybrid-kem` instance that carries the component
-/// cryptography. Sizes are the draft's §4.1/§4.2 share lengths; the
-/// ML-KEM and classical component encodings coincide with the
-/// instance's draft encodings, so only the concatenation order differs
-/// between the TLS wire layout and the combiner layout (see
-/// [`HybridShare`]).
+/// its component parameter sets. Sizes are the draft's §4.1/§4.2 share
+/// lengths and the §4.3 shared-secret length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HybridGroup {
     /// X25519MLKEM768 (`0x11EC`) — ML-KEM-768 + X25519, the group
-    /// deployed at scale in TLS 1.3. Backed by
-    /// [`MlKem768X25519`](confium_hybrid_kem::MlKem768X25519).
+    /// deployed at scale in TLS 1.3.
     X25519MlKem768,
-    /// SecP256r1MLKEM768 (`0x11EB`) — ML-KEM-768 + P-256. Backed by
-    /// [`MlKem768P256`](confium_hybrid_kem::MlKem768P256).
+    /// SecP256r1MLKEM768 (`0x11EB`) — ML-KEM-768 + P-256.
     SecP256r1MlKem768,
-    /// SecP384r1MLKEM1024 (`0x11ED`) — ML-KEM-1024 + P-384. Backed by
-    /// [`MlKem1024P384`](confium_hybrid_kem::MlKem1024P384).
+    /// SecP384r1MLKEM1024 (`0x11ED`) — ML-KEM-1024 + P-384.
     SecP384r1MlKem1024,
 }
 
@@ -189,28 +220,32 @@ impl HybridGroup {
         }
     }
 
-    /// The shared-secret length this layer derives: always 32 bytes
-    /// (the CG combiner's SHA3-256 output; see the module docs for the
-    /// divergence from the draft's §4.3 concatenation lengths).
+    /// The shared-secret length this layer derives: the draft §4.3
+    /// concatenation of the two component secrets (64/64/80 bytes).
     pub const fn shared_secret_len(self) -> usize {
-        confium_hybrid_kem::SHARED_SECRET_SIZE
-    }
-
-    /// The client share length (draft §4.1).
-    pub const fn client_share_len(self) -> usize {
         match self {
-            Self::X25519MlKem768 => confium_hybrid_kem::MlKem768X25519::NEK_SIZE,
-            Self::SecP256r1MlKem768 => confium_hybrid_kem::MlKem768P256::NEK_SIZE,
-            Self::SecP384r1MlKem1024 => confium_hybrid_kem::MlKem1024P384::NEK_SIZE,
+            Self::X25519MlKem768 | Self::SecP256r1MlKem768 => 64,
+            Self::SecP384r1MlKem1024 => 80,
         }
     }
 
-    /// The server share length (draft §4.2).
+    /// The client share length (draft §4.1): the ML-KEM encapsulation
+    /// key plus the classical share, in the group's wire order.
+    pub const fn client_share_len(self) -> usize {
+        match self {
+            Self::X25519MlKem768 => 1216,
+            Self::SecP256r1MlKem768 => 1249,
+            Self::SecP384r1MlKem1024 => 1665,
+        }
+    }
+
+    /// The server share length (draft §4.2): the ML-KEM ciphertext
+    /// plus the classical share, in the group's wire order.
     pub const fn server_share_len(self) -> usize {
         match self {
-            Self::X25519MlKem768 => confium_hybrid_kem::MlKem768X25519::NCT_SIZE,
-            Self::SecP256r1MlKem768 => confium_hybrid_kem::MlKem768P256::NCT_SIZE,
-            Self::SecP384r1MlKem1024 => confium_hybrid_kem::MlKem1024P384::NCT_SIZE,
+            Self::X25519MlKem768 => 1120,
+            Self::SecP256r1MlKem768 => 1153,
+            Self::SecP384r1MlKem1024 => 1665,
         }
     }
 
