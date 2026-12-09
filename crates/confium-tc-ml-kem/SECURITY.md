@@ -114,7 +114,7 @@ gap.
 
 ## Differences from published threshold PQC KEM constructions
 
-1. **No MPC over the FO transform.** The published route keeps `m`,
+1. **No MPC over the Fujisaki-Okamoto transform.** The published route keeps `m`,
    the re-encryption check, and the rejection select secret-shared. Here
    the seed is reconstructed in the clear inside the combiner.
 2. **Dealer-based only, no distributed key generation.** ML-KEM keygen
@@ -136,7 +136,7 @@ gap.
 RNP 0.19 uses ML-KEM-768+X25519 and ML-KEM-1024+X448. This crate covers
 only the ML-KEM component of those hybrids; the X25519/X448 components,
 the hybrid combiner, and the production threshold-custody story for RNP
-keys are out of scope and would additionally require the MPC-over-FO
+keys are out of scope and would additionally require the MPC over the Fujisaki-Okamoto transform
 construction described above.
 
 ## Testing evidence
