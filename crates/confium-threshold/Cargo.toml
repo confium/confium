@@ -27,6 +27,10 @@ composite = ["dep:confium-composite-threshold"]
 bls = ["dep:confium-tc-bls"]
 elgamal-p256 = ["dep:confium-tc-elgamal-p256"]
 rsa = ["dep:confium-tc-rsa"]
+# Research crates are opt-in and deliberately NOT part of `full`: they
+# carry no production claims (see each crate's SECURITY.md), so binaries
+# must never inherit them through a blanket feature.
+slh-dsa-research = ["dep:confium-tc-slh-dsa"]
 coordinator = ["dep:confium-coordinator"]
 keys = ["dep:confium-tc-keys"]
 full = ["cmp20", "gg18", "frost-p256", "frost-ed25519", "frost-ed448", "composite", "bls", "elgamal-p256", "rsa", "coordinator", "keys"]
@@ -46,5 +50,6 @@ confium-composite-threshold = { workspace = true, optional = true }
 confium-tc-bls = { workspace = true, optional = true }
 confium-tc-elgamal-p256 = { workspace = true, optional = true }
 confium-tc-rsa = { workspace = true, optional = true }
+confium-tc-slh-dsa = { workspace = true, optional = true }
 confium-coordinator = { workspace = true, optional = true }
 confium-tc-keys = { workspace = true, optional = true }

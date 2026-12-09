@@ -1,0 +1,157 @@
+//! Threshold SLH-DSA (FIPS 205) — dealer sharing and T-of-N
+//! **controlled** signing for Confium. Research crate.
+//!
+//! A prototype implementation of dealer-based sharing of an SLH-DSA
+//! signing seed and T-of-N controlled signing for SLH-DSA-SHAKE-128s
+//! and SLH-DSA-SHAKE-128f, registered with the [`confium_tc`]
+//! link-time scheme registry under four names:
+//!
+//! | Name | Kind | Produces |
+//! |------|------|----------|
+//! | `Threshold-SLH-DSA-SHAKE-128s` | `Signature` | standard 128s signature (7856 B) |
+//! | `Threshold-SLH-DSA-SHAKE-128s-DEALER` | `Dkg` | per-party share + verification key |
+//! | `Threshold-SLH-DSA-SHAKE-128f` | `Signature` | standard 128f signature (17088 B) |
+//! | `Threshold-SLH-DSA-SHAKE-128f-DEALER` | `Dkg` | per-party share + verification key |
+//!
+//! The SHAKE-based 128-bit level is the RNP-relevant family; the other
+//! FIPS 205 parameter sets are mechanical additions (see
+//! [`crate::SECURITY`]).
+//!
+//! # What this crate is — and is not
+//!
+//! **It provides T-of-N control, not T-of-N computation.** The dealer
+//! Shamir-splits the signing seed so that no coalition below the
+//! threshold can sign: any T verified shares reconstruct the seed in
+//! memory, the standard `slh-dsa` signing runs, the signature is
+//! self-verified, and the seed is zeroized. Custody of the key is
+//! distributed, availability is quorum-gated, and below-threshold
+//! signing is impossible.
+//!
+//! **It is not distributed signing, and no MPC construction is
+//! claimed.** FIPS 205 signing is inherently serial (FORS + hypertree
+//! over the message digest): the combiner performs the full
+//! single-holder signing computation, so the ceremony's cost is the
+//! single-holder cost plus one standard verification for the
+//! self-check — measured at roughly 1.5–2x a plain sign, never cheaper.
+//! The combiner — and, in the
+//! all-to-all driver model, every participant of a signing ceremony —
+//! transiently holds the full reconstructed seed in memory; a corrupt
+//! combiner learns the long-term key from one ceremony. A construction
+//! where no party ever sees the secret would require evaluating the
+//! FORS derivation, the WOTS+ chains, and the hypertree walk over
+//! secret-shared state under MPC — there is effectively no
+//! threshold-SLH-DSA literature to build on, and that work is
+//! explicitly **not** started here. [`crate::SECURITY`] is the
+//! authoritative statement of this boundary and of the measured cost
+//! claim.
+//!
+//! # Layout
+//!
+//! - [`params`] — the covered FIPS 205 parameter sets and their byte
+//!   sizes.
+//! - [`gf`], [`shamir`] — GF(2^8) arithmetic and byte-wise Shamir
+//!   sharing (information-theoretic, like XOR-Lagrange schemes).
+//! - [`sig`] — the standard FIPS 205 operations via the RustCrypto
+//!   `slh-dsa` crate: standard byte encodings in, standard byte
+//!   encodings out.
+//! - [`dealer`] — Shamir sharing of an existing signing seed with
+//!   domain-separated SHAKE256 per-party commitments and the `CMSLH`
+//!   share-blob wire format.
+//! - [`session`], [`dkg`] — the framework-registry signing and
+//!   dealer-ceremony sessions.
+//! - [`scheme`] — the four `TcScheme` registrations.
+//! - [`inprocess`] — [`keygen`](inprocess::keygen),
+//!   [`dealer_keygen`](inprocess::dealer_keygen),
+//!   [`sign`](inprocess::sign), [`verify`](inprocess::verify), and
+//!   [`threshold_sign`](inprocess::threshold_sign) convenience drivers.
+//!
+//! # Example
+//!
+//! ```
+//! use confium_tc_slh_dsa::inprocess;
+//! use confium_tc_slh_dsa::params::ParameterSet;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let params = ParameterSet::Shake128s;
+//!
+//! // Standard keygen: the keypair every SLH-DSA implementation knows.
+//! let keypair = inprocess::keygen(params)?;
+//!
+//! // Dealer: 2-of-3 sharing of the existing signing key.
+//! let mut seed = keypair.seed.clone();
+//! let output = inprocess::dealer_keygen(
+//!     &keypair.seed,
+//!     &keypair.verification_key,
+//!     params,
+//!     2,
+//!     3,
+//! )?;
+//! inprocess::zeroize_seed(&mut seed);
+//!
+//! // Any 2 of the 3 parties sign; the signature is the standard FIPS
+//! // 205 encoding and verifies with the standard key.
+//! let message = b"threshold-controlled, standard-output signing";
+//! let signature = inprocess::threshold_sign(
+//!     &output.shares[..2],
+//!     2,
+//!     message,
+//! )?;
+//! inprocess::verify(params, &output.verification_key, message, &signature)?;
+//! assert_eq!(signature.len(), 7856);
+//! # Ok(())
+//! # }
+//! ```
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod dealer;
+pub mod dkg;
+pub mod error;
+pub mod gf;
+pub mod hash;
+pub mod inprocess;
+pub mod params;
+pub mod scheme;
+pub mod session;
+pub mod shamir;
+pub mod sig;
+
+pub use crate::dealer::{DealerOutput, PartyShare, SHARE_MAGIC, SHARE_VERSION};
+pub use crate::error::{Error, Result, SLH_DSA_ERROR_BASE};
+pub use crate::params::{N_SIZE, ParameterSet, SEED_SIZE, VERIFICATION_KEY_SIZE};
+pub use crate::scheme::{
+    ThresholdSlhDsaShake128f, ThresholdSlhDsaShake128fDealer, ThresholdSlhDsaShake128s,
+    ThresholdSlhDsaShake128sDealer,
+};
+
+/// Research status, trust assumptions, the control-vs-computation
+/// boundary, and the cost analysis for this crate. Mirrors `SECURITY.md`
+/// in the repository.
+#[doc = include_str!("../SECURITY.md")]
+#[allow(non_snake_case)]
+pub struct SECURITY;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inprocess as drv;
+
+    /// End-to-end: 2-of-3 with prefix and non-prefix subsets, against a
+    /// key the slh-dsa crate itself verifies.
+    #[test]
+    fn end_to_end_two_of_three_all_subsets() {
+        let params = ParameterSet::Shake128f;
+        let keypair = drv::keygen(params).expect("keygen");
+        let output = drv::dealer_keygen(&keypair.seed, &keypair.verification_key, params, 2, 3)
+            .expect("dealer ceremony");
+
+        let msg = b"crate-level end-to-end";
+        for subset in [[0usize, 1], [1, 2], [0, 2]] {
+            let blobs: Vec<Vec<u8>> = subset.iter().map(|&i| output.shares[i].clone()).collect();
+            let signature = drv::threshold_sign(&blobs, 2, msg).expect("threshold sign");
+            drv::verify(params, &output.verification_key, msg, &signature)
+                .expect("standard verify");
+        }
+    }
+}
