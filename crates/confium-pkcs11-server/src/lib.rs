@@ -9,15 +9,22 @@
 //! the dispatch layer that routes calls to a quorum coordinator; the
 //! real PKCS#11 FFI shim is generated separately.
 //!
+//! The [`mechanism`] module maps classical PKCS#11 signature mechanisms
+//! (RSA PKCS#1 v1.5 / PSS, ECDSA) onto Confium's threshold schemes so a
+//! standard consumer sees standard signatures. Composite PQC mechanisms
+//! (PKCS#11 v3.2 ML-DSA) are future work.
+//!
 //! See `TODO.roadmap/28-mode2-pki-replacement.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![warn(missing_docs)]
 
 pub mod dispatch;
+pub mod mechanism;
 pub mod slot;
 pub mod token;
 
 pub use dispatch::*;
+pub use mechanism::*;
 pub use slot::*;
 pub use token::*;
