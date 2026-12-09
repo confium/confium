@@ -1392,6 +1392,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-composite-threshold"
+version = "0.10.3"
+dependencies = [
+ "confium-tc",
+ "confium-tc-frost-ed448",
+ "confium-tc-ml-dsa",
+ "ed448-goldilocks",
+ "ml-dsa",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "confium-coordinator"
 version = "0.10.3"
 dependencies = [
@@ -2219,6 +2231,7 @@ dependencies = [
 name = "confium-threshold"
 version = "0.10.3"
 dependencies = [
+ "confium-composite-threshold",
  "confium-coordinator",
  "confium-tc-bls",
  "confium-tc-cmp20",

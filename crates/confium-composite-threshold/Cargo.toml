@@ -1,0 +1,31 @@
+[package]
+name = "confium-composite-threshold"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "RFC 9980 composite threshold signatures (ML-DSA-87+Ed448) — assemble, split, and verify threshold-generated component signatures for Confium"
+documentation = "https://docs.rs/confium-composite-threshold"
+keywords = ["crypto", "threshold", "composite", "ml-dsa", "ed448"]
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc = { workspace = true }
+confium-tc-frost-ed448 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+ed448-goldilocks = { workspace = true }
