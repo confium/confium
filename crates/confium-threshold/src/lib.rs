@@ -36,6 +36,10 @@ pub use confium_tc_frost_ed25519 as frost_ed25519;
 /// FROST over Ed448.
 pub use confium_tc_frost_ed448 as frost_ed448;
 
+#[cfg(feature = "composite")]
+/// RFC 9980 composite threshold signatures (ML-DSA-87+Ed448).
+pub use confium_composite_threshold as composite;
+
 #[cfg(feature = "bls")]
 /// Threshold BLS.
 pub use confium_tc_bls as bls;

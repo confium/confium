@@ -23,12 +23,13 @@ gg18 = ["dep:confium-tc-gg18"]
 frost-p256 = ["dep:confium-tc-frost-p256"]
 frost-ed25519 = ["dep:confium-tc-frost-ed25519"]
 frost-ed448 = ["dep:confium-tc-frost-ed448"]
+composite = ["dep:confium-composite-threshold"]
 bls = ["dep:confium-tc-bls"]
 elgamal-p256 = ["dep:confium-tc-elgamal-p256"]
 rsa = ["dep:confium-tc-rsa"]
 coordinator = ["dep:confium-coordinator"]
 keys = ["dep:confium-tc-keys"]
-full = ["cmp20", "gg18", "frost-p256", "frost-ed25519", "frost-ed448", "bls", "elgamal-p256", "rsa", "coordinator", "keys"]
+full = ["cmp20", "gg18", "frost-p256", "frost-ed25519", "frost-ed448", "composite", "bls", "elgamal-p256", "rsa", "coordinator", "keys"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -41,6 +42,7 @@ confium-tc-gg18 = { workspace = true, optional = true }
 confium-tc-frost-p256 = { workspace = true, optional = true }
 confium-tc-frost-ed25519 = { workspace = true, optional = true }
 confium-tc-frost-ed448 = { workspace = true, optional = true }
+confium-composite-threshold = { workspace = true, optional = true }
 confium-tc-bls = { workspace = true, optional = true }
 confium-tc-elgamal-p256 = { workspace = true, optional = true }
 confium-tc-rsa = { workspace = true, optional = true }

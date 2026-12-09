@@ -9,6 +9,7 @@ members = [
     "crates/confium-pki",
     "crates/confium-cli",
     "crates/confium-composite",
+    "crates/confium-composite-threshold",
     "crates/confium-deployment",
     "crates/confium-core",
     "crates/confium-daemon",
@@ -96,6 +97,7 @@ confium-ceremony = { path = "crates/confium-ceremony", version = "0.10.3" }
 confium-signatif = { path = "crates/confium-signatif", version = "0.10.3" }
 confium-core = { path = "crates/confium-core", version = "0.10.3" }
 confium-composite = { path = "crates/confium-composite", version = "0.10.3" }
+confium-composite-threshold = { path = "crates/confium-composite-threshold", version = "0.10.3" }
 confium-deployment = { path = "crates/confium-deployment", version = "0.10.3" }
 confium-daemon = { path = "crates/confium-daemon", version = "0.10.3" }
 confium-jce-provider = { path = "crates/confium-jce-provider", version = "0.10.3" }
