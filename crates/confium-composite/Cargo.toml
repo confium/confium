@@ -37,13 +37,21 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
+ed448-goldilocks = { workspace = true }
 rand_core = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa"] }
+p384 = { workspace = true, features = ["ecdsa"] }
+p521 = { workspace = true, features = ["ecdsa"] }
+shake = { workspace = true }
 hex = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+# Self dev-dependency: exercises the `pq` + `pq-slh` feature gates in
+# this crate's own tests, so a plain `cargo test -p confium-composite`
+# compiles the full ML-DSA/SLH-DSA surface.
+confium-composite = { path = ".", features = ["pq", "pq-slh"] }
 
 [lib]
 crate-type = ["rlib"]

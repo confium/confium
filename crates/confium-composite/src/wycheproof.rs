@@ -140,6 +140,10 @@ fn load(path: &Path) -> Option<WycheproofFile> {
 
 /// Compatibility wrapper for the original scaffold's signature,
 /// returning `(passed, failed, acceptable)`.
+///
+/// # Deprecated
+///
+/// Use [`run_vectors`], which also reports failing tcIds.
 #[deprecated(
     since = "0.6.0",
     note = "use run_vectors, which also reports failing tcIds"

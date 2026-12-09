@@ -1,8 +1,29 @@
 //! Composite multi-algorithm signature aggregation.
 //!
-//! Combines classical (Ed25519, ECDSA) and PQ (ML-DSA, SLH-DSA)
+//! Combines classical (Ed25519, ECDSA, Ed448) and PQ (ML-DSA, SLH-DSA)
 //! signatures so that breaking either alone doesn't break the
 //! composite. Used for PQ migration without breaking verifiers.
+//!
+//! The crate ships the **level-matched composite pair matrix** — 128,
+//! 192, and 256-bit classical algorithms paired with the matching NIST
+//! PQC category — with real keygen, sign, and verify paths for every
+//! component (see [`pairs`]):
+//!
+//! | Level | Pair | Components |
+//! |------:|------|------------|
+//! | 128-bit | `id-MLDSA44-Ed25519` | Ed25519 + ML-DSA-44 |
+//! | 128-bit | `id-MLDSA44-ECDSA-P256` | ECDSA P-256 + ML-DSA-44 |
+//! | 192-bit | `id-MLDSA65-ECDSA-P384` | ECDSA P-384 + ML-DSA-65 |
+//! | 256-bit | `id-MLDSA87-ECDSA-P521` | ECDSA P-521 + ML-DSA-87 |
+//! | 256-bit | `id-MLDSA87-Ed448` | Ed448 + ML-DSA-87 |
+//!
+//! plus the transition-era ML-DSA-65 pairs and an SLH-DSA-128s pair
+//! behind the `pq-slh` feature. The PQ surface is feature-gated (`pq`,
+//! `pq-slh`); the classical surface (including Ed448 per RFC 8032 and
+//! ECDSA P-384/P-521) is always on. The OpenPGP wire-format assembly of
+//! the P-521 and Ed448 schemes (RFC 9980 `ML-DSA-87+Ed448`,
+//! draft-ietf-openpgp-nist-bp-comp-05 `ML-DSA-87+ECDSA-P521`) lives in
+//! the `confium-composite-threshold` crate.
 //!
 //! See `TODO.roadmap/35-pq-composite-signatures.md` for the full spec.
 //!
@@ -26,12 +47,15 @@
 //! ```
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![warn(missing_docs)]
 
 use serde::{Deserialize, Serialize};
 
 pub mod cache;
 pub mod cose;
+pub mod ed448;
+#[cfg(feature = "pq")]
+pub mod pairs;
 #[cfg(any(feature = "pq", feature = "pq-slh"))]
 pub mod pq;
 
@@ -45,7 +69,14 @@ pub mod wycheproof;
 pub const ED25519: &str = "Ed25519";
 /// Algorithm identifier for ECDSA-P256 components (NIST P-256 + SHA-256).
 pub const ECDSA_P256: &str = "ECDSA-P256";
-/// Algorithm identifier for ML-DSA-65 components (placeholder; no real verifier).
+/// Algorithm identifier for ECDSA-P384 components (NIST P-384 + SHA-384).
+pub const ECDSA_P384: &str = "ECDSA-P384";
+/// Algorithm identifier for ECDSA-P521 components (NIST P-521 + SHA-512).
+pub const ECDSA_P521: &str = "ECDSA-P521";
+/// Algorithm identifier for Ed448 components (RFC 8032 PureEdDSA).
+pub const ED448: &str = "Ed448";
+/// Algorithm identifier for ML-DSA-65 components (pre-`pq` compatibility
+/// alias of [`MLDSA65`], which is the canonical name).
 pub const ML_DSA_65: &str = "ML-DSA-65";
 
 /// A single component of a composite signature.
@@ -162,15 +193,29 @@ pub struct VerificationResult {
     pub per_component: Vec<ComponentResult>,
 }
 
-/// Standard composite algorithm IDs per IETF LAMPS COMPOSITE SIG draft.
+/// Standard composite algorithm IDs per the LAMPS composite signature
+/// registry (draft-ietf-lamps-pq-composite-sigs; the P-521 and Ed448
+/// schemes also appear in RFC 9980 and
+/// draft-ietf-openpgp-nist-bp-comp-05).
 pub mod algorithm_ids {
-    /// Ed25519 + ML-DSA-65 composite.
+    /// Ed25519 + ML-DSA-44 composite (128-bit level-matched).
+    pub const ED25519_MLDSA44: &str = "id-MLDSA44-Ed25519";
+    /// ECDSA-P256 + ML-DSA-44 composite (128-bit level-matched).
+    pub const ECDSAP256_MLDSA44: &str = "id-MLDSA44-ECDSA-P256";
+    /// Ed25519 + ML-DSA-65 composite (transition).
     pub const ED25519_MLDSA65: &str = "id-MLDSA65-Ed25519";
-    /// ECDSA-P256 + ML-DSA-65 composite.
+    /// ECDSA-P256 + ML-DSA-65 composite (transition).
     pub const ECDSAP256_MLDSA65: &str = "id-MLDSA65-ECDSA-P256";
+    /// ECDSA-P384 + ML-DSA-65 composite (192-bit level-matched).
+    pub const ECDSAP384_MLDSA65: &str = "id-MLDSA65-ECDSA-P384";
     /// ECDSA-P384 + ML-DSA-87 composite.
     pub const ECDSAP384_MLDSA87: &str = "id-MLDSA87-ECDSA-P384";
-    /// Ed25519 + SLH-DSA-128s composite.
+    /// ECDSA-P521 + ML-DSA-87 composite (256-bit level-matched).
+    pub const ECDSAP521_MLDSA87: &str = "id-MLDSA87-ECDSA-P521";
+    /// Ed448 + ML-DSA-87 composite (256-bit level-matched; RFC 9980's
+    /// `ML-DSA-87+Ed448` component set).
+    pub const ED448_MLDSA87: &str = "id-MLDSA87-Ed448";
+    /// Ed25519 + SLH-DSA-128s composite (PQC-only).
     pub const ED25519_SLHDSA128S: &str = "id-SLHDSA-SHA2-128S-Ed25519";
 }
 
@@ -232,6 +277,97 @@ mod tests {
     }
 }
 
+/// A signing key that can produce a single [`ComponentSignature`].
+///
+/// Implemented for every classical key type in this crate (Ed25519,
+/// ECDSA P-256/P-384/P-521, Ed448) and, behind the `pq` and `pq-slh`
+/// features, for the ML-DSA and SLH-DSA keypairs. This is the uniform
+/// signing surface behind [`sign_composite_pair`].
+pub trait ComponentSigner {
+    /// The component algorithm identifier this signer produces
+    /// (e.g. [`ED25519`], [`MLDSA44`]).
+    fn algorithm(&self) -> &'static str;
+
+    /// Sign `message` into a composite component.
+    ///
+    /// # Errors
+    ///
+    /// Propagates component-build errors (none of the current
+    /// implementations can fail; the `Result` keeps the trait
+    /// forward-compatible).
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError>;
+}
+
+impl ComponentSigner for ed25519_dalek::SigningKey {
+    fn algorithm(&self) -> &'static str {
+        ED25519
+    }
+
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+        build_ed25519_component(self, message)
+    }
+}
+
+impl ComponentSigner for p256::ecdsa::SigningKey {
+    fn algorithm(&self) -> &'static str {
+        ECDSA_P256
+    }
+
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+        build_p256_component(self, message)
+    }
+}
+
+impl ComponentSigner for p384::ecdsa::SigningKey {
+    fn algorithm(&self) -> &'static str {
+        ECDSA_P384
+    }
+
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+        build_p384_component(self, message)
+    }
+}
+
+impl ComponentSigner for p521::ecdsa::SigningKey {
+    fn algorithm(&self) -> &'static str {
+        ECDSA_P521
+    }
+
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+        build_p521_component(self, message)
+    }
+}
+
+impl ComponentSigner for ed448::Ed448Keypair {
+    fn algorithm(&self) -> &'static str {
+        ED448
+    }
+
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+        build_ed448_component(self, message)
+    }
+}
+
+/// Sign a composite pair: both components over the same message, in the
+/// order `(classical, pq)`. Generic over any two [`ComponentSigner`]s
+/// (including trait objects), so it serves the level-matched matrix
+/// ([`pairs`]), the classical-classical hybrids, and the PQC-only SLH
+/// composite alike.
+///
+/// # Errors
+///
+/// Propagates the component builders' errors.
+pub fn sign_composite_pair(
+    classical: &(impl ComponentSigner + ?Sized),
+    pq: &(impl ComponentSigner + ?Sized),
+    message: &[u8],
+) -> Result<CompositeSignature, CompositeError> {
+    Ok(CompositeSignature::new(vec![
+        classical.sign_component(message)?,
+        pq.sign_component(message)?,
+    ]))
+}
+
 /// Real Ed25519 verifier. Use as the verifier callback when the composite
 /// contains an Ed25519 component. Returns Ok if the Ed25519 component verifies.
 pub fn ed25519_verifier(
@@ -262,8 +398,112 @@ pub fn ed25519_verifier(
 /// Use as the per-component verifier callback in
 /// [`CompositeSignature::verify`] when the composite contains an
 /// ECDSA-P256 component.
-/// The ML-DSA-65 algorithm identifier (FIPS 204, category 3).
+pub fn p256_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != ECDSA_P256 && algorithm != "ECDSA" {
+        return Err(format!("not ECDSA-P256: {algorithm}"));
+    }
+    use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+    let vk = VerifyingKey::from_sec1_bytes(public_key)
+        .map_err(|e| format!("invalid P-256 public key: {e}"))?;
+    let sig = Signature::from_der(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
+    vk.verify(message, &sig).map_err(|e| format!("verify: {e}"))
+}
+
+/// Verify an ECDSA-P384 signature (NIST P-384 over SHA-384). The public
+/// key is encoded as SEC1 (compressed 49 bytes or uncompressed 97
+/// bytes); the signature is DER-encoded per RFC 5480. Sister of
+/// [`p256_verifier`]; the classical side of the 192-bit level-matched
+/// pair.
+///
+/// Use as the per-component verifier callback in
+/// [`CompositeSignature::verify`] when the composite contains an
+/// ECDSA-P384 component.
+pub fn p384_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != ECDSA_P384 {
+        return Err(format!("not ECDSA-P384: {algorithm}"));
+    }
+    use p384::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+    let vk = VerifyingKey::from_sec1_bytes(public_key)
+        .map_err(|e| format!("invalid P-384 public key: {e}"))?;
+    let sig = Signature::from_der(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
+    vk.verify(message, &sig).map_err(|e| format!("verify: {e}"))
+}
+
+/// Verify an ECDSA-P521 signature (NIST P-521 over SHA-512). The public
+/// key is encoded as SEC1 (compressed 67 bytes or uncompressed 133
+/// bytes); the signature is DER-encoded per RFC 5480. Sister of
+/// [`p256_verifier`]; the classical side of the 256-bit level-matched
+/// pair (`id-MLDSA87-ECDSA-P521`, the OpenPGP
+/// draft-ietf-openpgp-nist-bp-comp-05 P-521 composite scheme).
+///
+/// Use as the per-component verifier callback in
+/// [`CompositeSignature::verify`] when the composite contains an
+/// ECDSA-P521 component.
+pub fn p521_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != ECDSA_P521 {
+        return Err(format!("not ECDSA-P521: {algorithm}"));
+    }
+    use p521::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+    let vk = VerifyingKey::from_sec1_bytes(public_key)
+        .map_err(|e| format!("invalid P-521 public key: {e}"))?;
+    let sig = Signature::from_der(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
+    vk.verify(message, &sig).map_err(|e| format!("verify: {e}"))
+}
+
+/// Verify an RFC 8032 pure Ed448 signature. The public key is the
+/// 57-byte compressed-Y encoding; the signature is the 114-byte
+/// `R || S` encoding (§5.2). Sister of [`ed25519_verifier`]; the
+/// classical side of the 256-bit level-matched pair (`id-MLDSA87-Ed448`,
+/// RFC 9980's `ML-DSA-87+Ed448`).
+///
+/// Use as the per-component verifier callback in
+/// [`CompositeSignature::verify`] when the composite contains an
+/// Ed448 component.
+pub fn ed448_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != ED448 {
+        return Err(format!("not Ed448: {algorithm}"));
+    }
+    if ed448::verify_ed448(public_key, message, signature) {
+        Ok(())
+    } else {
+        Err("Ed448 signature verification failed".to_string())
+    }
+}
+
+/// The ML-DSA-65 algorithm identifier (FIPS 204, NIST security category
+/// 3 — the 192-bit class).
+#[cfg(feature = "pq")]
 pub const MLDSA65: &str = "ML-DSA-65";
+
+/// The ML-DSA-44 algorithm identifier (FIPS 204, NIST security category
+/// 2 — the 128-bit class).
+#[cfg(feature = "pq")]
+pub const MLDSA44: &str = "ML-DSA-44";
+
+/// The ML-DSA-87 algorithm identifier (FIPS 204, NIST security category
+/// 5 — the 256-bit class).
+#[cfg(feature = "pq")]
+pub const MLDSA87: &str = "ML-DSA-87";
 
 /// Verify a single ML-DSA-65 component (requires the `pq` feature).
 ///
@@ -282,6 +522,44 @@ pub fn mldsa65_verifier(
         return Err(format!("not ML-DSA-65: {algorithm}"));
     }
     crate::pq::verify_mldsa65(public_key, message, signature).map_err(|e| e.to_string())
+}
+
+/// Verify a single ML-DSA-44 component (requires the `pq` feature).
+///
+/// # Errors
+///
+/// Returns a human-readable error for wrong algorithm, malformed key
+/// or signature bytes, or verification failure.
+#[cfg(feature = "pq")]
+pub fn mldsa44_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != MLDSA44 {
+        return Err(format!("not ML-DSA-44: {algorithm}"));
+    }
+    crate::pq::verify_mldsa44(public_key, message, signature)
+}
+
+/// Verify a single ML-DSA-87 component (requires the `pq` feature).
+///
+/// # Errors
+///
+/// Returns a human-readable error for wrong algorithm, malformed key
+/// or signature bytes, or verification failure.
+#[cfg(feature = "pq")]
+pub fn mldsa87_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != MLDSA87 {
+        return Err(format!("not ML-DSA-87: {algorithm}"));
+    }
+    crate::pq::verify_mldsa87(public_key, message, signature)
 }
 
 /// The SLH-DSA-SHA2-128s algorithm identifier (FIPS 205, category 1).
@@ -307,16 +585,18 @@ pub fn slhdsa128s_verifier(
     crate::pq::verify_slhdsa128s(public_key, message, signature)
 }
 
-/// Transition composite verifier: Ed25519 + ECDSA-P256 + ML-DSA-65 in
-/// one dispatch closure — the classical+PQC AND-composition of
-/// SIGNATIF §9.4 during the migration's composite phase. With the
-/// `pq-slh` feature it additionally accepts SLH-DSA-128s, enabling
-/// PQC-only composites (two post-quantum algorithms AND-composed).
+/// Transition composite verifier: every classical component (Ed25519,
+/// ECDSA P-256/P-384/P-521, Ed448) and, behind the `pq` feature, every
+/// ML-DSA parameter set (44/65/87) in one dispatch closure — the
+/// classical+PQC AND-composition of SIGNATIF §9.4 during the migration's
+/// composite phase. With the `pq-slh` feature it additionally accepts
+/// SLH-DSA-128s, enabling PQC-only composites (two post-quantum
+/// algorithms AND-composed). For strict two-algorithm dispatch, wrap a
+/// named pair from [`pairs`] with [`pairs::pair_verifier`] instead.
 ///
 /// # Errors
 ///
 /// Returns the failing component's error.
-#[cfg(feature = "pq")]
 pub fn transition_verifier(
     algorithm: &str,
     public_key: &[u8],
@@ -326,27 +606,19 @@ pub fn transition_verifier(
     match algorithm {
         ED25519 => ed25519_verifier(algorithm, public_key, message, signature),
         ECDSA_P256 => p256_verifier(algorithm, public_key, message, signature),
+        ECDSA_P384 => p384_verifier(algorithm, public_key, message, signature),
+        ECDSA_P521 => p521_verifier(algorithm, public_key, message, signature),
+        ED448 => ed448_verifier(algorithm, public_key, message, signature),
+        #[cfg(feature = "pq")]
+        MLDSA44 => mldsa44_verifier(algorithm, public_key, message, signature),
+        #[cfg(feature = "pq")]
         MLDSA65 => mldsa65_verifier(algorithm, public_key, message, signature),
+        #[cfg(feature = "pq")]
+        MLDSA87 => mldsa87_verifier(algorithm, public_key, message, signature),
         #[cfg(feature = "pq-slh")]
         SLHDSA128S => slhdsa128s_verifier(algorithm, public_key, message, signature),
         other => Err(format!("unsupported algorithm: {other}")),
     }
-}
-
-pub fn p256_verifier(
-    algorithm: &str,
-    public_key: &[u8],
-    message: &[u8],
-    signature: &[u8],
-) -> Result<(), String> {
-    if algorithm != ECDSA_P256 && algorithm != "ECDSA" {
-        return Err(format!("not ECDSA-P256: {algorithm}"));
-    }
-    use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
-    let vk = VerifyingKey::from_sec1_bytes(public_key)
-        .map_err(|e| format!("invalid P-256 public key: {e}"))?;
-    let sig = Signature::from_der(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
-    vk.verify(message, &sig).map_err(|e| format!("verify: {e}"))
 }
 
 /// Build a real Ed25519 component signature. Used for testing and as a
@@ -383,6 +655,60 @@ pub fn build_p256_component(
         algorithm: ECDSA_P256.into(),
         public_key: verifying.to_sec1_bytes().to_vec(),
         signature: sig_der.to_bytes().to_vec(),
+    })
+}
+
+/// Build a real ECDSA-P384 component signature (NIST P-384 over
+/// SHA-384). The signature is DER-encoded per RFC 5480; the public key
+/// is SEC1 (uncompressed, 97 bytes). Sister of [`build_p256_component`].
+pub fn build_p384_component(
+    signing_key: &p384::ecdsa::SigningKey,
+    message: &[u8],
+) -> Result<ComponentSignature, CompositeError> {
+    use p384::ecdsa::signature::Signer;
+    let verifying = signing_key.verifying_key();
+    let sig: p384::ecdsa::Signature = signing_key.sign(message);
+    let sig_der = sig.to_der();
+    Ok(ComponentSignature {
+        algorithm: ECDSA_P384.into(),
+        public_key: verifying.to_sec1_bytes().to_vec(),
+        signature: sig_der.to_bytes().to_vec(),
+    })
+}
+
+/// Build a real ECDSA-P521 component signature (NIST P-521 over
+/// SHA-512). The signature is DER-encoded per RFC 5480; the public key
+/// is SEC1 (uncompressed, 133 bytes). Sister of
+/// [`build_p256_component`]; the classical side of
+/// `id-MLDSA87-ECDSA-P521`.
+pub fn build_p521_component(
+    signing_key: &p521::ecdsa::SigningKey,
+    message: &[u8],
+) -> Result<ComponentSignature, CompositeError> {
+    use p521::ecdsa::signature::Signer;
+    let verifying = signing_key.verifying_key();
+    let sig: p521::ecdsa::Signature = signing_key.sign(message);
+    let sig_der = sig.to_der();
+    Ok(ComponentSignature {
+        algorithm: ECDSA_P521.into(),
+        public_key: verifying.to_sec1_bytes().to_vec(),
+        signature: sig_der.to_bytes().to_vec(),
+    })
+}
+
+/// Build a real Ed448 component signature (RFC 8032 PureEdDSA,
+/// deterministic). The public key is the 57-byte compressed-Y encoding;
+/// the signature is the 114-byte `R || S` encoding. Sister of
+/// [`build_ed25519_component`]; the classical side of
+/// `id-MLDSA87-Ed448`.
+pub fn build_ed448_component(
+    keypair: &ed448::Ed448Keypair,
+    message: &[u8],
+) -> Result<ComponentSignature, CompositeError> {
+    Ok(ComponentSignature {
+        algorithm: ED448.into(),
+        public_key: keypair.public_key.to_vec(),
+        signature: keypair.sign(message).to_vec(),
     })
 }
 
@@ -488,6 +814,381 @@ mod real_ed25519_tests {
             .unwrap();
         assert!(result.all_verified);
         assert_eq!(result.per_component.len(), 2);
+    }
+}
+
+/// Classical-side verifier/component tests for the new level-matched
+/// algorithms: ECDSA P-384 / P-521 (always on) and Ed448 (always on).
+/// The full PQ pair matrix lives in [`level_matched_pair_tests`].
+#[cfg(test)]
+mod classical_level_tests {
+    use super::*;
+
+    fn generate_p384() -> p384::ecdsa::SigningKey {
+        use p384::elliptic_curve::Generate;
+        p384::ecdsa::SigningKey::generate()
+    }
+
+    fn generate_p521() -> p521::ecdsa::SigningKey {
+        use p521::elliptic_curve::Generate;
+        p521::ecdsa::SigningKey::generate()
+    }
+
+    #[test]
+    fn real_p384_round_trip() {
+        let signing = generate_p384();
+        let message = b"composite p384 test message";
+        let component = build_p384_component(&signing, message).unwrap();
+        assert_eq!(component.algorithm, ECDSA_P384);
+        assert_eq!(component.public_key.len(), 97, "uncompressed SEC1 P-384");
+        let result = p384_verifier(
+            &component.algorithm,
+            &component.public_key,
+            message,
+            &component.signature,
+        );
+        assert!(result.is_ok(), "p384 verifier should accept valid sig");
+    }
+
+    #[test]
+    fn real_p384_rejects_wrong_message() {
+        let signing = generate_p384();
+        let component = build_p384_component(&signing, b"original").unwrap();
+        let result = p384_verifier(
+            &component.algorithm,
+            &component.public_key,
+            b"different",
+            &component.signature,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn real_p521_round_trip() {
+        let signing = generate_p521();
+        let message = b"composite p521 test message";
+        let component = build_p521_component(&signing, message).unwrap();
+        assert_eq!(component.algorithm, ECDSA_P521);
+        assert_eq!(component.public_key.len(), 133, "uncompressed SEC1 P-521");
+        let result = p521_verifier(
+            &component.algorithm,
+            &component.public_key,
+            message,
+            &component.signature,
+        );
+        assert!(result.is_ok(), "p521 verifier should accept valid sig");
+    }
+
+    #[test]
+    fn real_p521_rejects_wrong_message() {
+        let signing = generate_p521();
+        let component = build_p521_component(&signing, b"original").unwrap();
+        let result = p521_verifier(
+            &component.algorithm,
+            &component.public_key,
+            b"different",
+            &component.signature,
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn real_ed448_round_trip() {
+        let kp = ed448::Ed448Keypair::generate();
+        let message = b"composite ed448 test message";
+        let component = build_ed448_component(&kp, message).unwrap();
+        assert_eq!(component.algorithm, ED448);
+        assert_eq!(component.public_key.len(), ed448::ED448_PUBLIC_KEY_LEN);
+        assert_eq!(component.signature.len(), ed448::ED448_SIGNATURE_LEN);
+        let result = ed448_verifier(
+            &component.algorithm,
+            &component.public_key,
+            message,
+            &component.signature,
+        );
+        assert!(result.is_ok(), "ed448 verifier should accept valid sig");
+    }
+
+    #[test]
+    fn real_ed448_rejects_wrong_message_and_tampering() {
+        let kp = ed448::Ed448Keypair::generate();
+        let component = build_ed448_component(&kp, b"original").unwrap();
+        assert!(
+            ed448_verifier(
+                &component.algorithm,
+                &component.public_key,
+                b"different",
+                &component.signature,
+            )
+            .is_err()
+        );
+        let mut tampered = component.signature.clone();
+        tampered[0] ^= 1;
+        assert!(
+            ed448_verifier(
+                &component.algorithm,
+                &component.public_key,
+                b"original",
+                &tampered,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn cross_classical_verifiers_reject_foreign_keys() {
+        // A P-384 SEC1 key is 97 bytes: the P-521 verifier must reject it.
+        let p384_signing = generate_p384();
+        let p384_component = build_p384_component(&p384_signing, b"m").unwrap();
+        assert!(
+            p521_verifier(
+                ECDSA_P521,
+                &p384_component.public_key,
+                b"m",
+                &p384_component.signature,
+            )
+            .is_err()
+        );
+        // An Ed25519 key is 32 bytes: the Ed448 verifier must reject it.
+        use ed25519_dalek::SigningKey as Ed25519SigningKey;
+        use ed25519_dalek::rand_core::UnwrapErr;
+        let ed = Ed25519SigningKey::generate(&mut UnwrapErr(getrandom::SysRng));
+        let ed_component = build_ed25519_component(&ed, b"m").unwrap();
+        assert!(
+            ed448_verifier(
+                ED448,
+                &ed_component.public_key,
+                b"m",
+                &ed_component.signature
+            )
+            .is_err()
+        );
+        // Wrong-algorithm labels are rejected outright.
+        assert!(
+            p521_verifier(
+                ECDSA_P384,
+                &p384_component.public_key,
+                b"m",
+                &p384_component.signature
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn transition_verifier_accepts_all_classical_components() {
+        use ed25519_dalek::rand_core::UnwrapErr;
+        let message = b"transition verifier classical sweep";
+        let ed = ed25519_dalek::SigningKey::generate(&mut UnwrapErr(getrandom::SysRng));
+        let components = vec![
+            build_ed25519_component(&ed, message).unwrap(),
+            build_p256_component(&generate_p256(), message).unwrap(),
+            build_p384_component(&generate_p384(), message).unwrap(),
+            build_p521_component(&generate_p521(), message).unwrap(),
+            build_ed448_component(&ed448::Ed448Keypair::generate(), message).unwrap(),
+        ];
+        let composite = CompositeSignature::new(components);
+        let result = composite.verify(message, transition_verifier).unwrap();
+        assert!(result.all_verified, "{:?}", result.per_component);
+    }
+
+    fn generate_p256() -> p256::ecdsa::SigningKey {
+        use p256::elliptic_curve::Generate;
+        p256::ecdsa::SigningKey::generate()
+    }
+}
+
+/// The level-matched pair matrix: keygen → sign → verify round trip
+/// through the pair surface, with tamper and cross-pair negatives, for
+/// every entry of [`pairs::LEVEL_MATCHED`] plus the transition-era
+/// ML-DSA-65 pairs.
+#[cfg(test)]
+#[cfg(feature = "pq")]
+mod level_matched_pair_tests {
+    use super::*;
+    use crate::ed448::Ed448Keypair;
+    use crate::pairs;
+    use crate::pq::{MlDsa44Keypair, MlDsa65Keypair, MlDsa87Keypair};
+
+    const MESSAGE: &[u8] = b"level-matched composite matrix";
+
+    enum ClassicalKey {
+        Ed25519(ed25519_dalek::SigningKey),
+        P256(p256::ecdsa::SigningKey),
+        P384(p384::ecdsa::SigningKey),
+        P521(p521::ecdsa::SigningKey),
+        Ed448(Ed448Keypair),
+    }
+
+    impl ClassicalKey {
+        fn generate(name: &str) -> Self {
+            use ed25519_dalek::rand_core::UnwrapErr;
+            use p256::elliptic_curve::Generate as _;
+            match name {
+                "Ed25519" => Self::Ed25519(ed25519_dalek::SigningKey::generate(&mut UnwrapErr(
+                    getrandom::SysRng,
+                ))),
+                "ECDSA-P256" => Self::P256(p256::ecdsa::SigningKey::generate()),
+                "ECDSA-P384" => Self::P384(p384::ecdsa::SigningKey::generate()),
+                "ECDSA-P521" => Self::P521(p521::ecdsa::SigningKey::generate()),
+                "Ed448" => Self::Ed448(Ed448Keypair::generate()),
+                other => panic!("unknown classical algorithm {other}"),
+            }
+        }
+
+        fn signer(&self) -> &dyn ComponentSigner {
+            match self {
+                Self::Ed25519(k) => k,
+                Self::P256(k) => k,
+                Self::P384(k) => k,
+                Self::P521(k) => k,
+                Self::Ed448(k) => k,
+            }
+        }
+    }
+
+    /// A deterministic PQ key derived per pair index, so the matrix test
+    /// does not burn entropy on ML-DSA-87 keygen.
+    fn pq_signer_for(pair: &pairs::CompositePair) -> Box<dyn ComponentSigner> {
+        let mut seed = [0u8; 32];
+        seed[0] = pair.security_level_bits as u8;
+        seed[1] = pair.pq_category;
+        match pair.pq {
+            MLDSA44 => Box::new(MlDsa44Keypair::from_seed(&seed)),
+            MLDSA65 => Box::new(MlDsa65Keypair::from_seed(&seed)),
+            MLDSA87 => Box::new(MlDsa87Keypair::from_seed(&seed)),
+            other => panic!("unknown PQ algorithm {other}"),
+        }
+    }
+
+    #[test]
+    fn every_level_matched_pair_round_trips() {
+        for pair in pairs::LEVEL_MATCHED {
+            let classical = ClassicalKey::generate(pair.classical);
+            let pq = pq_signer_for(pair);
+            let composite = sign_composite_pair(classical.signer(), pq.as_ref(), MESSAGE)
+                .expect("pair signing");
+            assert_eq!(composite.component_count(), 2);
+            assert_eq!(
+                composite.algorithms(),
+                vec![pair.classical, pair.pq],
+                "pair {} component order",
+                pair.id
+            );
+
+            // Round trip through the strict pair verifier.
+            let ok = composite
+                .verify(MESSAGE, pairs::pair_verifier(pair))
+                .unwrap();
+            assert!(ok.all_verified, "pair {}: {:?}", pair.id, ok.per_component);
+
+            // And through the transition verifier.
+            let ok = composite.verify(MESSAGE, transition_verifier).unwrap();
+            assert!(ok.all_verified, "pair {}: {:?}", pair.id, ok.per_component);
+        }
+    }
+
+    #[test]
+    fn every_level_matched_pair_rejects_tampering() {
+        for pair in pairs::LEVEL_MATCHED {
+            let classical = ClassicalKey::generate(pair.classical);
+            let pq = pq_signer_for(pair);
+            let composite = sign_composite_pair(classical.signer(), pq.as_ref(), MESSAGE)
+                .expect("pair signing");
+
+            // Tampered classical component.
+            let mut broken = composite.clone();
+            broken.components[0].signature[0] ^= 1;
+            let res = broken.verify(MESSAGE, pairs::pair_verifier(pair)).unwrap();
+            assert!(!res.all_verified, "pair {} classical tamper", pair.id);
+
+            // Tampered PQ component.
+            let mut broken = composite.clone();
+            let len = broken.components[1].signature.len();
+            broken.components[1].signature[len - 1] ^= 1;
+            let res = broken.verify(MESSAGE, pairs::pair_verifier(pair)).unwrap();
+            assert!(!res.all_verified, "pair {} pq tamper", pair.id);
+
+            // Wrong message.
+            let res = composite
+                .verify(b"different message", pairs::pair_verifier(pair))
+                .unwrap();
+            assert!(!res.all_verified, "pair {} wrong message", pair.id);
+        }
+    }
+
+    #[test]
+    fn every_level_matched_pair_rejects_cross_pair_substitution() {
+        // Verify each pair's composite with every OTHER pair's strict
+        // verifier: an unrelated pair must never accept it.
+        for pair in pairs::LEVEL_MATCHED {
+            let classical = ClassicalKey::generate(pair.classical);
+            let pq = pq_signer_for(pair);
+            let composite = sign_composite_pair(classical.signer(), pq.as_ref(), MESSAGE)
+                .expect("pair signing");
+            for other in pairs::LEVEL_MATCHED {
+                if other == pair {
+                    continue;
+                }
+                let res = composite
+                    .verify(MESSAGE, pairs::pair_verifier(other))
+                    .unwrap();
+                assert!(
+                    !res.all_verified,
+                    "pair {} composite must fail under pair {}",
+                    pair.id, other.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn transition_pairs_round_trip() {
+        for pair in [pairs::ED25519_MLDSA65, pairs::ECDSAP256_MLDSA65] {
+            let classical = ClassicalKey::generate(pair.classical);
+            let pq = pq_signer_for(&pair);
+            let composite = sign_composite_pair(classical.signer(), pq.as_ref(), MESSAGE)
+                .expect("pair signing");
+            let ok = composite
+                .verify(MESSAGE, pairs::pair_verifier(&pair))
+                .unwrap();
+            assert!(ok.all_verified, "pair {}: {:?}", pair.id, ok.per_component);
+        }
+    }
+
+    #[test]
+    fn mldsa_signature_lengths_match_parameter_sets() {
+        // ML-DSA-65 signature must be rejected by the ML-DSA-87 verifier
+        // and vice versa (length gate).
+        let msg = b"cross-parameter-set";
+        let k65 = MlDsa65Keypair::generate();
+        let k87 = MlDsa87Keypair::generate();
+        let sig65 = k65.sign(msg);
+        let sig87 = k87.sign(msg);
+        assert_eq!(sig65.len(), crate::pq::MLDSA65_SIGNATURE_LEN);
+        assert_eq!(sig87.len(), crate::pq::MLDSA87_SIGNATURE_LEN);
+        assert!(crate::pq::verify_mldsa87(&k65.public_key, msg, &sig65).is_err());
+        assert!(crate::pq::verify_mldsa65(&k87.public_key, msg, &sig87).is_err());
+    }
+
+    /// PQC-only composite: Ed25519 + SLH-DSA-128s, both PQ-class.
+    #[test]
+    #[cfg(feature = "pq-slh")]
+    fn slh_dsa_pair_round_trips() {
+        use ed25519_dalek::rand_core::UnwrapErr;
+
+        let pair = pairs::ED25519_SLHDSA128S;
+        let ed = ed25519_dalek::SigningKey::generate(&mut UnwrapErr(getrandom::SysRng));
+        let slh = crate::pq::SlhDsa128sKeypair::generate();
+        let composite = sign_composite_pair(&ed, &slh, MESSAGE).expect("slh pair signing");
+        let ok = composite
+            .verify(MESSAGE, pairs::pair_verifier(&pair))
+            .unwrap();
+        assert!(ok.all_verified, "{:?}", ok.per_component);
+        let mut broken = composite;
+        broken.components[1].signature[0] ^= 1;
+        let res = broken.verify(MESSAGE, pairs::pair_verifier(&pair)).unwrap();
+        assert!(!res.all_verified);
     }
 }
 

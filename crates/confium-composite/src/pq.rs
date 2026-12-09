@@ -1,69 +1,204 @@
-//! Post-quantum signature support: ML-DSA (FIPS 204).
+//! Post-quantum signature support: ML-DSA (FIPS 204) and SLH-DSA (FIPS 205).
 //!
 //! Real verification and keypair generation through the RustCrypto
-//! `ml-dsa` crate, feature-gated via `pq`. The classical side of the
-//! composite signature (Ed25519, ECDSA-P256) remains always-on; with
-//! `--features pq` the composite verifier additionally accepts
-//! ML-DSA-44/65/87 components, enabling the classical+PQC transition
-//! composite (SIGNATIF §9.4: AND-composition, all components must
-//! verify).
+//! `ml-dsa` crate, feature-gated via `pq`: all three FIPS 204 parameter
+//! sets (ML-DSA-44/65/87) have verify + keygen + sign paths. The
+//! classical side of the composite signature (Ed25519, ECDSA
+//! P-256/P-384/P-521, Ed448) remains always-on; with `--features pq` the
+//! transition verifier additionally accepts ML-DSA-44/65/87 components,
+//! enabling the classical+PQC transition composite (SIGNATIF §9.4:
+//! AND-composition, all components must verify).
 //!
 //! Key sizes (FIPS 204):
 //!
-//! | Parameter set | Public key | Signature |
-//! |---------------|-----------:|----------:|
-//! | ML-DSA-44     | 1312 B    | 2420 B    |
-//! | ML-DSA-65     | 1952 B    | 3309 B    |
-//! | ML-DSA-87     | 2592 B    | 4627 B    |
+//! | Parameter set | Category | Public key | Signature |
+//! |---------------|---------:|-----------:|----------:|
+//! | ML-DSA-44     | 2 (128-bit) | 1312 B | 2420 B |
+//! | ML-DSA-65     | 3 (192-bit) | 1952 B | 3309 B |
+//! | ML-DSA-87     | 5 (256-bit) | 2592 B | 4627 B |
 
 #[cfg(feature = "pq")]
 mod mldsa {
-    use ml_dsa::MlDsa65;
-    use ml_dsa::Signature as MlDsa65Signature;
-    use ml_dsa::SigningKey as MlDsa65SigningKey;
-    use ml_dsa::VerifyingKey as MlDsa65VerifyingKey;
+    use ml_dsa::{EncodedSignature, EncodedVerifyingKey, MlDsa44, MlDsa65, MlDsa87, MlDsaParams};
+    use ml_dsa::{Signature, SigningKey, VerifyingKey};
+
+    use crate::{ComponentSignature, ComponentSigner, CompositeError};
 
     /// Minimum security strength: signatures below ML-DSA-44 are not
     /// accepted (SIGNATIF `minimum-security-parameters`: 128 bits).
     pub const MIN_SECURITY_STRENGTH_BITS: u32 = 128;
 
+    /// The ML-DSA-44 public-key size in bytes (FIPS 204).
+    pub const MLDSA44_PUBLIC_KEY_LEN: usize = 1312;
+    /// The ML-DSA-44 signature size in bytes (FIPS 204).
+    pub const MLDSA44_SIGNATURE_LEN: usize = 2420;
+    /// The ML-DSA-65 public-key size in bytes (FIPS 204).
+    pub const MLDSA65_PUBLIC_KEY_LEN: usize = 1952;
+    /// The ML-DSA-65 signature size in bytes (FIPS 204).
+    pub const MLDSA65_SIGNATURE_LEN: usize = 3309;
+    /// The ML-DSA-87 public-key size in bytes (FIPS 204).
+    pub const MLDSA87_PUBLIC_KEY_LEN: usize = 2592;
+    /// The ML-DSA-87 signature size in bytes (FIPS 204).
+    pub const MLDSA87_SIGNATURE_LEN: usize = 4627;
+
+    /// Local view of an ml-dsa parameter set: its wire name and encoded
+    /// sizes, on top of the crate's [`MlDsaParams`].
+    pub trait MlDsaSet: MlDsaParams {
+        /// The algorithm identifier (e.g. `"ML-DSA-65"`).
+        const NAME: &'static str;
+        /// Encoded public-key length in bytes.
+        const PUBLIC_KEY_LEN: usize;
+        /// Encoded signature length in bytes.
+        const SIGNATURE_LEN: usize;
+    }
+
+    impl MlDsaSet for MlDsa44 {
+        const NAME: &'static str = crate::MLDSA44;
+        const PUBLIC_KEY_LEN: usize = MLDSA44_PUBLIC_KEY_LEN;
+        const SIGNATURE_LEN: usize = MLDSA44_SIGNATURE_LEN;
+    }
+
+    impl MlDsaSet for MlDsa65 {
+        const NAME: &'static str = crate::MLDSA65;
+        const PUBLIC_KEY_LEN: usize = MLDSA65_PUBLIC_KEY_LEN;
+        const SIGNATURE_LEN: usize = MLDSA65_SIGNATURE_LEN;
+    }
+
+    impl MlDsaSet for MlDsa87 {
+        const NAME: &'static str = crate::MLDSA87;
+        const PUBLIC_KEY_LEN: usize = MLDSA87_PUBLIC_KEY_LEN;
+        const SIGNATURE_LEN: usize = MLDSA87_SIGNATURE_LEN;
+    }
+
     /// Errors from the post-quantum verifier.
     #[derive(Debug, thiserror::Error)]
     pub enum PqError {
-        /// The public key bytes are not a valid ML-DSA-65 key.
-        #[error("invalid ML-DSA-65 public key: expected 1952 bytes, got {0}")]
-        InvalidPublicKey(usize),
-        /// The signature bytes are not a valid ML-DSA-65 signature.
-        #[error("invalid ML-DSA-65 signature: expected 3309 bytes, got {0}")]
-        InvalidSignature(usize),
+        /// The public key bytes are not a valid key for this parameter set.
+        #[error("invalid {set} public key: expected {expected} bytes, got {found}")]
+        InvalidPublicKey {
+            /// The parameter-set name (e.g. `"ML-DSA-44"`).
+            set: &'static str,
+            /// The expected encoded length in bytes.
+            expected: usize,
+            /// The length that was supplied.
+            found: usize,
+        },
+        /// The signature bytes are not a valid signature for this
+        /// parameter set.
+        #[error("invalid {set} signature: expected {expected} bytes, got {found}")]
+        InvalidSignature {
+            /// The parameter-set name (e.g. `"ML-DSA-44"`).
+            set: &'static str,
+            /// The expected encoded length in bytes.
+            expected: usize,
+            /// The length that was supplied.
+            found: usize,
+        },
         /// The signature did not verify.
-        #[error("ML-DSA-65 signature verification failed")]
-        VerificationFailed,
+        #[error("{set} signature verification failed")]
+        VerificationFailed {
+            /// The parameter-set name (e.g. `"ML-DSA-44"`).
+            set: &'static str,
+        },
     }
 
-    /// The ML-DSA-65 public-key size in bytes.
-    pub const MLDSA65_PUBLIC_KEY_LEN: usize = 1952;
-    /// The ML-DSA-65 signature size in bytes.
-    pub const MLDSA65_SIGNATURE_LEN: usize = 3309;
-
-    /// Verify an ML-DSA-65 signature.
+    /// Verify an ML-DSA signature, generic over the parameter set.
     ///
-    /// `public_key` is the raw ML-DSA-65 public key (1952 bytes),
-    /// `message` the signed content, `signature` the raw signature
-    /// (3309 bytes).
+    /// `public_key` is the raw encoded ML-DSA public key, `message` the
+    /// signed content, `signature` the raw encoded signature.
     ///
     /// # Errors
     ///
-    /// Returns a human-readable error for wrong sizes and verification
-    /// failures. (The `String` error type predates the placeholder
-    /// removal and is kept for 0.4.x semver compatibility; the structured
-    /// variant is [`verify_mldsa65_detailed`].)
+    /// Size errors for malformed inputs;
+    /// [`PqError::VerificationFailed`] when the signature does not verify.
+    pub fn verify_mldsa_detailed<P: MlDsaSet>(
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), PqError> {
+        if public_key.len() != P::PUBLIC_KEY_LEN {
+            return Err(PqError::InvalidPublicKey {
+                set: P::NAME,
+                expected: P::PUBLIC_KEY_LEN,
+                found: public_key.len(),
+            });
+        }
+        if signature.len() != P::SIGNATURE_LEN {
+            return Err(PqError::InvalidSignature {
+                set: P::NAME,
+                expected: P::SIGNATURE_LEN,
+                found: signature.len(),
+            });
+        }
+        let encoded_vk: EncodedVerifyingKey<P> =
+            public_key
+                .try_into()
+                .map_err(|_| PqError::InvalidPublicKey {
+                    set: P::NAME,
+                    expected: P::PUBLIC_KEY_LEN,
+                    found: public_key.len(),
+                })?;
+        let vk = VerifyingKey::<P>::decode(&encoded_vk);
+        let encoded_sig: EncodedSignature<P> =
+            signature
+                .try_into()
+                .map_err(|_| PqError::InvalidSignature {
+                    set: P::NAME,
+                    expected: P::SIGNATURE_LEN,
+                    found: signature.len(),
+                })?;
+        let sig = Signature::<P>::decode(&encoded_sig).ok_or(PqError::InvalidSignature {
+            set: P::NAME,
+            expected: P::SIGNATURE_LEN,
+            found: signature.len(),
+        })?;
+        use ml_dsa::signature::Verifier as _;
+        vk.verify(message, &sig)
+            .map_err(|_| PqError::VerificationFailed { set: P::NAME })
+    }
+
+    /// Verify an ML-DSA-44 signature (`String` errors, matching the
+    /// 0.4.x convention; the structured variant is
+    /// [`verify_mldsa44_detailed`]).
+    ///
+    /// # Errors
+    ///
+    /// Human-readable errors for wrong sizes and verification failures.
+    pub fn verify_mldsa44(
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), String> {
+        verify_mldsa_detailed::<MlDsa44>(public_key, message, signature).map_err(|e| e.to_string())
+    }
+
+    /// Verify an ML-DSA-44 signature with structured errors.
+    ///
+    /// # Errors
+    ///
+    /// Size errors for malformed inputs;
+    /// [`PqError::VerificationFailed`] when the signature does not verify.
+    pub fn verify_mldsa44_detailed(
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), PqError> {
+        verify_mldsa_detailed::<MlDsa44>(public_key, message, signature)
+    }
+
+    /// Verify an ML-DSA-65 signature (`String` errors, matching the
+    /// 0.4.x convention; the structured variant is
+    /// [`verify_mldsa65_detailed`]).
+    ///
+    /// # Errors
+    ///
+    /// Human-readable errors for wrong sizes and verification failures.
     pub fn verify_mldsa65(
         public_key: &[u8],
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), String> {
-        verify_mldsa65_detailed(public_key, message, signature).map_err(|e| e.to_string())
+        verify_mldsa_detailed::<MlDsa65>(public_key, message, signature).map_err(|e| e.to_string())
     }
 
     /// Verify an ML-DSA-65 signature with structured errors.
@@ -77,46 +212,68 @@ mod mldsa {
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), PqError> {
-        if public_key.len() != MLDSA65_PUBLIC_KEY_LEN {
-            return Err(PqError::InvalidPublicKey(public_key.len()));
-        }
-        if signature.len() != MLDSA65_SIGNATURE_LEN {
-            return Err(PqError::InvalidSignature(signature.len()));
-        }
-        let encoded_vk: ml_dsa::EncodedVerifyingKey<MlDsa65> = public_key
-            .try_into()
-            .map_err(|_| PqError::InvalidPublicKey(public_key.len()))?;
-        let vk = MlDsa65VerifyingKey::<MlDsa65>::decode(&encoded_vk);
-        let encoded_sig: ml_dsa::EncodedSignature<MlDsa65> = signature
-            .try_into()
-            .map_err(|_| PqError::InvalidSignature(signature.len()))?;
-        let sig = MlDsa65Signature::<MlDsa65>::decode(&encoded_sig)
-            .ok_or(PqError::InvalidSignature(signature.len()))?;
-        use ml_dsa::signature::Verifier as _;
-        vk.verify(message, &sig)
-            .map_err(|_| PqError::VerificationFailed)
+        verify_mldsa_detailed::<MlDsa65>(public_key, message, signature)
     }
 
-    /// An ML-DSA-65 keypair for signing and verification.
+    /// Verify an ML-DSA-87 signature (`String` errors, matching the
+    /// 0.4.x convention; the structured variant is
+    /// [`verify_mldsa87_detailed`]).
+    ///
+    /// # Errors
+    ///
+    /// Human-readable errors for wrong sizes and verification failures.
+    pub fn verify_mldsa87(
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), String> {
+        verify_mldsa_detailed::<MlDsa87>(public_key, message, signature).map_err(|e| e.to_string())
+    }
+
+    /// Verify an ML-DSA-87 signature with structured errors.
+    ///
+    /// # Errors
+    ///
+    /// Size errors for malformed inputs;
+    /// [`PqError::VerificationFailed`] when the signature does not verify.
+    pub fn verify_mldsa87_detailed(
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<(), PqError> {
+        verify_mldsa_detailed::<MlDsa87>(public_key, message, signature)
+    }
+
+    /// An ML-DSA keypair, generic over the parameter set
+    /// (type aliases: [`MlDsa44Keypair`], [`MlDsa65Keypair`],
+    /// [`MlDsa87Keypair`]).
     #[derive(Debug, Clone)]
-    pub struct MlDsa65Keypair {
-        /// The raw public key (1952 bytes).
+    pub struct MlDsaKeypair<P: MlDsaSet> {
+        /// The raw public key (parameter-set specific length).
         pub public_key: Vec<u8>,
-        signing: MlDsa65SigningKey<MlDsa65>,
+        signing: SigningKey<P>,
     }
 
-    impl MlDsa65Keypair {
+    /// An ML-DSA-44 keypair (FIPS 204, category 2 — 128-bit class).
+    pub type MlDsa44Keypair = MlDsaKeypair<MlDsa44>;
+    /// An ML-DSA-65 keypair (FIPS 204, category 3 — 192-bit class).
+    pub type MlDsa65Keypair = MlDsaKeypair<MlDsa65>;
+    /// An ML-DSA-87 keypair (FIPS 204, category 5 — 256-bit class).
+    pub type MlDsa87Keypair = MlDsaKeypair<MlDsa87>;
+
+    impl<P: MlDsaSet> MlDsaKeypair<P> {
         /// Generate a fresh keypair from the OS RNG.
-        ///
-        /// # Errors
-        ///
-        /// Never fails in practice; the error type keeps the API future
-        /// proof.
         pub fn generate() -> Self {
             use rand_core::RngCore as _;
             let mut seed = [0u8; 32];
             rand_core::OsRng.fill_bytes(&mut seed);
-            let signing = MlDsa65SigningKey::<MlDsa65>::from_seed(&seed.into());
+            Self::from_seed(&seed)
+        }
+
+        /// Derive a keypair deterministically from a 32-byte seed
+        /// (FIPS 204 §5.5.1 seed expansion).
+        pub fn from_seed(seed: &[u8; 32]) -> Self {
+            let signing = SigningKey::<P>::from_seed(&(*seed).into());
             use ml_dsa::signature::Keypair as _;
             let public_key = signing.verifying_key().encode().to_vec();
             Self {
@@ -137,7 +294,21 @@ mod mldsa {
         ///
         /// Propagates verification errors.
         pub fn verify(&self, message: &[u8], signature: &[u8]) -> Result<(), PqError> {
-            verify_mldsa65_detailed(&self.public_key, message, signature)
+            verify_mldsa_detailed::<P>(&self.public_key, message, signature)
+        }
+    }
+
+    impl<P: MlDsaSet> ComponentSigner for MlDsaKeypair<P> {
+        fn algorithm(&self) -> &'static str {
+            P::NAME
+        }
+
+        fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+            Ok(ComponentSignature {
+                algorithm: P::NAME.into(),
+                public_key: self.public_key.clone(),
+                signature: self.sign(message),
+            })
         }
     }
 
@@ -145,6 +316,7 @@ mod mldsa {
     mod tests {
 
         use super::*;
+        use crate::{MLDSA65, transition_verifier};
 
         #[test]
         fn generate_sign_verify_round_trip() {
@@ -158,6 +330,48 @@ mod mldsa {
             let mut bad = sig.clone();
             bad[10] ^= 1;
             assert!(kp.verify(msg, &bad).is_err());
+        }
+
+        #[test]
+        fn parameter_set_keygen_sign_verify() {
+            fn round_trip<P: MlDsaSet>(msg: &[u8]) {
+                let kp = MlDsaKeypair::<P>::generate();
+                assert_eq!(kp.public_key.len(), P::PUBLIC_KEY_LEN, "{} pk len", P::NAME);
+                let sig = kp.sign(msg);
+                assert_eq!(sig.len(), P::SIGNATURE_LEN, "{} sig len", P::NAME);
+                assert!(kp.verify(msg, &sig).is_ok(), "{} must verify", P::NAME);
+                assert!(kp.verify(b"tampered", &sig).is_err());
+                // Cross-set rejection: a DIFFERENT parameter set's
+                // verifier must reject this key/signature by size alone.
+                let cross = if P::NAME == <MlDsa44 as MlDsaSet>::NAME {
+                    verify_mldsa_detailed::<MlDsa87>(&kp.public_key, msg, &sig)
+                } else {
+                    verify_mldsa_detailed::<MlDsa44>(&kp.public_key, msg, &sig)
+                };
+                let err = cross.expect_err("cross-set verify must fail");
+                let found = match err {
+                    PqError::InvalidPublicKey { found, .. }
+                    | PqError::InvalidSignature { found, .. } => found,
+                    other => panic!("expected a size error, got {other}"),
+                };
+                assert!(
+                    found == P::PUBLIC_KEY_LEN || found == P::SIGNATURE_LEN,
+                    "cross-set error must report the foreign length: {found}"
+                );
+            }
+            let msg = b"level-matched composite";
+            round_trip::<MlDsa44>(msg);
+            round_trip::<MlDsa65>(msg);
+            round_trip::<MlDsa87>(msg);
+        }
+
+        #[test]
+        fn from_seed_is_deterministic() {
+            let seed = [42u8; 32];
+            let a = MlDsa44Keypair::from_seed(&seed);
+            let b = MlDsa44Keypair::from_seed(&seed);
+            assert_eq!(a.public_key, b.public_key);
+            assert_eq!(a.sign(b"m"), b.sign(b"m"));
         }
 
         #[test]
@@ -175,7 +389,7 @@ mod mldsa {
 
         #[test]
         fn transition_composite_and_semantics() {
-            use crate::{ComponentSignature, CompositeSignature, MLDSA65, transition_verifier};
+            use crate::{ComponentSignature, CompositeSignature};
 
             let msg = b"supply-chain provenance record";
             use rand_core::RngCore as _;
@@ -357,3 +571,21 @@ mod slh {
 
 #[cfg(feature = "pq-slh")]
 pub use slh::*;
+
+#[cfg(feature = "pq-slh")]
+impl crate::ComponentSigner for SlhDsa128sKeypair {
+    fn algorithm(&self) -> &'static str {
+        crate::SLHDSA128S
+    }
+
+    fn sign_component(
+        &self,
+        message: &[u8],
+    ) -> Result<crate::ComponentSignature, crate::CompositeError> {
+        Ok(crate::ComponentSignature {
+            algorithm: crate::SLHDSA128S.into(),
+            public_key: self.public_key.clone(),
+            signature: self.sign(message),
+        })
+    }
+}

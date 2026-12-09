@@ -1380,17 +1380,22 @@ dependencies = [
 name = "confium-composite"
 version = "0.10.3"
 dependencies = [
+ "confium-composite",
  "ed25519-dalek",
+ "ed448-goldilocks",
  "getrandom 0.4.4",
  "hex",
  "hybrid-array",
  "ml-dsa",
  "p256",
+ "p384",
+ "p521",
  "proptest",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "shake",
  "slh-dsa",
  "thiserror 2.0.21",
 ]
