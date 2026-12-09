@@ -1,6 +1,9 @@
 //! Dispatch layer — routes PKCS#11 calls to threshold protocol.
 
-use crate::mechanism::{KeyScheme, MechanismError, MechanismKind, wire_request};
+use crate::mechanism::{
+    KemMechanism, KeyScheme, MechanismError, MechanismKind, MlKemParameterSet,
+    decapsulate_wire_request, wire_request,
+};
 use crate::slot::{SlotId, SlotInfo};
 use crate::token::TokenInfo;
 use std::collections::HashMap;
@@ -80,10 +83,11 @@ impl Pkcs11Server {
     /// the request to the quorum.
     ///
     /// The wire contract mirrors [`crate::mechanism`]: RSA mechanisms
-    /// send the `confium_tc_rsa::SignRequest` encoding; CMP20 mechanisms
-    /// send the raw digest bytes. The signature bytes verify with the
+    /// send the `confium_tc_rsa::SignRequest` encoding; CMP20 and
+    /// `CKM_ML_DSA` mechanisms send the bytes passed through (for
+    /// ML-DSA, the raw message M). The signature bytes verify with the
     /// standard verifier named by the mechanism over the submitted
-    /// digest bytes.
+    /// bytes.
     ///
     /// # Errors
     ///
@@ -131,6 +135,58 @@ impl Pkcs11Server {
         self.dispatcher
             .sign(slot, &wire)
             .map_err(Pkcs11Error::SignFailed)
+    }
+
+    /// `C_DecapsulateKey` under an explicit PKCS#11 KEM mechanism:
+    /// validate the mechanism against the slot's threshold KEM scheme,
+    /// map it and `ciphertext` to the scheme's decapsulation request
+    /// ([`decapsulate_wire_request`]) and dispatch the request to the
+    /// quorum. The threshold holders recover the 32-byte FIPS 203 shared
+    /// secret; encapsulation is single-holder by nature and never routes
+    /// through the quorum.
+    ///
+    /// # Errors
+    ///
+    /// [`Pkcs11Error::SlotNotPresent`] for an unregistered slot,
+    /// [`Pkcs11Error::UnsupportedFunction`] when the token's algorithm is
+    /// not a threshold ML-KEM scheme, [`Pkcs11Error::Mechanism`] for
+    /// mechanism-layer rejections (unsupported mechanism, wrong
+    /// ciphertext size), [`Pkcs11Error::DecryptFailed`] when the quorum
+    /// ceremony fails.
+    pub fn c_decapsulate_mechanism(
+        &self,
+        slot: SlotId,
+        mechanism: KemMechanism,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, Pkcs11Error> {
+        if !self.slots.contains_key(&slot) {
+            return Err(Pkcs11Error::SlotNotPresent(slot));
+        }
+        let token = self
+            .tokens
+            .get(&slot)
+            .ok_or_else(|| Pkcs11Error::SlotNotPresent(slot.clone()))?;
+        let set =
+            MlKemParameterSet::from_scheme_name(&token.signing_algorithm).ok_or_else(|| {
+                Pkcs11Error::UnsupportedFunction(format!(
+                    "token signing algorithm {:?} is not a threshold ML-KEM scheme",
+                    token.signing_algorithm
+                ))
+            })?;
+        // Unsupported-ness is a property of the mechanism alone, so it
+        // is reported before any length validation.
+        if let Some(reason) = mechanism.unsupported_reason() {
+            return Err(Pkcs11Error::Mechanism(
+                MechanismError::UnsupportedKemMechanism {
+                    kind: mechanism,
+                    reason,
+                },
+            ));
+        }
+        let wire = decapsulate_wire_request(mechanism, set, ciphertext)?;
+        self.dispatcher
+            .decrypt(slot, &wire)
+            .map_err(Pkcs11Error::DecryptFailed)
     }
 
     /// `C_Decrypt` — decrypt via threshold protocol.
@@ -390,5 +446,121 @@ mod tests {
             .c_sign_mechanism(SlotId(99), MechanismKind::Sha512RsaPkcs, &[0u8; 64])
             .expect_err("unknown slot");
         assert!(matches!(err, Pkcs11Error::SlotNotPresent(_)));
+    }
+
+    /// `C_Sign` with `CKM_ML_DSA` over a Threshold-ML-DSA-65 token:
+    /// the raw message routes to the quorum untouched (FIPS 204 signs
+    /// the message itself; PKCS#11 v3.2 §6.67.5).
+    #[test]
+    fn c_sign_mechanism_routes_ml_dsa_message_through() {
+        struct EchoDispatcher;
+        impl QuorumDispatcher for EchoDispatcher {
+            fn sign(&self, _slot: SlotId, data: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(data.to_vec())
+            }
+            fn decrypt(&self, _slot: SlotId, ct: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(ct.to_vec())
+            }
+            fn generate_keypair(&self, _slot: SlotId) -> Result<Vec<u8>, String> {
+                Ok(vec![0u8; 32])
+            }
+        }
+        let mut server = Pkcs11Server::new(Box::new(EchoDispatcher));
+        let slot = SlotId(6);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("mldsa"),
+            TokenInfo::for_quorum(
+                slot,
+                "mldsa",
+                2,
+                3,
+                crate::MlDsaParameterSet::MlDsa65.sign_scheme(),
+                "coordinator.example.com:443",
+            ),
+        );
+        let message = b"pkcs11 v3.2 ML-DSA message";
+        let routed = server
+            .c_sign_mechanism(SlotId(6), MechanismKind::MlDsa, message)
+            .expect("dispatched");
+        assert_eq!(routed, message);
+        // An RSA mechanism on an ML-DSA token is a scheme mismatch.
+        let err = server
+            .c_sign_mechanism(SlotId(6), MechanismKind::Sha512RsaPkcs, &[0u8; 64])
+            .expect_err("RSA mechanism on ML-DSA token");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::SchemeMismatch { .. })
+        ));
+    }
+
+    /// `C_DecapsulateKey` with `CKM_ML_KEM` over a Threshold-ML-KEM-768
+    /// token: right-size ciphertexts route through, wrong sizes and the
+    /// key-pair-generation mechanism are rejected with actionable
+    /// errors, and non-KEM tokens never reach the quorum.
+    #[test]
+    fn c_decapsulate_mechanism_routes_ml_kem_ciphertext() {
+        let mut server = Pkcs11Server::new(Box::new(MockDispatcher));
+        let slot = SlotId(7);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("mlkem"),
+            TokenInfo::for_quorum(
+                slot,
+                "mlkem",
+                2,
+                3,
+                crate::MlKemParameterSet::MlKem768.scheme_name(),
+                "coordinator.example.com:443",
+            ),
+        );
+        let ciphertext = vec![0xA7u8; 1088];
+        let routed = server
+            .c_decapsulate_mechanism(SlotId(7), KemMechanism::MlKem, &ciphertext)
+            .expect("dispatched");
+        assert_eq!(routed, ciphertext);
+
+        let err = server
+            .c_decapsulate_mechanism(SlotId(7), KemMechanism::MlKem, &[0u8; 32])
+            .expect_err("ciphertext length");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::CiphertextLengthMismatch { .. })
+        ));
+        let err = server
+            .c_decapsulate_mechanism(SlotId(7), KemMechanism::MlKemKeyPairGen, &ciphertext)
+            .expect_err("key-pair-generation mechanism");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::UnsupportedKemMechanism { .. })
+        ));
+        let err = server
+            .c_decapsulate_mechanism(SlotId(99), KemMechanism::MlKem, &ciphertext)
+            .expect_err("unknown slot");
+        assert!(matches!(err, Pkcs11Error::SlotNotPresent(_)));
+    }
+
+    /// A signature-scheme token (CMP20) is not a threshold ML-KEM
+    /// scheme: `C_DecapsulateKey` never reaches the quorum.
+    #[test]
+    fn c_decapsulate_mechanism_rejects_non_kem_token() {
+        let mut server = Pkcs11Server::new(Box::new(MockDispatcher));
+        let slot = SlotId(8);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("cmp20"),
+            TokenInfo::for_quorum(
+                slot,
+                "cmp20",
+                2,
+                3,
+                confium_tc_cmp20::SIGN_SCHEME_NAME,
+                "coordinator.example.com:443",
+            ),
+        );
+        let err = server
+            .c_decapsulate_mechanism(SlotId(8), KemMechanism::MlKem, &[0u8; 1088])
+            .expect_err("signature-scheme token");
+        assert!(matches!(err, Pkcs11Error::UnsupportedFunction(_)));
     }
 }

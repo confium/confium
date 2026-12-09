@@ -23,10 +23,14 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 confium-tc = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+confium-tc-ml-kem = { workspace = true }
 confium-tc-rsa = { workspace = true }
 getrandom = { workspace = true }
+ml-dsa = { workspace = true }
 
 [dev-dependencies]
+ml-kem = { workspace = true }
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
 p384 = { workspace = true, features = ["ecdsa", "arithmetic"] }
