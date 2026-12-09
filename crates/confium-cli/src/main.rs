@@ -49,5 +49,6 @@ fn dispatch(cli: Cli) {
         Commands::Keyless(cmd) => commands::keyless::run(cmd),
         Commands::Privacy(cmd) => commands::privacy::run(cmd),
         Commands::Verify(cmd) => commands::verify::run(cmd),
+        Commands::Ceremony(cmd) => commands::ceremony::run(cmd),
     }
 }

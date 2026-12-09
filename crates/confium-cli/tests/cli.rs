@@ -335,3 +335,517 @@ fn unknown_subcommand_exits_nonzero() {
         "unknown subcommand should fail, but exited successfully",
     );
 }
+
+// ---------------------------------------------------------------------------
+// `confium ceremony` — auditable dealer ceremonies (confium-ceremony).
+//
+// The CLI crate is bin-only (no lib target), so these tests exercise the
+// command surface through the binary, like every test above. The RSA
+// fixture mirrors `confium-ceremony`'s own round-trip tests.
+// ---------------------------------------------------------------------------
+
+/// PKCS#1 RSA-2048 private key, the same fixture bytes
+/// `confium-ceremony/tests/fixtures/rsa2048.pem` carries.
+const RSA2048_PEM: &str = include_str!("fixtures/rsa2048.pem");
+
+/// A valid 32-byte P-256 dealer scalar (nonzero, below the curve
+/// order, like the fixed keys in `confium-ceremony`'s tests).
+fn write_p256_key(dir: &Path) -> PathBuf {
+    let path = dir.join("p256-key.bin");
+    std::fs::write(&path, vec![0x11u8; 32]).unwrap();
+    path
+}
+
+/// Read a JSON file into a `serde_json::Value`.
+fn read_json(path: &Path) -> serde_json::Value {
+    let bytes = std::fs::read(path).expect("artifact file exists");
+    serde_json::from_slice(&bytes).expect("artifact is valid JSON")
+}
+
+#[test]
+fn ceremony_schemes_lists_dealer_schemes_with_security_levels() {
+    let home = TempDir::new().unwrap();
+    let (status, stdout, _stderr) = run(&home.path().to_path_buf(), None, &["ceremony", "schemes"]);
+    assert!(status.success(), "`ceremony schemes` should succeed");
+    for scheme in [
+        "CMP20-ECDSA-P256-Dealer",
+        "CMP20-ECDSA-P384-Dealer",
+        "Shoup-RSA2048-Dealer",
+        "Shoup-RSA3072-Dealer",
+        "Shoup-RSA4096-Dealer",
+        "Threshold-ML-DSA-44-DEALER",
+        "Threshold-ML-DSA-65-DEALER",
+        "Threshold-ML-DSA-87-DEALER",
+    ] {
+        assert!(
+            stdout.contains(scheme),
+            "schemes should list {scheme}: {stdout:?}"
+        );
+    }
+    assert!(
+        stdout.contains("128-bit"),
+        "security levels shown: {stdout:?}"
+    );
+    assert!(
+        stdout.contains("Category 5"),
+        "ML-DSA categories shown: {stdout:?}"
+    );
+
+    // --json form parses and covers the same set.
+    let (status, stdout, _stderr) = run(
+        &home.path().to_path_buf(),
+        None,
+        &["ceremony", "schemes", "--json"],
+    );
+    assert!(status.success(), "`ceremony schemes --json` should succeed");
+    let entries: Vec<serde_json::Value> =
+        serde_json::from_str(stdout.trim()).expect("schemes JSON array");
+    assert_eq!(entries.len(), 8, "all dealer schemes listed");
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["scheme"] == "CMP20-ECDSA-P256-Dealer")
+    );
+    assert!(entries.iter().all(|e| e["security_level"].is_string()));
+}
+
+#[test]
+fn ceremony_split_verify_attest_rotate_round_trip() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = write_p256_key(&work);
+    let transcript = work.join("transcript.json");
+
+    // split: transcript JSON only, share material never on stdout.
+    let (status, stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        status.success(),
+        "`ceremony split` should succeed: {stderr}"
+    );
+    let key_hex = "1".repeat(64); // hex of the 0x11-repeated key material
+    assert!(
+        !stdout.contains(&key_hex),
+        "key material must never reach stdout: {stdout:?}"
+    );
+    let t = read_json(&transcript);
+    let t_text = serde_json::to_string(&t).unwrap();
+    assert!(
+        !t_text.contains(&key_hex),
+        "transcript must not embed the key material: {t_text:?}"
+    );
+    assert_eq!(t["scheme"], "CMP20-ECDSA-P256-Dealer");
+    assert_eq!(t["threshold"], 2);
+    assert_eq!(t["parties"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        t["share_deliveries"].as_array().unwrap().len(),
+        3,
+        "one delivery per party"
+    );
+    let digest = t["digest"].as_str().unwrap().to_owned();
+    assert_eq!(digest.len(), 64, "hash-chain head is a SHA-256 hex digest");
+
+    // verify: exit 0 with a human summary.
+    let (status, stdout, _stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "verify",
+            "--transcript",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "fresh transcript verifies");
+    assert!(
+        stdout.contains("transcript valid"),
+        "human summary: {stdout:?}"
+    );
+
+    // verify --json: structured verdict.
+    let (status, stdout, _stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "verify",
+            "--json",
+            "--transcript",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "JSON verdict succeeds");
+    let verdict =
+        serde_json::from_str::<serde_json::Value>(stdout.trim()).expect("verdict is JSON");
+    assert_eq!(verdict["valid"], true);
+    assert_eq!(verdict["digest"], digest.as_str());
+
+    // attest: destruction attestation next to the transcript.
+    let attestation = work.join("attestation.json");
+    let (status, stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "attest",
+            "--transcript",
+            transcript.to_str().unwrap(),
+            "--out",
+            attestation.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        status.success(),
+        "`ceremony attest` should succeed: {stderr}"
+    );
+    assert!(
+        stdout.contains("hash-bound"),
+        "unkeyed attestation is hash-bound: {stdout:?}"
+    );
+    let a = read_json(&attestation);
+    assert_eq!(a["kind"], "digest");
+    assert_eq!(a["transcript_digest"], digest.as_str());
+
+    // rotate: higher threshold, chained to the old digest.
+    let rotated = work.join("rotated.json");
+    let (status, stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "rotate",
+            "--transcript",
+            transcript.to_str().unwrap(),
+            "--key-file",
+            key.to_str().unwrap(),
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--threshold",
+            "3",
+            "--parties",
+            "3",
+            "--out",
+            rotated.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        status.success(),
+        "`ceremony rotate` should succeed: {stderr}"
+    );
+    assert!(
+        stdout.contains(&format!("chained from: {digest}")),
+        "rotation chains to the old digest: {stdout:?}"
+    );
+    let t2 = read_json(&rotated);
+    assert_eq!(t2["threshold"], 3);
+    assert_eq!(
+        t2["rotated_from"],
+        digest.as_str(),
+        "new transcript chains to the old digest"
+    );
+
+    // The rotated transcript verifies too.
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "verify",
+            "--transcript",
+            rotated.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "rotated transcript verifies: {stderr}");
+}
+
+#[test]
+fn ceremony_split_accepts_rsa_pkcs1_pem() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = work.join("rsa2048.pem");
+    std::fs::write(&key, RSA2048_PEM).unwrap();
+    let transcript = work.join("transcript.json");
+
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "Shoup-RSA2048-Dealer",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "RSA PEM split should succeed: {stderr}");
+    let t = read_json(&transcript);
+    assert_eq!(t["scheme"], "Shoup-RSA2048-Dealer");
+    assert!(
+        t["commitments"].is_string(),
+        "RSA exposes its Feldman commitment list at transcript level"
+    );
+
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "verify",
+            "--transcript",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "RSA transcript verifies: {stderr}");
+}
+
+#[test]
+fn ceremony_verify_rejects_tampered_transcript_with_exit_code_1() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = write_p256_key(&work);
+    let transcript = work.join("transcript.json");
+
+    let (status, _, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "setup split failed: {stderr}");
+
+    // Tamper the threshold: structurally valid JSON, broken hash chain.
+    let mut t = read_json(&transcript);
+    t["threshold"] = serde_json::json!(3);
+    let tampered = work.join("tampered.json");
+    std::fs::write(&tampered, serde_json::to_string_pretty(&t).unwrap()).unwrap();
+
+    let (status, stdout, _stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "verify",
+            "--transcript",
+            tampered.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(status.code(), Some(1), "tampered transcript exits 1");
+    assert!(
+        stdout.contains("transcript REJECTED"),
+        "human summary flags rejection: {stdout:?}"
+    );
+
+    // --json form: same exit code, structured verdict.
+    let (status, stdout, _stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "verify",
+            "--json",
+            "--transcript",
+            tampered.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        status.code(),
+        Some(1),
+        "tampered transcript exits 1 in JSON mode"
+    );
+    let verdict =
+        serde_json::from_str::<serde_json::Value>(stdout.trim()).expect("verdict is JSON");
+    assert_eq!(verdict["valid"], false);
+    assert!(
+        verdict["error"].as_str().unwrap().contains("mismatch"),
+        "digest mismatch surfaced: {verdict}"
+    );
+}
+
+#[test]
+fn ceremony_split_unknown_scheme_exits_nonzero() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = write_p256_key(&work);
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-SIGN",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            work.join("t.json").to_str().unwrap(),
+        ],
+    );
+    assert!(!status.success(), "unknown scheme must fail");
+    assert!(
+        stderr.contains("unknown dealer scheme"),
+        "expected unknown-scheme message, got: {stderr:?}"
+    );
+}
+
+#[test]
+fn ceremony_split_bad_key_material_maps_driver_error() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let short_key = work.join("short.bin");
+    std::fs::write(&short_key, vec![0x11u8; 31]).unwrap();
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--key-file",
+            short_key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            work.join("t.json").to_str().unwrap(),
+        ],
+    );
+    assert!(!status.success(), "wrong-length key material must fail");
+    assert!(
+        stderr.contains("key material rejected"),
+        "library error surfaced verbatim, got: {stderr:?}"
+    );
+}
+
+#[test]
+fn ceremony_rotate_rejects_party_count_change() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = write_p256_key(&work);
+    let transcript = work.join("transcript.json");
+    let (status, _, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "setup split failed: {stderr}");
+
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "rotate",
+            "--transcript",
+            transcript.to_str().unwrap(),
+            "--key-file",
+            key.to_str().unwrap(),
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--threshold",
+            "2",
+            "--parties",
+            "5",
+            "--out",
+            work.join("rotated.json").to_str().unwrap(),
+        ],
+    );
+    assert!(!status.success(), "roster change must fail");
+    assert!(
+        stderr.contains("rotation keeps the source roster"),
+        "expected roster message, got: {stderr:?}"
+    );
+}
+
+#[test]
+fn ceremony_shares_dir_reports_pending_share_delivery() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = write_p256_key(&work);
+    let shares = work.join("shares");
+    let (status, _stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            work.join("t.json").to_str().unwrap(),
+            "--shares-dir",
+            shares.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        !status.success(),
+        "--shares-dir must fail loudly while share delivery is pending"
+    );
+    assert!(
+        stderr.contains("--shares-dir is not available yet"),
+        "capability boundary stated, got: {stderr:?}"
+    );
+    assert!(
+        !shares.exists(),
+        "no share directory must be created when delivery cannot happen"
+    );
+}

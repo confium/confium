@@ -9,7 +9,7 @@ homepage.workspace = true
 categories = ["cryptography", "authentication"]
 readme = "README.md"
 repository.workspace = true
-keywords = ["crypto", "cli", "threshold", "confium"]
+keywords = ["crypto", "cli", "threshold", "ceremony", "confium"]
 description = "Command-line interface for the Confium threshold cryptography framework"
 documentation = "https://docs.rs/confium-cli"
 
@@ -25,6 +25,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 confium-registry = { workspace = true }
 # Product surfaces reachable from the CLI umbrellas.
+confium-ceremony = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
 confium-tc-gg18 = { workspace = true }
 confium-transparency = { workspace = true }
@@ -34,6 +35,10 @@ confium-signatif = { workspace = true }
 confium-privacy = { workspace = true }
 ed25519-dalek = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa"] }
+# RSA PKCS#1 PEM parsing for `ceremony split --key-file` on the Shoup
+# RSA dealer schemes (same 0.10 line confium-tc-rsa uses).
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+zeroize = { workspace = true }
 clap = { workspace = true }
 clap_complete = "4"
 hex = { workspace = true }
