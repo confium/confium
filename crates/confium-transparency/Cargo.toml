@@ -27,11 +27,20 @@ sha2 = { workspace = true }
 subtle = { workspace = true }
 hex = { workspace = true }
 ureq = { workspace = true, optional = true }
+# Checkpoint signing: Ed25519 is the always-on classical baseline (pure
+# Rust, no_std-capable — the wasm/minimal story above is unaffected);
+# ML-DSA (FIPS 204) is opt-in via the `ml-dsa` feature.
+ed25519-dalek = { workspace = true }
+ml-dsa = { workspace = true, optional = true }
+rand_core = { workspace = true }
 
 [features]
 # Calendar-server HTTP (ureq): off by default so wasm32 and minimal
 # builds stay dependency-free.
 calendar = ["ureq"]
+# ML-DSA-65/87 (FIPS 204) checkpoint signing. Off by default so
+# minimal builds keep the dependency surface classical.
+ml-dsa = ["dep:ml-dsa"]
 
 [dev-dependencies]
 tokio = { workspace = true }

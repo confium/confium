@@ -22,3 +22,9 @@ pub use manifest::{
 };
 pub use output::{OutputError, OutputPaths, paths_for, sha256_of_file, write_tree};
 pub use sign::{SignError, sign_manifest};
+
+/// ML-DSA (FIPS 204) release-manifest signing — re-exports from the
+/// `confium-transparency` checkpoint module behind the `ml-dsa`
+/// feature, plus this crate's [`sign::ManifestSignature`] carrier.
+#[cfg(feature = "ml-dsa")]
+pub use sign::{ManifestSignature, sign_manifest_ml_dsa, verify_manifest_signature};

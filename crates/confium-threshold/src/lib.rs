@@ -36,6 +36,19 @@ pub use confium_tc_frost_ed25519 as frost_ed25519;
 /// FROST over Ed448.
 pub use confium_tc_frost_ed448 as frost_ed448;
 
+#[cfg(feature = "frost-ml-dsa-65")]
+/// Threshold ML-DSA-65 (FIPS 204, category 3) — research scheme,
+/// opt-in and excluded from `full` (same policy as the
+/// `slh-dsa-research` feature): dealer-shared and in-process T-of-N
+/// signing with no production claims.
+pub use confium_tc_frost_ml_dsa_65 as frost_ml_dsa_65;
+
+#[cfg(feature = "frost-ml-dsa-87")]
+/// Threshold ML-DSA-87 (FIPS 204, category 5) — research scheme,
+/// opt-in and excluded from `full` (same policy as the
+/// `slh-dsa-research` feature).
+pub use confium_tc_frost_ml_dsa_87 as frost_ml_dsa_87;
+
 #[cfg(feature = "composite")]
 /// RFC 9980 composite threshold signatures (ML-DSA-87+Ed448).
 pub use confium_composite_threshold as composite;

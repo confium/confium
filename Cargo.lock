@@ -1603,6 +1603,7 @@ dependencies = [
  "confium-composite",
  "confium-oidc",
  "confium-threshold",
+ "ml-dsa",
 ]
 
 [[package]]
@@ -1872,6 +1873,7 @@ name = "confium-publish"
 version = "0.10.4"
 dependencies = [
  "clap",
+ "confium-transparency",
  "hex",
  "libloading 0.9.1",
  "serde",
@@ -2322,6 +2324,8 @@ dependencies = [
  "confium-tc-elgamal-p256",
  "confium-tc-frost-ed25519",
  "confium-tc-frost-ed448",
+ "confium-tc-frost-ml-dsa-65",
+ "confium-tc-frost-ml-dsa-87",
  "confium-tc-frost-p256",
  "confium-tc-gg18",
  "confium-tc-keys",
@@ -2348,9 +2352,12 @@ name = "confium-transparency"
 version = "0.10.4"
 dependencies = [
  "criterion",
+ "ed25519-dalek",
  "hex",
  "jiff 1.1.1",
+ "ml-dsa",
  "proptest",
+ "rand_core 0.6.4",
  "serde",
  "serde_json",
  "sha2 0.11.3",

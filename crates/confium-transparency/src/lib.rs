@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)] // TODO: document before 1.0
 
+pub mod checkpoint;
 pub mod entry;
 pub mod ers;
 pub mod merkle;
@@ -44,6 +45,7 @@ pub mod witness;
 #[cfg(test)]
 mod props;
 
+pub use checkpoint::{CheckpointAlgorithm, CheckpointError, CheckpointSigner, checkpoint_bytes};
 pub use entry::*;
 pub use merkle::*;
 pub use proof::*;

@@ -27,6 +27,13 @@ composite = ["dep:confium-composite-threshold"]
 bls = ["dep:confium-tc-bls"]
 elgamal-p256 = ["dep:confium-tc-elgamal-p256"]
 rsa = ["dep:confium-tc-rsa"]
+# Research-grade threshold ML-DSA (FIPS 204): opt-in like
+# `slh-dsa-research` and deliberately NOT part of `full` — these
+# crates carry no production claims (see confium-tc-ml-dsa's
+# SECURITY.md), so binaries must never inherit them through a blanket
+# feature.
+frost-ml-dsa-65 = ["dep:confium-tc-frost-ml-dsa-65"]
+frost-ml-dsa-87 = ["dep:confium-tc-frost-ml-dsa-87"]
 # Research crates are opt-in and deliberately NOT part of `full`: they
 # carry no production claims (see each crate's SECURITY.md), so binaries
 # must never inherit them through a blanket feature.
@@ -48,6 +55,8 @@ confium-tc-gg18 = { workspace = true, optional = true }
 confium-tc-frost-p256 = { workspace = true, optional = true }
 confium-tc-frost-ed25519 = { workspace = true, optional = true }
 confium-tc-frost-ed448 = { workspace = true, optional = true }
+confium-tc-frost-ml-dsa-65 = { workspace = true, optional = true }
+confium-tc-frost-ml-dsa-87 = { workspace = true, optional = true }
 confium-composite-threshold = { workspace = true, optional = true }
 confium-tc-bls = { workspace = true, optional = true }
 confium-tc-elgamal-p256 = { workspace = true, optional = true }
