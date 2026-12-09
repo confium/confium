@@ -19,6 +19,9 @@ parsing = []
 delegation = []
 cms = []
 xmldsig = []
+# Post-quantum algorithm support (RFC 9881 / RFC 9909 SPKI+CSR, RFC 9882 CMS).
+ml-dsa-pki = ["dep:ml-dsa", "dep:rand_core"]
+slh-dsa-pki = ["dep:slh-dsa", "dep:rand_core"]
 # Product-surface expansions (optional adapters).
 pkcs11-server = ["dep:confium-pkcs11-server"]
 openssl-provider = ["dep:confium-openssl-provider"]
@@ -26,7 +29,7 @@ jce-provider = ["dep:confium-jce-provider"]
 tls-signer = ["dep:confium-tls-signer"]
 composite = ["dep:confium-composite"]
 attributes = ["dep:confium-attributes"]
-full = ["pkcs11-server", "openssl-provider", "jce-provider", "tls-signer", "composite", "attributes"]
+full = ["pkcs11-server", "openssl-provider", "jce-provider", "tls-signer", "composite", "attributes", "ml-dsa-pki", "slh-dsa-pki"]
 
 
 [package.metadata.docs.rs]
@@ -42,6 +45,9 @@ der = { workspace = true }
 jiff = { workspace = true }
 data-encoding = { workspace = true }
 sha2 = { workspace = true }
+ml-dsa = { workspace = true, optional = true }
+slh-dsa = { workspace = true, optional = true }
+rand_core = { workspace = true, optional = true }
 
 confium-pkcs11-server = { workspace = true, optional = true }
 confium-openssl-provider = { workspace = true, optional = true }
