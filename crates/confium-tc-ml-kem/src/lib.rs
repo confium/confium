@@ -1,124 +1,154 @@
-//! Threshold ML-KEM (FIPS 203) — research prototype.
+//! Threshold ML-KEM (FIPS 203) — dealer sharing and T-of-N
+//! **controlled** decapsulation for Confium. Research crate.
 //!
-//! **No production-quality threshold ML-KEM exists today.** This crate
-//! is a research prototype. Production use requires academic collaborator
-//! engagement (see `TODO.roadmap/26`).
+//! A parameterised implementation of dealer-based sharing of an ML-KEM
+//! decapsulation key and T-of-N controlled decapsulation for
+//! ML-KEM-512, ML-KEM-768, and ML-KEM-1024, registered with the
+//! [`confium_tc`] link-time scheme registry under six names:
 //!
-//! Research questions:
-//! - Proactive share refresh for lattice schemes
-//! - Threshold decryption ceremony with audit trail
-//! - Re-encryption for quorum composition changes
-//! - Composition with AEAD for symmetric encryption
-//! - Cross-tier re-encryption (IA → BIML without plaintext exposure)
+//! | Name | Kind | Produces |
+//! |------|------|----------|
+//! | `Threshold-ML-KEM-512` | `Kem` | 32-byte shared secret |
+//! | `Threshold-ML-KEM-512-DEALER` | `Dkg` | per-party share + encapsulation key |
+//! | `Threshold-ML-KEM-768` | `Kem` | 32-byte shared secret |
+//! | `Threshold-ML-KEM-768-DEALER` | `Dkg` | per-party share + encapsulation key |
+//! | `Threshold-ML-KEM-1024` | `Kem` | 32-byte shared secret |
+//! | `Threshold-ML-KEM-1024-DEALER` | `Dkg` | per-party share + encapsulation key |
+//!
+//! ML-KEM-768+X25519 and ML-KEM-1024+X448 are the RNP 0.19 hybrid KEMs;
+//! this crate covers the ML-KEM component (hybrid composition is out of
+//! scope).
+//!
+//! # What this crate is — and is not
+//!
+//! **It provides T-of-N control, not T-of-N computation.** The dealer
+//! Shamir-splits the decapsulation seed so that no coalition below the
+//! threshold can decapsulate: any T verified shares reconstruct the
+//! seed in memory, the standard `ml-kem` decapsulation runs, and the
+//! seed is zeroized. Custody of the key is distributed, availability is
+//! quorum-gated, and below-threshold decapsulation is impossible.
+//!
+//! **It is not an MPC threshold KEM.** The combiner — and, in the
+//! all-to-all driver model, every participant of a decapsulation
+//! ceremony — transiently holds the full reconstructed seed in memory.
+//! A construction where no party ever sees the secret would require
+//! running the Fujisaki–Okamoto transform (the hashing of `m ‖ h`, the
+//! re-encryption equality check, the implicit-rejection select) under
+//! a masking/MPC protocol over secret-shared values. That is
+//! substantially larger protocol work, is tracked as future research
+//! (see `TODO.roadmap/26`), and is explicitly **not** claimed here.
+//! [`crate::SECURITY`] is the authoritative statement of this boundary.
+//!
+//! # Layout
+//!
+//! - [`params`] — the FIPS 203 parameter sets and their byte sizes.
+//! - [`gf`], [`shamir`] — GF(2^8) arithmetic and byte-wise Shamir
+//!   sharing (information-theoretic, like XOR-Lagrange schemes).
+//! - [`kem`] — the standard FIPS 203 operations via the RustCrypto
+//!   `ml-kem` crate: standard byte encodings in, standard byte
+//!   encodings out.
+//! - [`dealer`] — Shamir sharing of an existing decapsulation seed with
+//!   domain-separated SHAKE256 per-party commitments and the
+//!   `CMKEM` share-blob wire format.
+//! - [`session`], [`dkg`] — the framework-registry decapsulation and
+//!   dealer-ceremony sessions.
+//! - [`scheme`] — the six `TcScheme` registrations.
+//! - [`inprocess`] — [`keygen`](inprocess::keygen),
+//!   [`dealer_keygen`](inprocess::dealer_keygen),
+//!   [`encapsulate`](inprocess::encapsulate), and
+//!   [`threshold_decapsulate`](inprocess::threshold_decapsulate)
+//!   convenience drivers.
+//!
+//! # Example
+//!
+//! ```
+//! use confium_tc_ml_kem::inprocess;
+//! use confium_tc_ml_kem::params::ParameterSet;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let params = ParameterSet::MlKem768;
+//!
+//! // Standard keygen: the keypair every ML-KEM implementation knows.
+//! let keypair = inprocess::keygen(params)?;
+//!
+//! // Dealer: 2-of-3 sharing of the existing decapsulation seed.
+//! let mut seed = keypair.decapsulation_seed.clone();
+//! let output = inprocess::dealer_keygen(&seed, params, 2, 3)?;
+//! inprocess::zeroize_seed(&mut seed);
+//!
+//! // Anyone encapsulates against the standard encapsulation key.
+//! let (ciphertext, shared) = inprocess::encapsulate(
+//!     params,
+//!     &output.encapsulation_key,
+//! )?;
+//!
+//! // Any 2 of the 3 parties decapsulate; the secret matches the
+//! // encapsulator's.
+//! let recovered = inprocess::threshold_decapsulate(
+//!     &output.shares[..2],
+//!     2,
+//!     &ciphertext,
+//! )?;
+//! assert_eq!(recovered, shared);
+//! # Ok(())
+//! # }
+//! ```
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![warn(missing_docs)]
 
-use serde::{Deserialize, Serialize};
+pub mod dealer;
+pub mod dkg;
+pub mod error;
+pub mod gf;
+pub mod hash;
+pub mod inprocess;
+pub mod kem;
+pub mod params;
+pub mod scheme;
+pub mod session;
+pub mod shamir;
 
-/// ML-KEM parameter sets (FIPS 203).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ParameterSet {
-    /// ML-KEM-512 (NIST Level 1 / AES-128 equivalent).
-    MlKem512,
-    /// ML-KEM-768 (NIST Level 3 / AES-192 equivalent). Recommended default.
-    MlKem768,
-    /// ML-KEM-1024 (NIST Level 5 / AES-256 equivalent).
-    MlKem1024,
-}
+pub use crate::dealer::{DealerOutput, PartyShare, SHARE_MAGIC, SHARE_VERSION};
+pub use crate::error::{Error, ML_KEM_ERROR_BASE, Result};
+pub use crate::params::{ParameterSet, SEED_SIZE, SHARED_SECRET_SIZE};
+pub use crate::scheme::{
+    ThresholdMlKem512, ThresholdMlKem512Dealer, ThresholdMlKem768, ThresholdMlKem768Dealer,
+    ThresholdMlKem1024, ThresholdMlKem1024Dealer,
+};
 
-impl ParameterSet {
-    /// Public key size in bytes for this parameter set.
-    pub fn public_key_size(&self) -> usize {
-        match self {
-            ParameterSet::MlKem512 => 800,
-            ParameterSet::MlKem768 => 1184,
-            ParameterSet::MlKem1024 => 1568,
-        }
-    }
-
-    /// Ciphertext (encapsulated key) size.
-    pub fn ciphertext_size(&self) -> usize {
-        match self {
-            ParameterSet::MlKem512 => 768,
-            ParameterSet::MlKem768 => 1088,
-            ParameterSet::MlKem1024 => 1568,
-        }
-    }
-
-    /// Shared secret size (always 32 bytes).
-    pub fn shared_secret_size(&self) -> usize {
-        32
-    }
-}
-
-/// Threshold ML-KEM public key.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ThresholdPublicKey {
-    /// Parameter set.
-    pub params: ParameterSet,
-    /// Public key bytes.
-    pub bytes: Vec<u8>,
-}
-
-/// Share of the threshold ML-KEM secret key.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Share {
-    /// Parameter set.
-    pub params: ParameterSet,
-    /// Party index.
-    pub party_index: u32,
-    /// Share bytes.
-    pub bytes: Vec<u8>,
-}
-
-/// Errors during threshold ML-KEM operations.
-#[derive(Debug, thiserror::Error)]
-pub enum MlKemError {
-    /// Parameter mismatch.
-    #[error("parameter set mismatch")]
-    ParamMismatch,
-    /// Threshold not met.
-    #[error("threshold not met: have {have}, need {need}")]
-    ThresholdNotMet {
-        /// Have count.
-        have: usize,
-        /// Need count.
-        need: u32,
-    },
-    /// Research-only operation.
-    #[error("operation requires research collaborator engagement: {0}")]
-    ResearchOnly(String),
-}
-
-/// Construct a placeholder public key (research only).
-pub fn placeholder_public_key(params: ParameterSet) -> ThresholdPublicKey {
-    ThresholdPublicKey {
-        params,
-        bytes: vec![0u8; params.public_key_size()],
-    }
-}
+/// Research status, trust assumptions, and the control-vs-computation
+/// analysis for this crate. Mirrors `SECURITY.md` in the repository.
+#[doc = include_str!("../SECURITY.md")]
+#[allow(non_snake_case)]
+pub struct SECURITY;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inprocess as drv;
 
+    /// End-to-end: 2-of-3 with prefix and non-prefix subsets, against a
+    /// key the ml-kem crate itself decapsulates.
     #[test]
-    fn parameter_set_sizes() {
-        assert_eq!(ParameterSet::MlKem512.public_key_size(), 800);
-        assert_eq!(ParameterSet::MlKem768.public_key_size(), 1184);
-        assert_eq!(ParameterSet::MlKem1024.public_key_size(), 1568);
-    }
+    fn end_to_end_two_of_three_all_subsets() {
+        let params = ParameterSet::MlKem768;
+        let keypair = drv::keygen(params).expect("keygen");
+        let output =
+            drv::dealer_keygen(&keypair.decapsulation_seed, params, 2, 3).expect("dealer ceremony");
 
-    #[test]
-    fn shared_secret_always_32() {
-        for params in [
-            ParameterSet::MlKem512,
-            ParameterSet::MlKem768,
-            ParameterSet::MlKem1024,
-        ] {
-            assert_eq!(params.shared_secret_size(), 32);
+        let (ct, ss) = drv::encapsulate(params, &output.encapsulation_key).expect("encapsulate");
+        // The reference secret: the ml-kem crate's own decapsulation
+        // with the original dk.
+        let reference =
+            crate::kem::decapsulate(params, &keypair.decapsulation_seed, &ct).expect("decapsulate");
+        assert_eq!(reference, ss);
+
+        for subset in [[0usize, 1], [1, 2], [0, 2]] {
+            let blobs: Vec<Vec<u8>> = subset.iter().map(|&i| output.shares[i].clone()).collect();
+            let recovered = drv::threshold_decapsulate(&blobs, 2, &ct).expect("threshold decap");
+            assert_eq!(recovered, ss, "subset {subset:?}");
+            assert_eq!(recovered.len(), SHARED_SECRET_SIZE);
         }
     }
 }

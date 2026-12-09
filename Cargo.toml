@@ -209,6 +209,7 @@ x509-cert = { version = "0.3", features = ["builder"] }
 der = "0.8"
 spki = "0.8"
 ml-dsa = { version = "0.1", features = ["rand_core"] }
+ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
 shake = "0.1"
 typenum = "1.20"
 slh-dsa = { version = "=0.2.0" }
