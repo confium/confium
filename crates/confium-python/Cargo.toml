@@ -16,6 +16,20 @@ readme = "README.md"
 name = "confium"
 crate-type = ["cdylib"]
 
+[features]
+# Threshold-PQC surface (`confium.tc_pqc`): ML-DSA (FIPS 204) threshold
+# signing + verification and ML-KEM (FIPS 203) threshold decapsulation.
+# Off by default to keep the standalone build lean; enable with
+# `maturin develop --features threshold-pqc` (or
+# `maturin build --features threshold-pqc`).
+threshold-pqc = [
+  "dep:confium-tc-ml-dsa",
+  "dep:confium-tc-ml-kem",
+  "dep:ml-dsa",
+  "dep:getrandom",
+  "dep:zeroize",
+]
+
 [dependencies]
 confium-composite = { path = "../confium-composite", version = "0.10.1" }
 confium-transparency = { path = "../confium-transparency", version = "0.10.1" }
@@ -27,6 +41,12 @@ confium-signatif = { path = "../confium-signatif", version = "0.10.1" }
 confium-tc-elgamal-p256 = { path = "../confium-tc-elgamal-p256", version = "0.10.1" }
 confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.1" }
 confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.1" }
+# Optional threshold-PQC surface (behind the `threshold-pqc` feature).
+confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.1", optional = true }
+confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.1", optional = true }
+ml-dsa = { version = "0.1", optional = true }
+getrandom = { version = "0.4", features = ["sys_rng"], optional = true }
+zeroize = { version = "1", optional = true }
 pyo3 = { version = "0.29", features = ["extension-module", "abi3-py310"] }
 serde_json = "1"
 sha2 = "0.10"

@@ -1727,9 +1727,14 @@ dependencies = [
  "confium-tc-cmp20",
  "confium-tc-frost-p256",
  "confium-tc-gg18",
+ "confium-tc-ml-dsa",
+ "confium-tc-ml-kem",
+ "getrandom 0.4.4",
+ "ml-dsa",
  "napi",
  "napi-build",
  "napi-derive",
+ "zeroize",
 ]
 
 [[package]]
@@ -2418,6 +2423,7 @@ dependencies = [
  "hex",
  "jiff 1.1.1",
  "js-sys",
+ "ml-dsa",
  "p256",
  "rand_core 0.6.4",
  "serde",

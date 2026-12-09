@@ -140,9 +140,60 @@ fn compute_leaf_hash_round_trips_through_inclusion_proof() {
     let tree = MerkleTree::new();
     let artifact_hash = [0x42u8; 32];
     let seq = tree.append(&artifact_hash).unwrap();
-    let _leaf_hash = compute_leaf_hash(seq as u64, 0.0, &artifact_hash);
+    let _leaf_hash = compute_leaf_hash(seq, 0.0, &artifact_hash);
     let _proof = tree.inclusion_proof(seq).unwrap();
     // For a 1-leaf tree, root == hash_leaf(entry_hash) == leaf_hash.
     // The helpers compile and link; deeper round-trip is exercised in
     // the Rust-side transparency integration tests.
+}
+
+// ---------------------------------------------------------------------------
+// threshold-pqc (ML-DSA verifier) — behind the `threshold-pqc` feature.
+// The fixture signature is produced by the ml-dsa crate's deterministic
+// signer with a fixed seed, so the vector is reproducible everywhere.
+// ---------------------------------------------------------------------------
+
+#[cfg(feature = "threshold-pqc")]
+#[wasm_bindgen_test]
+fn ml_dsa_verifier_accepts_valid_fixture_and_rejects_tampering() {
+    use ml_dsa::signature::{Keypair as _, Signer as _};
+    use ml_dsa::{MlDsa65, SigningKey};
+
+    // Deterministic fixture: keypair + signature from a fixed seed. The
+    // `Signer` impl signs with the empty context — the same convention
+    // `MlDsaVerifier::verify` checks against.
+    let ssk = SigningKey::<MlDsa65>::from_seed(&[0x5au8; 32].into());
+    let vk = ssk.verifying_key();
+    let message = b"bindings-pqc wasm fixture";
+    let signature_bytes = ssk.sign(message).encode().to_vec();
+    let public_key = vk.encode().to_vec();
+
+    let verifier = confium_wasm::MlDsaVerifier::new("ML-DSA-65").expect("constructor");
+    assert!(
+        verifier
+            .verify(&public_key, message, &signature_bytes)
+            .expect("verify"),
+        "valid fixture signature must verify"
+    );
+
+    // Tampered message must NOT verify (false, not an error).
+    assert!(
+        !verifier
+            .verify(&public_key, b"tampered", &signature_bytes)
+            .expect("verify"),
+        "tampered message must fail verification"
+    );
+
+    // Wrong-length key must be an error, not a panic.
+    assert!(
+        verifier
+            .verify(&[0u8; 8], message, &signature_bytes)
+            .is_err()
+    );
+}
+
+#[cfg(feature = "threshold-pqc")]
+#[wasm_bindgen_test]
+fn ml_dsa_verifier_rejects_unknown_parameter_set() {
+    assert!(confium_wasm::MlDsaVerifier::new("ML-DSA-99").is_err());
 }

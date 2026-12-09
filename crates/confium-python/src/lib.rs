@@ -8,6 +8,11 @@
 //!
 //! Built-in verifiers cover Ed25519 and ECDSA-P256. ML-DSA / SLH-DSA
 //! will land alongside the upstream Rust verifiers.
+//!
+//! With the `threshold-pqc` feature (default OFF), an additional
+//! `confium.tc_pqc` submodule exposes threshold ML-DSA (FIPS 204)
+//! dealer keygen + T-of-N signing + standard verification and threshold
+//! ML-KEM (FIPS 203) decapsulation.
 
 // PyO3 0.22's `#[pymethods]` and `#[pymodule]` macros emit unsafe-op-
 // in-unsafe-fn under edition 2024. The macro output is correct; the
@@ -30,6 +35,8 @@ pub mod ots;
 pub mod pki;
 pub mod signatif;
 pub mod tc;
+#[cfg(feature = "threshold-pqc")]
+pub mod tc_pqc;
 pub mod transparency;
 pub mod version;
 pub mod xmldsig;
@@ -50,6 +57,8 @@ fn confium(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     pki::register_module(py, m)?;
     signatif::register_module(py, m)?;
     tc::register_module(py, m)?;
+    #[cfg(feature = "threshold-pqc")]
+    tc_pqc::register_module(py, m)?;
     transparency::register_module(py, m)?;
     xmldsig::register_module(py, m)?;
 
