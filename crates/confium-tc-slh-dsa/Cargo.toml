@@ -1,0 +1,40 @@
+[package]
+name = "confium-tc-slh-dsa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Threshold SLH-DSA (FIPS 205) research prototype — dealer sharing of the signing seed and T-of-N controlled signing for SLH-DSA-SHAKE-128s/128f"
+documentation = "https://docs.rs/confium-tc-slh-dsa"
+keywords = ["crypto", "slh-dsa", "sphincs", "pqc", "threshold"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc = { workspace = true }
+getrandom = { workspace = true }
+inventory = { workspace = true }
+rand_core = { workspace = true }
+serde = { workspace = true }
+shake = { workspace = true }
+slh-dsa = { workspace = true, features = ["zeroize"] }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+slh-dsa = { workspace = true, features = ["zeroize"] }
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.cargo-machete]
+# `inventory` is consumed by register_tc_scheme! via absolute path
+# `::inventory::submit!` — no `use inventory` in source.
+ignored = ["inventory"]

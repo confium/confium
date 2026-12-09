@@ -52,6 +52,7 @@ members = [
     "crates/confium-tc-keys",
     "crates/confium-tc-ml-dsa",
     "crates/confium-tc-ml-kem",
+    "crates/confium-tc-slh-dsa",
     "crates/confium-test-harness",
     "crates/confium-tls-signer",
     "crates/confium-transparency",
@@ -135,6 +136,7 @@ confium-tc-frost-p256 = { path = "crates/confium-tc-frost-p256", version = "0.10
 confium-tc-gg18 = { path = "crates/confium-tc-gg18", version = "0.10.3" }
 confium-tc-ml-dsa = { path = "crates/confium-tc-ml-dsa", version = "0.10.3" }
 confium-tc-ml-kem = { path = "crates/confium-tc-ml-kem", version = "0.10.3" }
+confium-tc-slh-dsa = { path = "crates/confium-tc-slh-dsa", version = "0.10.3" }
 confium-tc-rsa = { path = "crates/confium-tc-rsa", version = "0.10.3" }
 confium-test-harness = { path = "crates/confium-test-harness", version = "0.10.3" }
 confium-tls-signer = { path = "crates/confium-tls-signer", version = "0.10.3" }

@@ -52,6 +52,19 @@ pub use confium_tc_elgamal_p256 as elgamal_p256;
 /// Shoup threshold RSA for existing keys.
 pub use confium_tc_rsa as rsa;
 
+#[cfg(feature = "slh-dsa-research")]
+/// Threshold SLH-DSA (FIPS 205) research prototype — dealer-shared
+/// seed, T-of-N **controlled** signing.
+///
+/// Opt-in and deliberately excluded from `full`: this crate is
+/// research-grade (no production claims, not audited — see its
+/// `SECURITY.md`). It provides T-of-N *control* over an SLH-DSA key,
+/// not distributed signing: the combiner transiently holds the
+/// reconstructed seed and the signing cost is identical to
+/// single-holder SLH-DSA. Production binaries must never inherit it
+/// through a blanket feature.
+pub use confium_tc_slh_dsa as slh_dsa_research;
+
 #[cfg(feature = "coordinator")]
 /// Multi-round orchestration coordinator.
 pub use confium_coordinator as coordinator;

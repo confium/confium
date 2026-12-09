@@ -2223,6 +2223,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-tc-slh-dsa"
+version = "0.10.3"
+dependencies = [
+ "confium-tc",
+ "getrandom 0.4.4",
+ "inventory",
+ "rand_core 0.6.4",
+ "serde",
+ "shake",
+ "slh-dsa",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "confium-test-harness"
 version = "0.10.3"
 dependencies = [
@@ -2253,6 +2268,7 @@ dependencies = [
  "confium-tc-gg18",
  "confium-tc-keys",
  "confium-tc-rsa",
+ "confium-tc-slh-dsa",
 ]
 
 [[package]]
@@ -6586,6 +6602,7 @@ dependencies = [
  "signature",
  "typenum",
  "zerocopy",
+ "zeroize",
 ]
 
 [[package]]
