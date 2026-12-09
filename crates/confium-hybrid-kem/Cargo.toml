@@ -1,0 +1,58 @@
+[package]
+name = "confium-hybrid-kem"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "PQ/T hybrid KEM combiners per draft-irtf-cfrg-concrete-hybrid-kems (CG framework): ML-KEM-768+X25519, ML-KEM-768+P-256, ML-KEM-1024+P-384, ML-KEM-1024+P-521, with threshold variants"
+documentation = "https://docs.rs/confium-hybrid-kem"
+keywords = ["crypto", "threshold", "kem", "hybrid", "post-quantum"]
+
+[features]
+default = ["x25519", "p256", "p384", "p521"]
+# Each instance is gated by its traditional-component feature. The
+# X25519/P-256/P-384 features also switch on the matching curve in
+# `confium-tc-ecdh` (its one-shot DH and threshold agreement are the
+# traditional-side drivers); P-521 has no `confium-tc-ecdh` support yet
+# and runs entirely on the `p521` crate (see the README).
+x25519 = ["confium-tc-ecdh/x25519"]
+p256 = ["confium-tc-ecdh/p256", "dep:p256", "dep:elliptic-curve"]
+p384 = ["confium-tc-ecdh/p384", "dep:p384", "dep:elliptic-curve"]
+p521 = ["dep:p521", "dep:elliptic-curve"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+# The traditional-component drivers. `confium-tc-ecdh` is inherited
+# with its workspace defaults (all four curves), so the matching curve
+# feature always exists for the instances backed by it; this crate's
+# own features gate which instances are compiled.
+confium-tc-ecdh = { workspace = true }
+confium-tc-ml-kem = { workspace = true }
+ml-kem = { workspace = true }
+sha3 = { workspace = true }
+shake = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+getrandom = { workspace = true }
+# P-curve group arithmetic for the element encodings the combiner
+# consumes (uncompressed SEC1); the one-shot DH itself goes through
+# `confium-tc-ecdh` where that curve is supported.
+p256 = { workspace = true, optional = true, features = ["arithmetic"] }
+p384 = { workspace = true, optional = true, features = ["arithmetic"] }
+p521 = { workspace = true, optional = true, features = ["arithmetic"] }
+elliptic-curve = { workspace = true, optional = true, features = ["sec1"] }
+
+[dev-dependencies]
+hex = { workspace = true }
+x25519-dalek = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]
