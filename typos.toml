@@ -68,3 +68,7 @@ HashiCorp  = "HashiCorp"
 Certificat = "Certificat"
 COSE       = "COSE"
 GOST       = "GOST"
+# Markdown (generated changelogs quote commit messages verbatim, so
+# identifier fragments like "ss_ba" in a rename message surface here).
+[type.md.extend-words]
+ba = "ba"
