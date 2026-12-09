@@ -141,11 +141,13 @@ pub struct CeremonySplitArgs {
     /// Write the transcript JSON here.
     #[arg(long)]
     pub out: std::path::PathBuf,
-    /// Directory to receive one share blob per party (`p0.share`,
-    /// `p1.share`, …). Not yet available: `confium-ceremony` hashes
-    /// the share blobs into the transcript and discards them, so the
-    /// CLI has no blobs to deliver; supplying this flag reports the
-    /// gap and exits non-zero. Key and share files must be 0600.
+    /// Directory to receive one share blob per party, written as
+    /// `<party-index>-<party-id>.share` (e.g. `1-p0.share`, `2-p1.share`,
+    /// …); created if missing. Each blob is exactly the bytes whose
+    /// SHA-256 digest the transcript records in `share_deliveries`, so
+    /// every delivered file can be checked against the transcript.
+    /// Share files are set to 0600 on Unix (other targets: restrict
+    /// them externally).
     #[arg(long)]
     pub shares_dir: Option<std::path::PathBuf>,
 }
@@ -201,8 +203,10 @@ pub struct CeremonyRotateArgs {
     /// Write the new transcript JSON here.
     #[arg(long)]
     pub out: std::path::PathBuf,
-    /// Directory to receive the new share blobs. Same pending-API
-    /// status as `split --shares-dir`.
+    /// Directory to receive the new share blobs, named and
+    /// permissioned like `split --shares-dir`
+    /// (`<party-index>-<party-id>.share`, 0600 on Unix); created if
+    /// missing.
     #[arg(long)]
     pub shares_dir: Option<std::path::PathBuf>,
 }

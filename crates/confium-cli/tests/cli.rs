@@ -9,6 +9,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 /// Run the CLI binary with the given home + (optional) registry dir,
@@ -811,12 +812,13 @@ fn ceremony_rotate_rejects_party_count_change() {
 }
 
 #[test]
-fn ceremony_shares_dir_reports_pending_share_delivery() {
+fn ceremony_split_shares_dir_delivers_transcript_digest_blobs() {
     let home = TempDir::new().unwrap();
     let work = home.path().to_path_buf();
     let key = write_p256_key(&work);
     let shares = work.join("shares");
-    let (status, _stdout, stderr) = run(
+    let transcript = work.join("t.json");
+    let (status, stdout, stderr) = run(
         &work,
         None,
         &[
@@ -831,21 +833,123 @@ fn ceremony_shares_dir_reports_pending_share_delivery() {
             "--parties",
             "3",
             "--out",
-            work.join("t.json").to_str().unwrap(),
+            transcript.to_str().unwrap(),
             "--shares-dir",
             shares.to_str().unwrap(),
         ],
     );
     assert!(
-        !status.success(),
-        "--shares-dir must fail loudly while share delivery is pending"
+        status.success(),
+        "split with --shares-dir succeeds: {stderr}"
     );
     assert!(
-        stderr.contains("--shares-dir is not available yet"),
-        "capability boundary stated, got: {stderr:?}"
+        stdout.contains("shares delivered to"),
+        "delivery summary shown: {stdout:?}"
+    );
+
+    let t = read_json(&transcript);
+    let deliveries = t["share_deliveries"].as_array().unwrap();
+    assert_eq!(deliveries.len(), 3, "one delivery per party");
+    for delivery in deliveries {
+        let party = delivery["party"].as_str().unwrap();
+        let index = delivery["party_index"].as_u64().unwrap();
+        let path = shares.join(format!("{index}-{party}.share"));
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|e| panic!("share file {}: {e}", path.display()));
+        assert!(!bytes.is_empty(), "{} is empty", path.display());
+        assert_eq!(
+            hex::encode(Sha256::digest(&bytes)),
+            delivery["share_digest"].as_str().unwrap(),
+            "delivered blob must hash to the transcript's recorded digest for {party}"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path)
+                .unwrap_or_else(|e| panic!("stat {}: {e}", path.display()))
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600, "{} must be 0600", path.display());
+        }
+    }
+}
+
+#[test]
+fn ceremony_rotate_shares_dir_delivers_chained_digest_blobs() {
+    let home = TempDir::new().unwrap();
+    let work = home.path().to_path_buf();
+    let key = write_p256_key(&work);
+    let transcript = work.join("transcript.json");
+    let (status, _, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "split",
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--key-file",
+            key.to_str().unwrap(),
+            "--threshold",
+            "2",
+            "--parties",
+            "3",
+            "--out",
+            transcript.to_str().unwrap(),
+        ],
+    );
+    assert!(status.success(), "setup split failed: {stderr}");
+
+    let shares = work.join("rotated-shares");
+    let rotated = work.join("rotated.json");
+    let (status, stdout, stderr) = run(
+        &work,
+        None,
+        &[
+            "ceremony",
+            "rotate",
+            "--transcript",
+            transcript.to_str().unwrap(),
+            "--key-file",
+            key.to_str().unwrap(),
+            "--scheme",
+            "CMP20-ECDSA-P256-Dealer",
+            "--threshold",
+            "3",
+            "--parties",
+            "3",
+            "--out",
+            rotated.to_str().unwrap(),
+            "--shares-dir",
+            shares.to_str().unwrap(),
+        ],
     );
     assert!(
-        !shares.exists(),
-        "no share directory must be created when delivery cannot happen"
+        status.success(),
+        "rotate with --shares-dir succeeds: {stderr}"
     );
+    assert!(
+        stdout.contains("shares delivered to"),
+        "delivery summary shown: {stdout:?}"
+    );
+
+    let source = read_json(&transcript);
+    let new = read_json(&rotated);
+    assert_eq!(
+        new["rotated_from"].as_str().unwrap(),
+        source["digest"].as_str().unwrap(),
+        "rotation must chain to the source digest"
+    );
+    for delivery in new["share_deliveries"].as_array().unwrap() {
+        let party = delivery["party"].as_str().unwrap();
+        let index = delivery["party_index"].as_u64().unwrap();
+        let path = shares.join(format!("{index}-{party}.share"));
+        let bytes =
+            std::fs::read(&path).unwrap_or_else(|e| panic!("share file {}: {e}", path.display()));
+        assert_eq!(
+            hex::encode(Sha256::digest(&bytes)),
+            delivery["share_digest"].as_str().unwrap(),
+            "delivered blob must hash to the rotated transcript's recorded digest for {party}"
+        );
+    }
 }
