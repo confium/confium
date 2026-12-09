@@ -13,6 +13,7 @@
 //   2. Create `commands/<name>.rs` exposing `pub fn run(args: ...)`.
 //   3. Declare the module here.
 
+pub mod ceremony;
 pub mod common;
 pub mod completions;
 pub mod config;

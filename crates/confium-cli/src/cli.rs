@@ -81,6 +81,138 @@ pub enum Commands {
     /// Verification operations (composite, inclusion, cert-chain).
     #[command(name = "verify", subcommand)]
     Verify(VerifyCommand),
+
+    /// Auditable dealer ceremonies (split, verify, attest, rotate).
+    #[command(name = "ceremony", subcommand)]
+    Ceremony(CeremonyCommand),
+}
+
+/// Subcommands under `confium ceremony`.
+///
+/// Thin driver over `confium-ceremony`: every cryptographic operation
+/// (split, hash-chain verification, destruction attestation, rotation)
+/// is performed by `confium_ceremony::Ceremony`; the CLI handles file
+/// I/O, key-format adaptation, and reporting. Share material is never
+/// printed to stdout — shares land in files only.
+#[derive(Subcommand, Debug)]
+pub enum CeremonyCommand {
+    /// Show version and component crate info.
+    Version,
+    /// Split source key material with a dealer ceremony and write the
+    /// auditable transcript JSON. The transcript records share digests
+    /// only — it is safe to archive and publish.
+    Split(CeremonySplitArgs),
+    /// Verify a ceremony transcript: re-derives the hash chain and
+    /// re-checks the roster, threshold, and scheme registration.
+    /// Exits 0 when valid, 1 when rejected.
+    Verify(CeremonyVerifyArgs),
+    /// Record that the dealer destroyed the key material of a
+    /// ceremony. Without a dealer key the attestation is hash-bound
+    /// (bookkeeping evidence only); `--keyed-hash-key-file` upgrades
+    /// it to an HMAC-SHA256 binding.
+    Attest(CeremonyAttestArgs),
+    /// Re-split the source key material onto a new scheme and/or
+    /// threshold, chaining the new transcript to the old digest via
+    /// `rotated_from`. The roster is inherited from the source
+    /// transcript; the key buffer is zeroized after the run.
+    Rotate(CeremonyRotateArgs),
+    /// List the supported dealer schemes with their security level and
+    /// the source key-material format each one accepts.
+    Schemes(CeremonySchemesArgs),
+}
+
+/// `confium ceremony split`
+#[derive(Args, Debug)]
+pub struct CeremonySplitArgs {
+    /// Dealer scheme name (see `confium ceremony schemes`).
+    #[arg(long)]
+    pub scheme: String,
+    /// File holding the source key material in the scheme's dealer
+    /// format (see `confium ceremony schemes` for the per-scheme
+    /// format; RSA accepts PKCS#1 PEM).
+    #[arg(long)]
+    pub key_file: std::path::PathBuf,
+    /// Threshold (T in T-of-N).
+    #[arg(long)]
+    pub threshold: u32,
+    /// Party count (N in T-of-N).
+    #[arg(long)]
+    pub parties: u32,
+    /// Write the transcript JSON here.
+    #[arg(long)]
+    pub out: std::path::PathBuf,
+    /// Directory to receive one share blob per party (`p0.share`,
+    /// `p1.share`, …). Not yet available: `confium-ceremony` hashes
+    /// the share blobs into the transcript and discards them, so the
+    /// CLI has no blobs to deliver; supplying this flag reports the
+    /// gap and exits non-zero. Key and share files must be 0600.
+    #[arg(long)]
+    pub shares_dir: Option<std::path::PathBuf>,
+}
+
+/// `confium ceremony verify`
+#[derive(Args, Debug)]
+pub struct CeremonyVerifyArgs {
+    /// Transcript JSON file (from `ceremony split` or `rotate`).
+    #[arg(long)]
+    pub transcript: std::path::PathBuf,
+    /// Print the verdict as JSON instead of a human summary.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `confium ceremony attest`
+#[derive(Args, Debug)]
+pub struct CeremonyAttestArgs {
+    /// Transcript JSON file whose key material was destroyed.
+    #[arg(long)]
+    pub transcript: std::path::PathBuf,
+    /// Write the destruction attestation JSON here.
+    #[arg(long)]
+    pub out: std::path::PathBuf,
+    /// File holding the dealer HMAC-SHA256 key (raw bytes). Upgrades
+    /// the attestation from an unkeyed hash binding to a keyed-hash
+    /// binding; only key holders can then produce or verify it.
+    #[arg(long)]
+    pub keyed_hash_key_file: Option<std::path::PathBuf>,
+}
+
+/// `confium ceremony rotate`
+#[derive(Args, Debug)]
+pub struct CeremonyRotateArgs {
+    /// Current transcript JSON file (must verify; the new transcript
+    /// chains to its digest).
+    #[arg(long)]
+    pub transcript: std::path::PathBuf,
+    /// File holding the NEW scheme's source key material (cross-family
+    /// rotation means the operator supplies the new scheme's key).
+    #[arg(long)]
+    pub key_file: std::path::PathBuf,
+    /// New dealer scheme name (see `confium ceremony schemes`).
+    #[arg(long)]
+    pub scheme: String,
+    /// New threshold (T in T-of-N).
+    #[arg(long)]
+    pub threshold: u32,
+    /// Party count — must equal the source transcript's roster size
+    /// (rotation keeps the roster).
+    #[arg(long)]
+    pub parties: u32,
+    /// Write the new transcript JSON here.
+    #[arg(long)]
+    pub out: std::path::PathBuf,
+    /// Directory to receive the new share blobs. Same pending-API
+    /// status as `split --shares-dir`.
+    #[arg(long)]
+    pub shares_dir: Option<std::path::PathBuf>,
+}
+
+/// `confium ceremony schemes`
+#[derive(Args, Debug)]
+pub struct CeremonySchemesArgs {
+    /// Print the listing as JSON.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Subcommands under `confium threshold`.

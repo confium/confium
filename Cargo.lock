@@ -1355,6 +1355,7 @@ version = "0.10.3"
 dependencies = [
  "clap",
  "clap_complete",
+ "confium-ceremony",
  "confium-composite",
  "confium-pki",
  "confium-privacy",
@@ -1366,10 +1367,12 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "p256",
+ "rsa",
  "serde",
  "serde_json",
  "tempfile",
  "toml",
+ "zeroize",
 ]
 
 [[package]]
