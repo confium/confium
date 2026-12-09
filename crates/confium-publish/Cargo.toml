@@ -33,6 +33,15 @@ snafu = { workspace = true }
 toml = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
+# ML-DSA manifest signing (`ml-dsa` feature): reuses the checkpoint
+# signer/verifier pair from confium-transparency so the registry and
+# the transparency log share one PQC signature story.
+confium-transparency = { workspace = true, optional = true }
 
 [dev-dependencies]
 hex = { workspace = true }
+
+[features]
+# ML-DSA (FIPS 204) release-manifest signing. Off by default: the
+# classical PGP path (`gpg` shell-out) needs no extra dependencies.
+ml-dsa = ["dep:confium-transparency", "confium-transparency/ml-dsa"]

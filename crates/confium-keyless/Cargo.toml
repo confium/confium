@@ -21,6 +21,15 @@ default = ["oidc", "threshold"]
 oidc = ["dep:confium-oidc"]
 threshold = ["dep:confium-threshold"]
 verify = ["dep:confium-composite"]
+# Threshold ML-DSA signing quorum (FIPS 204): research-grade, opt-in,
+# and deliberately NOT part of `full` — the underlying scheme crates
+# carry no production claims (see confium-tc-ml-dsa's SECURITY.md), so
+# binaries must never inherit them through a blanket feature.
+ml-dsa = [
+    "dep:ml-dsa",
+    "confium-threshold/frost-ml-dsa-65",
+    "confium-threshold/frost-ml-dsa-87",
+]
 full = ["oidc", "threshold", "verify"]
 
 [package.metadata.docs.rs]
@@ -31,3 +40,6 @@ rustdoc-args = ["--cfg", "docsrs"]
 confium-oidc = { workspace = true, optional = true }
 confium-threshold = { workspace = true, optional = true }
 confium-composite = { workspace = true, optional = true }
+# Raw FIPS 204 key types for seeding the threshold quorum (`ml-dsa`
+# feature only).
+ml-dsa = { workspace = true, optional = true }

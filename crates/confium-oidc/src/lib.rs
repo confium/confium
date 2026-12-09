@@ -25,6 +25,31 @@
 //! the OIDC identities. See
 //! `docs/architecture/mode-4-keyless-threshold.mdx` for the full
 //! design.
+//!
+//! ## Post-quantum roadmap for keyless (design note)
+//!
+//! The tokens verified here are classical JOSE: every issuer this
+//! crate covers signs with RS256 (RSA/SHA-256) over JWS, and the JOSE
+//! post-quantum work is **not standardized yet**. As of this writing:
+//!
+//! - `draft-ietf-jose-pqc-kem` covers *key encapsulation* only —
+//!   there is no PQ *signature* `alg` in it.
+//! - The ML-DSA (FIPS 204) signature algorithm identifiers for JOSE /
+//!   CBOR Object Signing (COSE) are still Internet-Drafts; no `alg`
+//!   value is assigned and no major OIDC issuer emits ML-DSA tokens.
+//!
+//! This crate therefore deliberately does **not** invent a JOSE
+//! ML-DSA mapping. When JOSE standardizes PQC signature algorithms and
+//! issuers ship them, ML-DSA-backed identities arrive here through the
+//! standard `alg` negotiation (a new variant of the accepted algorithm
+//! set and the issuer JWKS), with no change to the claim model.
+//!
+//! Post-quantum protection that IS in scope today lives on the
+//! *signing* side of the keyless ceremony: enable the `ml-dsa` feature
+//! of `confium-keyless` so the threshold quorum signs with
+//! ML-DSA-65/87 (FIPS 204). The OIDC identity layer remains classical
+//! JOSE; the joint ephemeral key the quorum controls becomes
+//! post-quantum.
 
 #![forbid(unsafe_code)]
 #![allow(missing_docs)] // TODO: document before 1.0
