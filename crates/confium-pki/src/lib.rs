@@ -17,6 +17,10 @@
 //! - `delegation` (default): scoped delegation templates
 //! - `cms`: CMS DER encoding (`der` crate)
 //! - `xmldsig`: XMLDSig + canonicalization
+//! - `ml-dsa-pki`: ML-DSA (FIPS 204) OIDs, SPKI/CSR, self-signed
+//!   certificates, and CMS (RFC 9881/9882) — see [`pqc`]
+//! - `slh-dsa-pki`: SLH-DSA (FIPS 205) OIDs, SPKI/CSR (RFC 9909) —
+//!   see [`pqc`]
 //!
 //! See `TODO.roadmap/32-cert-delegation-cms-xmldsig.md` for the full spec.
 //!
@@ -44,6 +48,7 @@
 pub mod cert;
 pub mod csr;
 pub mod path;
+pub mod pqc;
 pub mod result;
 
 #[cfg(feature = "delegation")]
@@ -57,6 +62,7 @@ pub mod xmldsig;
 
 pub use cert::*;
 pub use path::*;
+pub use pqc::*;
 pub use result::*;
 
 #[cfg(feature = "delegation")]

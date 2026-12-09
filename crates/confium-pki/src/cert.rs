@@ -245,7 +245,7 @@ fn pem_to_der(pem: &str, expected_label: &str) -> Result<Vec<u8>, CertError> {
         .map_err(|e| CertError::Pem(format!("base64 decode failed: {e}")))
 }
 
-fn der_to_pem(der: &[u8], label: &str) -> String {
+pub(crate) fn der_to_pem(der: &[u8], label: &str) -> String {
     let encoded = data_encoding::BASE64.encode(der);
     let mut out = String::new();
     out.push_str("-----BEGIN ");
