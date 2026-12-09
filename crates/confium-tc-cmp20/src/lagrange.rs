@@ -96,6 +96,24 @@ mod tests {
     }
 
     #[test]
+    fn lagrange_p521_recovers_secret() {
+        type C = p521::NistP521;
+        let a0 = idx::<C>(99);
+        let a1 = idx::<C>(2);
+        let eval = |x: ScalarOf<C>| a0 + a1 * x;
+        let all = [
+            (idx::<C>(1), eval(idx::<C>(1))),
+            (idx::<C>(2), eval(idx::<C>(2))),
+            (idx::<C>(3), eval(idx::<C>(3))),
+        ];
+        for (i, j) in [(0usize, 1), (0, 2), (1, 2)] {
+            let r = lagrange_weighted_sum::<C>(&[all[i], all[j]]);
+            assert_eq!(r, a0, "P-521 2-of-3 subset must recover secret");
+        }
+        assert_eq!(lagrange_weighted_sum::<C>(&all), a0);
+    }
+
+    #[test]
     fn lagrange_any_t_subset_recovers_same_secret() {
         type C = p256::NistP256;
         let a0 = idx::<C>(99);

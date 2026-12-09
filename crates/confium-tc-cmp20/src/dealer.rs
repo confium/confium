@@ -40,6 +40,9 @@ pub type DealerDkgP256 = DealerDkg<p256::NistP256>;
 /// Dealer DKG scheme over P-384. Registered as `CMP20-ECDSA-P384-Dealer`.
 pub type DealerDkgP384 = DealerDkg<p384::NistP384>;
 
+/// Dealer DKG scheme over P-521. Registered as `CMP20-ECDSA-P521-Dealer`.
+pub type DealerDkgP521 = DealerDkg<p521::NistP521>;
+
 /// Dealer-based DKG scheme over curve `C`.
 pub struct DealerDkg<C: Cmp20Curve = p256::NistP256> {
     _curve: std::marker::PhantomData<C>,
@@ -446,9 +449,36 @@ mod tests {
     }
 
     #[test]
+    fn dealer_share_reproduces_public_key_p521() {
+        type C = p521::NistP521;
+        let d = crate::curve::hash_to_scalar::<C>(b"existing p521 release key");
+        let g = ProjectiveOf::<C>::generator();
+        let original_pk = (g * d).to_affine().to_sec1_point(true).as_bytes().to_vec();
+
+        let blobs = run_dealer::<C>(
+            &scalar_to_repr::<C>(&d),
+            3,
+            2,
+            crate::P521_DEALER_SCHEME_NAME,
+        );
+        assert_eq!(blobs.len(), 3);
+        for b in &blobs {
+            let s = Cmp20Share::<C>::from_bytes(b).expect("share");
+            assert_eq!(
+                s.public_key.to_sec1_point(true).as_bytes(),
+                &original_pk[..],
+                "dealer sharing must preserve the public key"
+            );
+        }
+    }
+
+    #[test]
     fn dealer_rejects_secret_of_wrong_length() {
         let p = params_for_dealer(&[1u8; 16], 3, 2, 0, crate::DEALER_SCHEME_NAME);
         assert!(DealerDkg::<C>::build_session(&p).is_err());
+        // One byte short of P-521's 66-byte scalar.
+        let p = params_for_dealer(&[1u8; 65], 3, 2, 0, crate::P521_DEALER_SCHEME_NAME);
+        assert!(DealerDkg::<p521::NistP521>::build_session(&p).is_err());
     }
 
     #[test]
@@ -458,5 +488,9 @@ mod tests {
         // A recipient session must never carry the dealer's secret.
         p.message = Some(secret.to_vec());
         assert!(DealerDkg::<C>::build_session(&p).is_err());
+
+        let mut p = params_for_dealer(&secret, 3, 2, 1, crate::P521_DEALER_SCHEME_NAME);
+        p.message = Some(secret.to_vec());
+        assert!(DealerDkg::<p521::NistP521>::build_session(&p).is_err());
     }
 }

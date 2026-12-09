@@ -40,6 +40,7 @@ use elliptic_curve::CurveGroup;
 use elliptic_curve::Field;
 use elliptic_curve::Generate;
 use elliptic_curve::Group;
+use elliptic_curve::ops::Reduce;
 use elliptic_curve::sec1::{FromSec1Point, ModulusSize, ToSec1Point};
 
 use ecdsa::signature::Verifier;
@@ -64,6 +65,9 @@ pub type Cmp20SignP256 = Cmp20Sign<p256::NistP256>;
 
 /// CMP20 signing scheme over P-384. Registered as `CMP20-ECDSA-P384-SIGN`.
 pub type Cmp20SignP384 = Cmp20Sign<p384::NistP384>;
+
+/// CMP20 signing scheme over P-521. Registered as `CMP20-ECDSA-P521-SIGN`.
+pub type Cmp20SignP521 = Cmp20Sign<p521::NistP521>;
 
 /// CMP20 signing scheme over curve `C`.
 pub struct Cmp20Sign<C: Cmp20Curve = p256::NistP256> {
@@ -142,6 +146,7 @@ const TAG_PARTIAL: u8 = 0xD3;
 impl<C: Cmp20Curve> Cmp20SignSession<C>
 where
     C: ecdsa::DigestAlgorithm<Digest = <C as Cmp20Curve>::Hash>,
+    ScalarOf<C>: Reduce<C::Uint>,
     C::FieldBytesSize: ModulusSize,
     AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
 {
@@ -407,6 +412,7 @@ where
 impl<C: Cmp20Curve> SessionImpl for Cmp20SignSession<C>
 where
     C: ecdsa::DigestAlgorithm<Digest = <C as Cmp20Curve>::Hash>,
+    ScalarOf<C>: Reduce<C::Uint>,
     C::FieldBytesSize: ModulusSize,
     AffineOf<C>: ToSec1Point<C> + FromSec1Point<C>,
 {

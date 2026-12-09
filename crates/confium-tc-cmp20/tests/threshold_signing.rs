@@ -9,6 +9,9 @@
 //! 3. Any T-of-N subset produces a signature under the same joint key.
 //! 4. A byzantine party (tampered partial signature) causes the session
 //!    to abort with identifiable-abort semantics.
+//!
+//! A P-521 section mirrors the matrix over `CMP20-ECDSA-P521` /
+//! `CMP20-ECDSA-P521-SIGN`, verifying against `p521::ecdsa`.
 
 use confium_tc::Session;
 use confium_tc::SessionParams;
@@ -296,5 +299,148 @@ fn dkg_completes_in_single_broadcast_round() {
             pk.to_sec1_point(true).as_bytes(),
             "joint public key must match across all parties"
         );
+    }
+}
+
+// ---- P-521 over the framework session path ------------------------------
+
+/// Build a P-521 DKG session for one party.
+fn dkg_params_p521(roster: &[&str], idx: usize, threshold: u32) -> SessionParams {
+    SessionParams {
+        scheme: confium_tc_cmp20::P521_DKG_SCHEME_NAME.to_string(),
+        parties: PartyList::from_parties(roster.iter().map(|s| Party::inproc(*s)).collect()),
+        threshold,
+        this_party_idx: idx,
+        local_share: None,
+        message: None,
+    }
+}
+
+/// Build a P-521 signing session for one party, loading its DKG share.
+fn sign_params_p521(
+    roster: &[&str],
+    idx: usize,
+    threshold: u32,
+    share_bytes: Vec<u8>,
+    msg: &[u8],
+) -> SessionParams {
+    SessionParams {
+        scheme: confium_tc_cmp20::P521_SIGN_SCHEME_NAME.to_string(),
+        parties: PartyList::from_parties(roster.iter().map(|s| Party::inproc(*s)).collect()),
+        threshold,
+        this_party_idx: idx,
+        local_share: Some(Share::new(
+            confium_tc_cmp20::P521_SIGN_SCHEME_NAME,
+            share_bytes,
+        )),
+        message: Some(msg.to_vec()),
+    }
+}
+
+/// Parse a 132-byte signature and verify it against the P-521 public
+/// key extracted from any share.
+fn verify_sig_p521(share_bytes: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    let share: Cmp20Share<p521::NistP521> =
+        Cmp20Share::from_bytes(share_bytes).expect("share decodes");
+    let vk = p521::ecdsa::VerifyingKey::from_affine(share.public_key).expect("valid pubkey");
+    let sig_obj = p521::ecdsa::Signature::from_slice(sig).expect("valid sig");
+    use p521::ecdsa::signature::Verifier;
+    vk.verify(msg, &sig_obj).is_ok()
+}
+
+#[test]
+fn p521_dkg_then_2_of_3_signing_produces_valid_signature() {
+    let roster = ["alice", "bob", "carol"];
+    let msg = b"p521 threshold over the framework session path";
+    let outcome = run_protocol(
+        &roster,
+        (0..roster.len()).collect(),
+        |idx| dkg_params_p521(&roster, idx, 2),
+        2,
+    );
+    let shares = match outcome {
+        Outcome::Ok(s) => s,
+        Outcome::Aborted(e) => panic!("P-521 DKG failed: {e}"),
+    };
+    assert_eq!(shares.len(), 3);
+
+    // Every 2-of-3 subset must produce a valid signature.
+    for subset in [vec![0usize, 1], vec![0, 2], vec![1, 2]] {
+        let outcome = run_protocol(
+            &roster,
+            subset.clone(),
+            |idx| sign_params_p521(&roster, idx, 2, shares[idx].clone(), msg),
+            4,
+        );
+        let sigs = match outcome {
+            Outcome::Ok(s) => s,
+            Outcome::Aborted(e) => panic!("P-521 2-of-3 {:?} signing failed: {e}", subset),
+        };
+        assert_eq!(sigs.len(), 2);
+        assert_eq!(sigs[0].len(), 132, "P-521 signature must be 132 bytes");
+        assert_eq!(
+            sigs[0], sigs[1],
+            "both parties must produce identical signatures"
+        );
+        assert!(
+            verify_sig_p521(&shares[subset[0]], msg, &sigs[0]),
+            "signature must verify under the joint P-521 public key (subset {:?})",
+            subset
+        );
+    }
+}
+
+#[test]
+fn p521_signing_without_share_aborts() {
+    let roster = ["alice", "bob"];
+    let params = SessionParams {
+        scheme: confium_tc_cmp20::P521_SIGN_SCHEME_NAME.to_string(),
+        parties: PartyList::from_parties(roster.iter().map(|s| Party::inproc(*s)).collect()),
+        threshold: 2,
+        this_party_idx: 0,
+        local_share: None,
+        message: Some(b"msg".to_vec()),
+    };
+    let err = Session::create(&params).unwrap_err();
+    let code: u32 = err.into();
+    // SchemeInternalError (0x1041) with CMP20 BAD_SHARE sub-code.
+    assert_eq!(code, 0x1041);
+}
+
+#[test]
+fn p521_byzantine_partial_signature_aborts() {
+    let roster = ["alice", "bob", "carol"];
+    let msg = b"p521 byzantine test";
+    let outcome = run_protocol(
+        &roster,
+        (0..roster.len()).collect(),
+        |idx| dkg_params_p521(&roster, idx, 2),
+        2,
+    );
+    let mut shares = match outcome {
+        Outcome::Ok(s) => s,
+        Outcome::Aborted(e) => panic!("P-521 DKG failed: {e}"),
+    };
+
+    // Corrupt carol's share: flip its party_idx so her Lagrange weight
+    // is wrong, making her partial signature inconsistent.
+    let mut carol: Cmp20Share<p521::NistP521> = Cmp20Share::from_bytes(&shares[2]).expect("share");
+    carol.party_idx = 99; // bogus index
+    shares[2] = carol.to_bytes();
+
+    let outcome = run_protocol(
+        &roster,
+        vec![0, 2],
+        |idx| sign_params_p521(&roster, idx, 2, shares[idx].clone(), msg),
+        4,
+    );
+    match outcome {
+        Outcome::Aborted(reason) => {
+            assert!(
+                reason.contains("round 4") || reason.contains("round 3"),
+                "expected abort on byzantine partial, got: {reason}"
+            );
+        }
+        Outcome::Ok(_) => panic!("byzantine partial must abort, not complete"),
     }
 }

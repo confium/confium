@@ -11,6 +11,9 @@
 //! | `CMP20-ECDSA-P384`          | `Dkg`       | per-party share + joint P-384 key     |
 //! | `CMP20-ECDSA-P384-SIGN`     | `Signature` | 96-byte `(r, s)` P-384 signature      |
 //! | `CMP20-ECDSA-P384-Dealer`   | `Dkg`       | shares of an existing P-384 scalar    |
+//! | `CMP20-ECDSA-P521`          | `Dkg`       | per-party share + joint P-521 key     |
+//! | `CMP20-ECDSA-P521-SIGN`     | `Signature` | 132-byte `(r, s)` P-521 signature     |
+//! | `CMP20-ECDSA-P521-Dealer`   | `Dkg`       | shares of an existing P-521 scalar    |
 
 use confium_tc::Result;
 use confium_tc::registry::{SessionImpl, TcScheme, TcSchemeKind};
@@ -114,9 +117,59 @@ impl TcScheme for Cmp20DealerP384 {
     }
 }
 
+/// CMP20 DKG scheme over P-521 (registered as `CMP20-ECDSA-P521`).
+pub struct Cmp20EcdsaP521;
+
+impl TcScheme for Cmp20EcdsaP521 {
+    fn name(&self) -> &'static str {
+        crate::P521_DKG_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Dkg::<p521::NistP521>::build_session(params)
+    }
+}
+
+/// CMP20 signing scheme over P-521 (registered as
+/// `CMP20-ECDSA-P521-SIGN`).
+pub struct Cmp20EcdsaP521Sign;
+
+impl TcScheme for Cmp20EcdsaP521Sign {
+    fn name(&self) -> &'static str {
+        crate::P521_SIGN_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Signature
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Sign::<p521::NistP521>::build_session(params)
+    }
+}
+
+/// CMP20 dealer scheme over P-521 (registered as
+/// `CMP20-ECDSA-P521-Dealer`).
+pub struct Cmp20DealerP521;
+
+impl TcScheme for Cmp20DealerP521 {
+    fn name(&self) -> &'static str {
+        crate::P521_DEALER_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        DealerDkg::<p521::NistP521>::build_session(params)
+    }
+}
+
 confium_tc::register_tc_scheme!(Cmp20EcdsaP256);
 confium_tc::register_tc_scheme!(Cmp20EcdsaP256Sign);
 confium_tc::register_tc_scheme!(Cmp20DealerP256);
 confium_tc::register_tc_scheme!(Cmp20EcdsaP384);
 confium_tc::register_tc_scheme!(Cmp20EcdsaP384Sign);
 confium_tc::register_tc_scheme!(Cmp20DealerP384);
+confium_tc::register_tc_scheme!(Cmp20EcdsaP521);
+confium_tc::register_tc_scheme!(Cmp20EcdsaP521Sign);
+confium_tc::register_tc_scheme!(Cmp20DealerP521);

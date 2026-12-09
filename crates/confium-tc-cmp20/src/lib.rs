@@ -5,7 +5,9 @@
 #![allow(rustdoc::invalid_html_tags)]
 
 //! CMP20 threshold ECDSA over P-256 (Canetti, Makriyannis, Peled 2020,
-//! eprint 2020/496).
+//! eprint 2020/496), with P-384 and P-521 instantiating the same
+//! generic protocol over the [`Cmp20Curve`] abstraction (issues #362,
+//! #370 — P-521 covers the 256-bit classical security level).
 //!
 //! A newer, more efficient threshold ECDSA protocol than GG18. Key
 //! improvements exploited here:
@@ -34,14 +36,16 @@
 //! # Ok::<(), confium_tc::Error>(())
 //! ```
 //!
-//! Wired as a [`confium_tc::registry::TcScheme`] plugin with two scheme
-//! names registered through [`confium_tc::register_tc_scheme!`]:
+//! Wired as a [`confium_tc::registry::TcScheme`] plugin with scheme
+//! names registered per curve through [`confium_tc::register_tc_scheme!`]:
 //!
 //! - [`DKG_SCHEME_NAME`] = `"CMP20-ECDSA-P256"` (non-interactive DKG) —
 //!   produces per-party [`Cmp20Share`] + shared public key.
 //! - [`SIGN_SCHEME_NAME`] = `"CMP20-ECDSA-P256-SIGN"` — produces a
 //!   standard 64-byte `(r, s)` ECDSA signature verifiable with the
 //!   `p256` crate.
+//! - the `P384_*` / `P521_*` scheme names below repeat the triple for
+//!   P-384 and P-521 (96- and 132-byte signatures respectively).
 //!
 //! See the module-level docs of [`keygen`], [`sign`], [`mta`] for what
 //! is implemented and what is omitted. In short: the Feldman VSS,
@@ -73,14 +77,14 @@ pub mod vss;
 mod props;
 
 pub use curve::Cmp20Curve;
-pub use dealer::{DealerDkg, DealerDkgP256, DealerDkgP384};
-pub use keygen::{Cmp20Dkg, Cmp20DkgP256, Cmp20DkgP384};
+pub use dealer::{DealerDkg, DealerDkgP256, DealerDkgP384, DealerDkgP521};
+pub use keygen::{Cmp20Dkg, Cmp20DkgP256, Cmp20DkgP384, Cmp20DkgP521};
 pub use scheme::{
-    Cmp20DealerP256, Cmp20DealerP384, Cmp20EcdsaP256, Cmp20EcdsaP256Sign, Cmp20EcdsaP384,
-    Cmp20EcdsaP384Sign,
+    Cmp20DealerP256, Cmp20DealerP384, Cmp20DealerP521, Cmp20EcdsaP256, Cmp20EcdsaP256Sign,
+    Cmp20EcdsaP384, Cmp20EcdsaP384Sign, Cmp20EcdsaP521, Cmp20EcdsaP521Sign,
 };
 pub use share::Cmp20Share;
-pub use sign::{Cmp20Sign, Cmp20SignP256, Cmp20SignP384};
+pub use sign::{Cmp20Sign, Cmp20SignP256, Cmp20SignP384, Cmp20SignP521};
 
 /// Canonical scheme name for CMP20 DKG over P-256.
 pub const DKG_SCHEME_NAME: &str = "CMP20-ECDSA-P256";
@@ -99,3 +103,12 @@ pub const P384_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-P384-SIGN";
 
 /// Canonical scheme name for dealer-based sharing of a P-384 scalar.
 pub const P384_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-P384-Dealer";
+
+/// Canonical scheme name for CMP20 DKG over P-521.
+pub const P521_DKG_SCHEME_NAME: &str = "CMP20-ECDSA-P521";
+
+/// Canonical scheme name for CMP20 signing over P-521.
+pub const P521_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-P521-SIGN";
+
+/// Canonical scheme name for dealer-based sharing of a P-521 scalar.
+pub const P521_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-P521-Dealer";

@@ -139,6 +139,18 @@ mod tests {
     }
 
     #[test]
+    fn feldman_share_verifies_p521() {
+        let vss = FeldmanVss::<p521::NistP521>::deal(&mut UnwrapErr(SysRng), 5, 3);
+        for (i, &share) in vss.shares.iter().enumerate() {
+            assert!(
+                FeldmanVss::<p521::NistP521>::verify_share(&vss.commitments, (i + 1) as u64, share),
+                "P-521 share for party {} must verify",
+                i + 1
+            );
+        }
+    }
+
+    #[test]
     fn feldman_rejects_tampered_share() {
         let vss = FeldmanVss::<p256::NistP256>::deal(&mut UnwrapErr(SysRng), 5, 3);
         let bad_share = vss.shares[0] + scalar_from_index::<p256::NistP256>(1);
@@ -176,8 +188,14 @@ mod tests {
     }
 
     #[test]
+    fn feldman_commitments_round_trip_p521() {
+        round_trip_commits::<p521::NistP521>();
+    }
+
+    #[test]
     fn feldman_decode_rejects_garbage() {
         assert!(FeldmanVss::<p256::NistP256>::decode_commitments(&[0u8; 10]).is_none());
         assert!(FeldmanVss::<p384::NistP384>::decode_commitments(&[0u8; 10]).is_none());
+        assert!(FeldmanVss::<p521::NistP521>::decode_commitments(&[0u8; 10]).is_none());
     }
 }
