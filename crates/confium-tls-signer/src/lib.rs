@@ -8,8 +8,10 @@
 //!
 //! The [`kex`] module adds the Mode 2 key-exchange half: ML-KEM
 //! hybrid named groups per draft-ietf-tls-ecdhe-mlkem as rustls
-//! `SupportedKxGroup` implementations, delegating the component
-//! cryptography to `confium-hybrid-kem`.
+//! `SupportedKxGroup` implementations, with the shared-secret
+//! derivation and share framing the draft fixes (§4.1/§4.2/§4.3) and
+//! the component cryptography running directly on the `ml-kem`,
+//! `x25519-dalek`, `p256` and `p384` crates.
 //!
 //! See `TODO.roadmap/28-mode2-pki-replacement.md` for full spec.
 

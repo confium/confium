@@ -9,11 +9,12 @@ as pluggable [rustls](https://crates.io/crates/rustls) key exchange.
 
 The `kex` module implements the draft's three IANA-registered groups —
 X25519MLKEM768 (`0x11EC`), SecP256r1MLKEM768 (`0x11EB`), and
-SecP384r1MLKEM1024 (`0x11ED`) — with share framing per the draft and
-the shared-secret combiner of
-[draft-irtf-cfrg-concrete-hybrid-kems](https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-concrete-hybrid-kems)
-(via `confium-hybrid-kem`; see the `kex` module documentation for the
-documented divergence from the draft's concatenation derivation):
+SecP384r1MLKEM1024 (`0x11ED`) — with share framing (§4.1/§4.2) and
+shared-secret derivation (§4.3: the per-group concatenation of the
+ML-KEM and classical component secrets, 64/64/80 bytes, with RFC 8446
+§7.4.2 semantics including X25519's all-zero check) exactly as the
+draft fixes. The component cryptography runs directly on the
+`ml-kem`, `x25519-dalek`, `p256` and `p384` crates:
 
 ```rust
 let mut provider = rustls::crypto::ring::default_provider();

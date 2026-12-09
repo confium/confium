@@ -1,10 +1,15 @@
 //! The ML-KEM hybrid key exchange layer: group codepoints and sizing
 //! against draft-ietf-tls-ecdhe-mlkem-05 §4/§7, share framing round
-//! trips, handshake agreement for both flows, shared-secret equality
-//! with `confium-hybrid-kem`'s CFRG draft test vectors, and the
-//! negative-length handling the draft obliges.
+//! trips, handshake agreement for both flows, the §4.3 shared-secret
+//! concatenation verified against the component crates directly, ML-KEM
+//! implicit-rejection determinism, the X25519 all-zero abort, the
+//! deterministic seeded entry point, and the negative-length handling
+//! the draft obliges.
 
-use confium_hybrid_kem::{MlKem768P256, MlKem768X25519, MlKem1024P384};
+use ml_kem::kem::{Decapsulate, KeyExport};
+use ml_kem::{Ciphertext, DecapsulationKey, MlKem768, MlKem1024, Seed};
+use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519StaticSecret};
+
 use confium_tls_signer::kex::{
     self, ClientKeyExchange, HybridGroup, HybridShare, KexError, SECP256R1_ML_KEM_768,
     SECP384R1_ML_KEM_1024, ShareSide, SupportedHybridGroup, X25519_ML_KEM_768, server_encapsulate,
@@ -13,19 +18,100 @@ use confium_tls_signer::kex::{
 use rustls::crypto::SupportedKxGroup;
 use rustls::{NamedGroup, ProtocolVersion};
 
-fn hex(s: &str) -> Vec<u8> {
-    (0..s.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex"))
-        .collect()
-}
-
 /// The adapter static per group.
 fn adapter(group: HybridGroup) -> &'static SupportedHybridGroup {
     match group {
         HybridGroup::X25519MlKem768 => &X25519_ML_KEM_768,
         HybridGroup::SecP256r1MlKem768 => &SECP256R1_ML_KEM_768,
         HybridGroup::SecP384r1MlKem1024 => &SECP384R1_ML_KEM_1024,
+    }
+}
+
+/// The classical scalar length the group's curve uses.
+fn classical_scalar_len(group: HybridGroup) -> usize {
+    match group {
+        HybridGroup::X25519MlKem768 | HybridGroup::SecP256r1MlKem768 => 32,
+        HybridGroup::SecP384r1MlKem1024 => 48,
+    }
+}
+
+/// The ML-KEM encapsulation key of a `(d, z)` seed, via the `ml-kem`
+/// crate directly.
+fn ml_kem_ek_of_seed(group: HybridGroup, seed: &[u8; 64]) -> Vec<u8> {
+    let seed = Seed::try_from(&seed[..]).expect("seed length");
+    match group {
+        HybridGroup::X25519MlKem768 | HybridGroup::SecP256r1MlKem768 => {
+            DecapsulationKey::<MlKem768>::from_seed(seed)
+                .encapsulation_key()
+                .to_bytes()
+                .to_vec()
+        }
+        HybridGroup::SecP384r1MlKem1024 => DecapsulationKey::<MlKem1024>::from_seed(seed)
+            .encapsulation_key()
+            .to_bytes()
+            .to_vec(),
+    }
+}
+
+/// The ML-KEM shared secret of a `(d, z)` seed and a ciphertext, via
+/// the `ml-kem` crate directly (implicit rejection).
+fn ml_kem_ss_of(group: HybridGroup, seed: &[u8; 64], ct: &[u8]) -> Vec<u8> {
+    let seed = Seed::try_from(&seed[..]).expect("seed length");
+    match group {
+        HybridGroup::X25519MlKem768 | HybridGroup::SecP256r1MlKem768 => {
+            let dk = DecapsulationKey::<MlKem768>::from_seed(seed);
+            let ct = Ciphertext::<MlKem768>::try_from(ct).expect("ct length");
+            dk.decapsulate(&ct).as_slice().to_vec()
+        }
+        HybridGroup::SecP384r1MlKem1024 => {
+            let dk = DecapsulationKey::<MlKem1024>::from_seed(seed);
+            let ct = Ciphertext::<MlKem1024>::try_from(ct).expect("ct length");
+            dk.decapsulate(&ct).as_slice().to_vec()
+        }
+    }
+}
+
+/// The classical public share of a scalar, via the curve crates
+/// directly (X25519 u-coordinate / uncompressed SEC1).
+fn classical_pub_of_scalar(group: HybridGroup, scalar: &[u8]) -> Vec<u8> {
+    match group {
+        HybridGroup::X25519MlKem768 => {
+            let secret = X25519StaticSecret::from(<[u8; 32]>::try_from(scalar).expect("len"));
+            X25519PublicKey::from(&secret).as_bytes().to_vec()
+        }
+        HybridGroup::SecP256r1MlKem768 => p256::SecretKey::from_slice(scalar)
+            .expect("scalar")
+            .public_key()
+            .to_sec1_bytes()
+            .into(),
+        HybridGroup::SecP384r1MlKem1024 => p384::SecretKey::from_slice(scalar)
+            .expect("scalar")
+            .public_key()
+            .to_sec1_bytes()
+            .into(),
+    }
+}
+
+/// The classical shared secret of a scalar and a wire-encoded peer
+/// share, via the curve crates directly (x-coordinate per RFC 8446
+/// §7.4.2; the raw u-coordinate for X25519).
+fn classical_ss_of(group: HybridGroup, scalar: &[u8], peer: &[u8]) -> Vec<u8> {
+    match group {
+        HybridGroup::X25519MlKem768 => {
+            let secret = X25519StaticSecret::from(<[u8; 32]>::try_from(scalar).expect("len"));
+            let peer_key = X25519PublicKey::from(<[u8; 32]>::try_from(peer).expect("len"));
+            secret.diffie_hellman(&peer_key).as_bytes().to_vec()
+        }
+        HybridGroup::SecP256r1MlKem768 => {
+            let secret = p256::SecretKey::from_slice(scalar).expect("scalar");
+            let peer_key = p256::PublicKey::from_sec1_bytes(peer).expect("peer");
+            secret.diffie_hellman(&peer_key).raw_secret_bytes().to_vec()
+        }
+        HybridGroup::SecP384r1MlKem1024 => {
+            let secret = p384::SecretKey::from_slice(scalar).expect("scalar");
+            let peer_key = p384::PublicKey::from_sec1_bytes(peer).expect("peer");
+            secret.diffie_hellman(&peer_key).raw_secret_bytes().to_vec()
+        }
     }
 }
 
@@ -67,52 +153,48 @@ fn group_codepoints_match_the_draft() {
     assert_eq!(u16::from(NamedGroup::secp256r1MLKEM768), 0x11eb);
 }
 
-/// Share lengths per draft §4.1/§4.2 (client 1216/1249/1665, server
-/// 1120/1153/1665) and the component splits, consistent with the
-/// hybrid-KEM instance constants the sizing derives from.
+/// Share and shared-secret lengths per draft §4.1/§4.2/§4.3 (client
+/// 1216/1249/1665, server 1120/1153/1665, secret 64/64/80) and the
+/// component splits.
 #[test]
 fn share_lengths_match_the_draft() {
     let cases = [
-        (HybridGroup::X25519MlKem768, 1216, 1120, 1184, 1088, 32),
-        (HybridGroup::SecP256r1MlKem768, 1249, 1153, 1184, 1088, 65),
-        (HybridGroup::SecP384r1MlKem1024, 1665, 1665, 1568, 1568, 97),
+        (HybridGroup::X25519MlKem768, 1216, 1120, 1184, 1088, 32, 64),
+        (
+            HybridGroup::SecP256r1MlKem768,
+            1249,
+            1153,
+            1184,
+            1088,
+            65,
+            64,
+        ),
+        (
+            HybridGroup::SecP384r1MlKem1024,
+            1665,
+            1665,
+            1568,
+            1568,
+            97,
+            80,
+        ),
     ];
-    for (group, client, server, pq_ek, pq_ct, classical) in cases {
+    for (group, client, server, pq_ek, pq_ct, classical, ss) in cases {
         assert_eq!(group.client_share_len(), client, "{group:?}: client");
         assert_eq!(group.server_share_len(), server, "{group:?}: server");
         assert_eq!(group.pq_len(ShareSide::Client), pq_ek, "{group:?}: pq ek");
         assert_eq!(group.pq_len(ShareSide::Server), pq_ct, "{group:?}: pq ct");
         assert_eq!(group.classical_len(), classical, "{group:?}: classical");
-        assert_eq!(group.shared_secret_len(), 32, "{group:?}: ss");
+        assert_eq!(
+            group.shared_secret_len(),
+            ss,
+            "{group:?}: §4.3 shared-secret length"
+        );
     }
-    assert_eq!(
-        HybridGroup::X25519MlKem768.client_share_len(),
-        MlKem768X25519::NEK_SIZE
-    );
-    assert_eq!(
-        HybridGroup::X25519MlKem768.server_share_len(),
-        MlKem768X25519::NCT_SIZE
-    );
-    assert_eq!(
-        HybridGroup::SecP256r1MlKem768.client_share_len(),
-        MlKem768P256::NEK_SIZE
-    );
-    assert_eq!(
-        HybridGroup::SecP256r1MlKem768.server_share_len(),
-        MlKem768P256::NCT_SIZE
-    );
-    assert_eq!(
-        HybridGroup::SecP384r1MlKem1024.client_share_len(),
-        MlKem1024P384::NEK_SIZE
-    );
-    assert_eq!(
-        HybridGroup::SecP384r1MlKem1024.server_share_len(),
-        MlKem1024P384::NCT_SIZE
-    );
 }
 
-/// Wire framing round trips per group and side, both directions
-/// (combiner layout to TLS layout and back).
+/// Wire framing round trips per group and side: parse exposes the
+/// two components, and re-framing them is an involution.
 #[test]
 fn share_framing_round_trips_per_group() {
     for group in HybridGroup::ALL {
@@ -121,18 +203,21 @@ fn share_framing_round_trips_per_group() {
             let parsed = HybridShare::parse(*group, side, &wire).expect("parse");
             assert_eq!(parsed.ml_kem().len(), group.pq_len(side));
             assert_eq!(parsed.classical().len(), group.classical_len());
-            // The combiner layout is always (PQ, T), whatever the
-            // wire order is.
-            let cg = parsed.to_cg_encoding();
-            assert_eq!(&cg[..group.pq_len(side)], parsed.ml_kem());
-            assert_eq!(&cg[group.pq_len(side)..], parsed.classical());
-            // And the framing is an involution through both layouts.
-            let rewire = HybridShare::from_cg_encoding(*group, side, &cg)
-                .expect("reframe")
-                .to_wire();
+            let rewire =
+                HybridShare::from_components(*group, side, parsed.ml_kem(), parsed.classical())
+                    .expect("reframe")
+                    .to_wire();
             assert_eq!(rewire, wire, "{group:?} {side:?}: wire round trip");
         }
     }
+    // from_components rejects a component of the wrong length.
+    let group = HybridGroup::X25519MlKem768;
+    let err = HybridShare::from_components(group, ShareSide::Client, &[0xa5; 1183], &[0xa5; 32])
+        .expect_err("short ML-KEM component");
+    assert!(matches!(err, KexError::InvalidShareLength { .. }));
+    let err = HybridShare::from_components(group, ShareSide::Server, &[0xa5; 1088], &[0xa5; 31])
+        .expect_err("short classical component");
+    assert!(matches!(err, KexError::InvalidShareLength { .. }));
 }
 
 /// Full agreement per group through both flows (library level and
@@ -141,7 +226,7 @@ fn share_framing_round_trips_per_group() {
 fn handshake_agrees_per_group() {
     for group in HybridGroup::ALL {
         // Library-level flows.
-        let client = ClientKeyExchange::new(*group).expect("client start");
+        let client = ClientKeyExchange::new(*group);
         assert_eq!(client.pub_key().len(), group.client_share_len());
         let server = server_encapsulate(*group, client.pub_key()).expect("server encaps");
         assert_eq!(server.share.len(), group.server_share_len());
@@ -175,168 +260,37 @@ fn handshake_agrees_per_group() {
     }
 }
 
-/// One CFRG draft test vector (deterministic keygen + encapsulation),
-/// verbatim from the draft repository's test-vectors.json (vector 0
-/// of each suite).
-struct Vector {
-    group: HybridGroup,
-    seed: String,
-    randomness: String,
-    shared_secret: String,
-}
-
-impl Vector {
-    /// Vector 0 of the suite: the all-zero seed, the 0x64-repeated
-    /// encapsulation randomness of the suite's NRANDOM length, and
-    /// the draft's shared secret.
-    fn vector_0(group: HybridGroup, nrandom: usize, shared_secret: &str) -> Self {
-        Self {
-            group,
-            seed: "00".repeat(32),
-            randomness: "64".repeat(nrandom),
-            shared_secret: shared_secret.to_owned(),
-        }
-    }
-}
-
-/// The layer's derivation is byte-for-byte `confium-hybrid-kem`'s:
-/// draft vectors of draft-irtf-cfrg-concrete-hybrid-kems driven
-/// through the TLS framing.
+/// The handshake secret is exactly the §4.3 concatenation of the two
+/// component secrets, in the per-group order: recomputed here from
+/// the same component inputs with the `ml-kem` and curve crates
+/// directly.
 #[test]
-fn shared_secret_matches_the_cfrg_draft_vectors() {
-    let vectors = [
-        // §MLKEM768-X25519 vector 0 (NRANDOM 64).
-        Vector::vector_0(
-            HybridGroup::X25519MlKem768,
-            64,
-            "e5ba94031ea6efd69c09c254f6d9783136ba6037e2d4c43bcccf19d6f3f4343a",
-        ),
-        // §MLKEM768-P256 vector 0 (NRANDOM 160).
-        Vector::vector_0(
-            HybridGroup::SecP256r1MlKem768,
-            160,
-            "9bd018e869bb01b63fb8f5da374a73d347ea14cb2bc570b13d0908e2288ec456",
-        ),
-        // §MLKEM1024-P384 vector 0 (NRANDOM 80).
-        Vector::vector_0(
-            HybridGroup::SecP384r1MlKem1024,
-            80,
-            "8c028c6ea72a1c59408e2b15dd8fed8008517e861cd2329b159bda1919ea656c",
-        ),
-    ];
-    for v in &vectors {
-        match v.group {
-            HybridGroup::X25519MlKem768 => run_vector::<MlKem768X25519>(v),
-            HybridGroup::SecP256r1MlKem768 => run_vector::<MlKem768P256>(v),
-            HybridGroup::SecP384r1MlKem1024 => run_vector::<MlKem1024P384>(v),
-        }
-    }
-}
+fn shared_secret_is_the_draft_concatenation() {
+    let ml_seed = [0x37_u8; 64];
+    for group in HybridGroup::ALL {
+        let scalar = vec![0x5a_u8; classical_scalar_len(*group)];
+        let client = ClientKeyExchange::from_seed(*group, &ml_seed, &scalar).expect("client");
+        let server = server_encapsulate(*group, client.pub_key()).expect("server");
 
-/// Drive one draft vector through the TLS framing: the framed client
-/// share must reassemble to the draft encapsulation key, and the
-/// framed server share must decapsulate to the draft shared secret.
-fn run_vector<I: HybridInstance>(v: &Vector) {
-    let seed = hex(&v.seed);
-    let randomness = hex(&v.randomness);
-    let expected_ss = hex(&v.shared_secret);
-    let (dk, ek) = I::derive_key_pair(&seed).expect("derive_key_pair");
+        // The component secrets, recomputed independently.
+        let parsed = HybridShare::parse(*group, ShareSide::Server, &server.share).expect("parse");
+        let ml_kem_ss = ml_kem_ss_of(*group, &ml_seed, parsed.ml_kem());
+        let classical_ss = classical_ss_of(*group, &scalar, parsed.classical());
 
-    // The framed client share carries exactly the draft key.
-    let client_wire = HybridShare::from_cg_encoding(v.group, ShareSide::Client, &ek)
-        .expect("frame ek")
-        .to_wire();
-    assert_eq!(client_wire.len(), v.group.client_share_len());
-    let reframed = HybridShare::parse(v.group, ShareSide::Client, &client_wire)
-        .expect("parse client share")
-        .to_cg_encoding();
-    assert_eq!(reframed, ek, "{:?}: client share is the draft key", v.group);
-
-    // The draft shared secret comes out of the layer's derivation.
-    let (ss, ct) = I::encapsulate_derand(&ek, &randomness).expect("encapsulate_derand");
-    assert_eq!(ss, expected_ss, "{:?}: draft shared secret", v.group);
-
-    // The framed server share carries exactly the draft ciphertext
-    // and decapsulates to the draft shared secret.
-    let server_wire = HybridShare::from_cg_encoding(v.group, ShareSide::Server, &ct)
-        .expect("frame ct")
-        .to_wire();
-    assert_eq!(server_wire.len(), v.group.server_share_len());
-    let ct_back = HybridShare::parse(v.group, ShareSide::Server, &server_wire)
-        .expect("parse server share")
-        .to_cg_encoding();
-    assert_eq!(ct_back, ct, "{:?}: server share is the draft ct", v.group);
-    let recovered = I::decapsulate(&dk, &ct_back).expect("decapsulate");
-    assert_eq!(recovered, expected_ss, "{:?}: decapsulated", v.group);
-
-    // And a client exchange seeded with the draft seed completes a
-    // fresh (freshly randomized) server encapsulation with pairwise
-    // agreement — the seeded-entry contract.
-    let client = ClientKeyExchange::from_seed(v.group, &seed).expect("client from seed");
-    let server = server_encapsulate(v.group, &client_wire).expect("server encaps");
-    let ss_client = client.complete(&server.share).expect("client complete");
-    assert_eq!(
-        *ss_client, *server.shared_secret,
-        "{:?}: seeded agreement",
-        v.group
-    );
-}
-
-/// The instance surface the vector tests need.
-trait HybridInstance {
-    /// CG `DeriveKeyPair`.
-    fn derive_key_pair(seed: &[u8]) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error>;
-    /// CG `EncapsDerand`.
-    fn encapsulate_derand(
-        ek: &[u8],
-        randomness: &[u8],
-    ) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error>;
-    /// CG `Decaps`.
-    fn decapsulate(dk: &[u8], ct: &[u8]) -> Result<Vec<u8>, confium_hybrid_kem::Error>;
-}
-
-impl HybridInstance for MlKem768X25519 {
-    fn derive_key_pair(seed: &[u8]) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error> {
-        Self::derive_key_pair(seed)
-    }
-    fn encapsulate_derand(
-        ek: &[u8],
-        randomness: &[u8],
-    ) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error> {
-        Self::encapsulate_derand(ek, randomness)
-    }
-    fn decapsulate(dk: &[u8], ct: &[u8]) -> Result<Vec<u8>, confium_hybrid_kem::Error> {
-        Self::decapsulate(dk, ct)
-    }
-}
-
-impl HybridInstance for MlKem768P256 {
-    fn derive_key_pair(seed: &[u8]) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error> {
-        Self::derive_key_pair(seed)
-    }
-    fn encapsulate_derand(
-        ek: &[u8],
-        randomness: &[u8],
-    ) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error> {
-        Self::encapsulate_derand(ek, randomness)
-    }
-    fn decapsulate(dk: &[u8], ct: &[u8]) -> Result<Vec<u8>, confium_hybrid_kem::Error> {
-        Self::decapsulate(dk, ct)
-    }
-}
-
-impl HybridInstance for MlKem1024P384 {
-    fn derive_key_pair(seed: &[u8]) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error> {
-        Self::derive_key_pair(seed)
-    }
-    fn encapsulate_derand(
-        ek: &[u8],
-        randomness: &[u8],
-    ) -> Result<(Vec<u8>, Vec<u8>), confium_hybrid_kem::Error> {
-        Self::encapsulate_derand(ek, randomness)
-    }
-    fn decapsulate(dk: &[u8], ct: &[u8]) -> Result<Vec<u8>, confium_hybrid_kem::Error> {
-        Self::decapsulate(dk, ct)
+        // §4.3: ML-KEM-first for X25519MLKEM768, classical-first for
+        // the P-curve groups.
+        let expected = match group {
+            HybridGroup::X25519MlKem768 => [ml_kem_ss.as_slice(), classical_ss.as_slice()].concat(),
+            HybridGroup::SecP256r1MlKem768 | HybridGroup::SecP384r1MlKem1024 => {
+                [classical_ss.as_slice(), ml_kem_ss.as_slice()].concat()
+            }
+        };
+        let ss = client.complete(&server.share).expect("complete");
+        assert_eq!(*ss, expected, "{group:?}: secret is the §4.3 concatenation");
+        assert_eq!(
+            expected, *server.shared_secret,
+            "{group:?}: server side too"
+        );
     }
 }
 
@@ -361,9 +315,6 @@ fn invalid_share_lengths_are_rejected() {
                     } if g == *group && s == side && e == expected && f == found),
                     "{group:?} {side:?}: exact error for length {found}: {err:?}"
                 );
-                let err = HybridShare::from_cg_encoding(*group, side, &wire)
-                    .expect_err("wrong-length combiner bytes must reject");
-                assert!(matches!(err, KexError::InvalidShareLength { .. }));
             }
         }
         // The two sides have different lengths (except P-384, whose
@@ -388,7 +339,7 @@ fn invalid_share_lengths_are_rejected() {
             ..
         }
     ));
-    let client = ClientKeyExchange::new(HybridGroup::X25519MlKem768).expect("client");
+    let client = ClientKeyExchange::new(HybridGroup::X25519MlKem768);
     let err = client
         .complete(&[0x00; 1119])
         .expect_err("short server share");
@@ -400,6 +351,168 @@ fn invalid_share_lengths_are_rejected() {
             ..
         }
     ));
+}
+
+/// The seeded entry point is deterministic per component: identical
+/// component secrets produce identical shares, the ML-KEM component
+/// is the seed's encapsulation key, the classical component is
+/// scalar·G, and the seeded client completes a live exchange.
+#[test]
+fn seeded_client_is_deterministic_per_component() {
+    let ml_seed = [0x11_u8; 64];
+    for group in HybridGroup::ALL {
+        let scalar = vec![0x22_u8; classical_scalar_len(*group)];
+        let c1 = ClientKeyExchange::from_seed(*group, &ml_seed, &scalar).expect("c1");
+        let c2 = ClientKeyExchange::from_seed(*group, &ml_seed, &scalar).expect("c2");
+        assert_eq!(
+            c1.pub_key(),
+            c2.pub_key(),
+            "{group:?}: seeded shares identical"
+        );
+
+        // The ML-KEM component is the seed's encapsulation key.
+        let parsed = HybridShare::parse(*group, ShareSide::Client, c1.pub_key()).expect("parse");
+        assert_eq!(
+            parsed.ml_kem(),
+            ml_kem_ek_of_seed(*group, &ml_seed).as_slice(),
+            "{group:?}: ML-KEM component is the seed's ek"
+        );
+        // The classical component is scalar·G in the wire encoding.
+        assert_eq!(
+            parsed.classical(),
+            classical_pub_of_scalar(*group, &scalar).as_slice(),
+            "{group:?}: classical component is scalar·G"
+        );
+
+        // And the seeded client completes a live server encapsulation.
+        let server = server_encapsulate(*group, c1.pub_key()).expect("server");
+        let ss = c1.complete(&server.share).expect("complete");
+        assert_eq!(*ss, *server.shared_secret, "{group:?}: seeded agreement");
+    }
+}
+
+/// Wrong-size or rejected component secrets carry typed errors.
+#[test]
+fn seeded_entry_rejects_bad_secrets() {
+    let ml_seed = [0x33_u8; 64];
+    for group in HybridGroup::ALL {
+        // A wrong-size ML-KEM seed.
+        for found in [0_usize, 63, 65] {
+            let err = ClientKeyExchange::from_seed(*group, &vec![0x00; found], &[0x22; 48])
+                .expect_err("wrong-size seed");
+            assert!(
+                matches!(err, KexError::InvalidSeedLength { expected: 64, found: f } if f == found),
+                "{group:?}: seed length {found}: {err:?}"
+            );
+        }
+        // A wrong-size classical scalar.
+        let wrong = classical_scalar_len(*group) - 1;
+        let err = ClientKeyExchange::from_seed(*group, &ml_seed, &vec![0x22; wrong])
+            .expect_err("wrong-size scalar");
+        assert!(
+            matches!(err, KexError::InvalidClassicalSecret { group: g } if g == *group),
+            "{group:?}: {err:?}"
+        );
+    }
+    // A zero P-curve scalar is outside the scalar field.
+    let err = ClientKeyExchange::from_seed(HybridGroup::SecP256r1MlKem768, &ml_seed, &[0x00; 32])
+        .expect_err("zero scalar");
+    assert!(matches!(
+        err,
+        KexError::InvalidClassicalSecret {
+            group: HybridGroup::SecP256r1MlKem768
+        }
+    ));
+}
+
+/// Tampering the ML-KEM ciphertext never errors: FIPS 203 implicit
+/// rejection yields a pseudorandom secret different from the honest
+/// one, and identical component secrets complete the same tampered
+/// share to the same pseudorandom secret (both peers agree on the
+/// rejection value).
+#[test]
+fn tampered_ciphertext_rejects_implicitly_and_deterministically() {
+    let ml_seed = [0x41_u8; 64];
+    for group in HybridGroup::ALL {
+        let scalar = vec![0x63_u8; classical_scalar_len(*group)];
+        let client1 = ClientKeyExchange::from_seed(*group, &ml_seed, &scalar).expect("client1");
+        let server = server_encapsulate(*group, client1.pub_key()).expect("server");
+        let honest = client1.complete(&server.share).expect("honest complete");
+        assert_eq!(*honest, *server.shared_secret);
+
+        // Tamper only the ML-KEM ciphertext region; the classical
+        // component stays intact.
+        let parsed = HybridShare::parse(*group, ShareSide::Server, &server.share).expect("parse");
+        let mut ct = parsed.ml_kem().to_vec();
+        ct[0] ^= 0x01;
+        let tampered =
+            HybridShare::from_components(*group, ShareSide::Server, &ct, parsed.classical())
+                .expect("frame")
+                .to_wire();
+
+        // Implicit rejection: no error, a different secret.
+        let client2 = ClientKeyExchange::from_seed(*group, &ml_seed, &scalar).expect("client2");
+        let rejected = client2.complete(&tampered).expect("implicit rejection");
+        assert_ne!(
+            *rejected, *honest,
+            "{group:?}: tampered ct must not yield the honest secret"
+        );
+        assert_eq!(rejected.len(), group.shared_secret_len());
+
+        // Deterministic: an identical client completes the same
+        // tampered share to the same pseudorandom secret.
+        let client3 = ClientKeyExchange::from_seed(*group, &ml_seed, &scalar).expect("client3");
+        let rejected2 = client3.complete(&tampered).expect("rejection replay");
+        assert_eq!(
+            *rejected, *rejected2,
+            "{group:?}: implicit rejection is deterministic"
+        );
+    }
+}
+
+/// An all-zero X25519 component aborts on both sides with
+/// `DegenerateX25519Share` (draft §4.3 via RFC 8446 §7.4.2: the
+/// shared secret is all-zero, `illegal_parameter`).
+#[test]
+fn x25519_all_zero_share_aborts_on_both_sides() {
+    let group = HybridGroup::X25519MlKem768;
+    let ml_seed = [0x44_u8; 64];
+    let scalar = [0x45_u8; 32];
+
+    // Client side: the server share's X25519 component all-zero.
+    let client = ClientKeyExchange::from_seed(group, &ml_seed, &scalar).expect("client");
+    let server = server_encapsulate(group, client.pub_key()).expect("server");
+    let parsed = HybridShare::parse(group, ShareSide::Server, &server.share).expect("parse");
+    let zeroed =
+        HybridShare::from_components(group, ShareSide::Server, parsed.ml_kem(), &[0u8; 32])
+            .expect("frame")
+            .to_wire();
+    let err = client
+        .complete(&zeroed)
+        .expect_err("all-zero X25519 aborts");
+    assert!(
+        matches!(
+            err,
+            KexError::DegenerateX25519Share {
+                group: HybridGroup::X25519MlKem768
+            }
+        ),
+        "{err:?}"
+    );
+
+    // Server side: the client share's X25519 component all-zero.
+    let client2 = ClientKeyExchange::from_seed(group, &ml_seed, &scalar).expect("client2");
+    let parsed = HybridShare::parse(group, ShareSide::Client, client2.pub_key()).expect("parse");
+    let zeroed_client =
+        HybridShare::from_components(group, ShareSide::Client, parsed.ml_kem(), &[0u8; 32])
+            .expect("frame")
+            .to_wire();
+    let err = server_encapsulate(group, &zeroed_client)
+        .expect_err("all-zero X25519 aborts on the server side too");
+    assert!(
+        matches!(err, KexError::DegenerateX25519Share { .. }),
+        "{err:?}"
+    );
 }
 
 /// The rustls surface: the group list, the TLS-1.3-only version
@@ -438,31 +551,33 @@ fn adapter_surface() {
         err,
         rustls::Error::PeerMisbehaved(rustls::PeerMisbehaved::InvalidKeyShare)
     ));
-}
 
-/// The seeded client path reproduces the instance's key generation
-/// exactly (the threshold-entry contract).
-#[test]
-fn seeded_client_matches_derive_key_pair() {
-    for group in HybridGroup::ALL {
-        let seed = hex("0101010101010101010101010101010101010101010101010101010101010101");
-        let (_, ek) = match group {
-            HybridGroup::X25519MlKem768 => MlKem768X25519::derive_key_pair(&seed),
-            HybridGroup::SecP256r1MlKem768 => MlKem768P256::derive_key_pair(&seed),
-            HybridGroup::SecP384r1MlKem1024 => MlKem1024P384::derive_key_pair(&seed),
-        }
-        .expect("instance keygen");
-        let client = ClientKeyExchange::from_seed(*group, &seed).expect("from_seed");
-        assert_eq!(client.pub_key().len(), group.client_share_len());
-        let framed = HybridShare::from_cg_encoding(*group, ShareSide::Client, &ek)
-            .expect("frame")
-            .to_wire();
-        assert_eq!(
-            client.pub_key(),
-            framed.as_slice(),
-            "{group:?}: seeded share matches"
-        );
-    }
+    // X25519's all-zero abort surfaces as InvalidKeyShare too.
+    let client_kx = X25519_ML_KEM_768.start().expect("start");
+    let server =
+        server_encapsulate(HybridGroup::X25519MlKem768, client_kx.pub_key()).expect("server");
+    let parsed = HybridShare::parse(
+        HybridGroup::X25519MlKem768,
+        ShareSide::Server,
+        &server.share,
+    )
+    .expect("parse");
+    let zeroed = HybridShare::from_components(
+        HybridGroup::X25519MlKem768,
+        ShareSide::Server,
+        parsed.ml_kem(),
+        &[0u8; 32],
+    )
+    .expect("frame")
+    .to_wire();
+    let err = match client_kx.complete(&zeroed) {
+        Ok(_) => panic!("all-zero X25519 accepted"),
+        Err(e) => e,
+    };
+    assert!(matches!(
+        err,
+        rustls::Error::PeerMisbehaved(rustls::PeerMisbehaved::InvalidKeyShare)
+    ));
 }
 
 /// The `kex::` namespace is usable flat.

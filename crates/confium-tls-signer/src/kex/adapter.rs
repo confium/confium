@@ -19,18 +19,18 @@ use crate::kex::flow::{ClientKeyExchange, server_encapsulate};
 use crate::kex::{HybridGroup, KexError};
 
 /// Map a KEX failure to the rustls handshake error: framing and
-/// component rejections are the peer's fault; randomness failures and
-/// internal combiner rejections are not.
+/// peer-share rejections (including X25519's all-zero abort, which
+/// the draft phrases as `illegal_parameter`) are the peer's fault;
+/// caller-supplied secret rejections are not.
 fn tls_error(err: &KexError) -> Error {
     match err {
-        KexError::InvalidShareLength { .. } => PeerMisbehaved::InvalidKeyShare.into(),
-        KexError::Hybrid(confium_hybrid_kem::Error::InvalidEncapsulationKeyLength { .. })
-        | KexError::Hybrid(confium_hybrid_kem::Error::InvalidCiphertextLength { .. })
-        | KexError::Hybrid(confium_hybrid_kem::Error::InvalidGroupElement) => {
-            PeerMisbehaved::InvalidKeyShare.into()
+        KexError::InvalidShareLength { .. }
+        | KexError::InvalidMlKemComponent { .. }
+        | KexError::InvalidClassicalComponent { .. }
+        | KexError::DegenerateX25519Share { .. } => PeerMisbehaved::InvalidKeyShare.into(),
+        KexError::InvalidSeedLength { .. } | KexError::InvalidClassicalSecret { .. } => {
+            Error::General(err.to_string())
         }
-        KexError::Hybrid(confium_hybrid_kem::Error::Randomness(_)) => Error::FailedToGetRandomBytes,
-        KexError::Hybrid(_) => Error::General(err.to_string()),
     }
 }
 
@@ -43,16 +43,16 @@ fn tls_error(err: &KexError) -> Error {
 pub struct SupportedHybridGroup(HybridGroup);
 
 impl SupportedKxGroup for SupportedHybridGroup {
-    /// Start the client-side exchange: generate the hybrid key pair
-    /// and publish the framed client share.
+    /// Start the client-side exchange: generate the component key
+    /// pairs and publish the framed client share.
     ///
     /// # Errors
     ///
-    /// [`Error::FailedToGetRandomBytes`] when the randomness source
-    /// fails; [`Error::General`] for a degenerate seed's derivation
-    /// failure.
+    /// Never fails: the component key generation aborts the process
+    /// on OS-RNG failure per the component crates' `getrandom`
+    /// convention (the trait's `Result` shape is rustls's).
     fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, Error> {
-        let kx = ClientKeyExchange::new(self.0).map_err(|e| tls_error(&e))?;
+        let kx = ClientKeyExchange::new(self.0);
         Ok(Box::new(ActiveHybridExchange { kx }))
     }
 
@@ -62,7 +62,7 @@ impl SupportedKxGroup for SupportedHybridGroup {
     /// # Errors
     ///
     /// [`Error::PeerMisbehaved`] with [`PeerMisbehaved::InvalidKeyShare`]
-    /// for a share the framing or the combiner rejects,
+    /// for a share the framing or a component rejects,
     /// [`Error::FailedToGetRandomBytes`] when the randomness source
     /// fails.
     fn start_and_complete(&self, peer_pub_key: &[u8]) -> Result<CompletedKeyExchange, Error> {
@@ -99,7 +99,8 @@ impl ActiveKeyExchange for ActiveHybridExchange {
     /// # Errors
     ///
     /// [`Error::PeerMisbehaved`] with [`PeerMisbehaved::InvalidKeyShare`]
-    /// for a share the framing or the combiner rejects.
+    /// for a share the framing or a component rejects (including
+    /// X25519's all-zero abort).
     fn complete(self: Box<Self>, peer_pub_key: &[u8]) -> Result<SharedSecret, Error> {
         let ss = self.kx.complete(peer_pub_key).map_err(|e| tls_error(&e))?;
         Ok(SharedSecret::from(ss.as_slice()))
@@ -144,9 +145,8 @@ pub fn supported_kx_groups() -> &'static [&'static dyn SupportedKxGroup] {
 mod tests {
     use super::*;
 
-    /// Peer-caused KEX failures map to `InvalidKeyShare`, randomness
-    /// failures to `FailedToGetRandomBytes`, internal combiner
-    /// failures to `General`.
+    /// Peer-caused KEX failures map to `InvalidKeyShare`;
+    /// caller-supplied secret rejections map to `General`.
     #[test]
     fn kex_errors_map_to_the_right_rustls_errors() {
         let framing = KexError::InvalidShareLength {
@@ -160,34 +160,41 @@ mod tests {
             Error::PeerMisbehaved(PeerMisbehaved::InvalidKeyShare)
         ));
 
-        let rejected_ek =
-            KexError::Hybrid(confium_hybrid_kem::Error::InvalidEncapsulationKeyLength {
-                expected: 1216,
-                found: 1120,
-            });
+        let rejected_ml_kem = KexError::InvalidMlKemComponent {
+            group: HybridGroup::X25519MlKem768,
+            side: crate::kex::ShareSide::Server,
+        };
         assert!(matches!(
-            tls_error(&rejected_ek),
+            tls_error(&rejected_ml_kem),
             Error::PeerMisbehaved(PeerMisbehaved::InvalidKeyShare)
         ));
 
-        let rejected_element = KexError::Hybrid(confium_hybrid_kem::Error::InvalidGroupElement);
+        let rejected_classical = KexError::InvalidClassicalComponent {
+            group: HybridGroup::SecP256r1MlKem768,
+            side: crate::kex::ShareSide::Client,
+        };
         assert!(matches!(
-            tls_error(&rejected_element),
+            tls_error(&rejected_classical),
             Error::PeerMisbehaved(PeerMisbehaved::InvalidKeyShare)
         ));
 
-        let randomness = KexError::Hybrid(confium_hybrid_kem::Error::Randomness(
-            "entropy unavailable".into(),
-        ));
+        let degenerate = KexError::DegenerateX25519Share {
+            group: HybridGroup::X25519MlKem768,
+        };
         assert!(matches!(
-            tls_error(&randomness),
-            Error::FailedToGetRandomBytes
+            tls_error(&degenerate),
+            Error::PeerMisbehaved(PeerMisbehaved::InvalidKeyShare)
         ));
 
-        let internal = KexError::Hybrid(confium_hybrid_kem::Error::InvalidSeedLength {
-            expected: 32,
+        let seed = KexError::InvalidSeedLength {
+            expected: 64,
             found: 16,
-        });
-        assert!(matches!(tls_error(&internal), Error::General(_)));
+        };
+        assert!(matches!(tls_error(&seed), Error::General(_)));
+
+        let classical_secret = KexError::InvalidClassicalSecret {
+            group: HybridGroup::SecP384r1MlKem1024,
+        };
+        assert!(matches!(tls_error(&classical_secret), Error::General(_)));
     }
 }
