@@ -1,5 +1,5 @@
 //! In-process synchronous driver for CMP20 DKG, dealer sharing and
-//! signing, for P-256 and P-384.
+//! signing, for P-256, P-384 and P-521.
 //!
 //! Thin wrapper over [`confium_tc::inprocess`] that names the CMP20
 //! schemes and pulls the joint public key out of the first share. All
@@ -9,16 +9,17 @@
 //!
 //! ## Output wire format
 //!
-//! [`keygen`] / [`keygen_p384`] return `(shares, public_key)` where:
+//! [`keygen`] / [`keygen_p384`] / [`keygen_p521`] return
+//! `(shares, public_key)` where:
 //!
 //! - `shares[i]` is the opaque `Cmp20Share::to_bytes()` encoding for
 //!   party `i`.
 //! - `public_key` is the SEC1 compressed encoding of the joint point
-//!   (33 bytes P-256, 49 bytes P-384).
+//!   (33 bytes P-256, 49 bytes P-384, 67 bytes P-521).
 //!
-//! [`sign`] / [`sign_p384`] return a raw `r || s` ECDSA signature
-//! (64 bytes P-256, 96 bytes P-384). Verify with the curve's
-//! `ecdsa::VerifyingKey`.
+//! [`sign`] / [`sign_p384`] / [`sign_p521`] return a raw `r || s`
+//! ECDSA signature (64 bytes P-256, 96 bytes P-384, 132 bytes P-521).
+//! Verify with the curve's `ecdsa::VerifyingKey`.
 //!
 //! ## Security note
 //!
@@ -64,6 +65,11 @@ pub fn keygen_p384(threshold: u32, party_count: usize) -> Result<KeygenOutput> {
     keygen_for::<p384::NistP384>(crate::P384_DKG_SCHEME_NAME, threshold, party_count)
 }
 
+/// Drive the CMP20 non-interactive DKG in-process over P-521.
+pub fn keygen_p521(threshold: u32, party_count: usize) -> Result<KeygenOutput> {
+    keygen_for::<p521::NistP521>(crate::P521_DKG_SCHEME_NAME, threshold, party_count)
+}
+
 fn keygen_for<C: Cmp20Curve>(
     scheme: &str,
     threshold: u32,
@@ -98,6 +104,20 @@ pub fn dealer_share_p384(
 ) -> Result<KeygenOutput> {
     dealer_share_for::<p384::NistP384>(
         crate::P384_DEALER_SCHEME_NAME,
+        secret,
+        threshold,
+        party_count,
+    )
+}
+
+/// Share an existing P-521 scalar (66-byte big-endian scalar).
+pub fn dealer_share_p521(
+    secret: &[u8],
+    threshold: u32,
+    party_count: usize,
+) -> Result<KeygenOutput> {
+    dealer_share_for::<p521::NistP521>(
+        crate::P521_DEALER_SCHEME_NAME,
         secret,
         threshold,
         party_count,
@@ -188,6 +208,16 @@ pub fn sign_p384(share_blobs: &[Vec<u8>], threshold: u32, message: &[u8]) -> Res
     )
 }
 
+/// P-521 signing counterpart of [`sign`].
+pub fn sign_p521(share_blobs: &[Vec<u8>], threshold: u32, message: &[u8]) -> Result<Vec<u8>> {
+    driver::run_sign(
+        crate::P521_SIGN_SCHEME_NAME,
+        share_blobs,
+        threshold,
+        message,
+    )
+}
+
 /// Sign `messages.len()` messages against the same joint key without
 /// re-running DKG. Reuses the same `share_blobs` for every message.
 ///
@@ -217,6 +247,19 @@ pub fn sign_batch_p384(
     Ok(out)
 }
 
+/// P-521 batch-signing counterpart of [`sign_batch`].
+pub fn sign_batch_p521(
+    share_blobs: &[Vec<u8>],
+    threshold: u32,
+    messages: &[&[u8]],
+) -> Result<Vec<Vec<u8>>> {
+    let mut out = Vec::with_capacity(messages.len());
+    for msg in messages {
+        out.push(sign_p521(share_blobs, threshold, msg)?);
+    }
+    Ok(out)
+}
+
 /// Decode a SEC1 compressed P-256 public key.
 pub fn decode_public_key(bytes: &[u8]) -> Result<AffineOf<p256::NistP256>> {
     crate::curve::decode_affine::<p256::NistP256>(bytes)
@@ -226,6 +269,12 @@ pub fn decode_public_key(bytes: &[u8]) -> Result<AffineOf<p256::NistP256>> {
 /// Decode a SEC1 compressed P-384 public key.
 pub fn decode_public_key_p384(bytes: &[u8]) -> Result<AffineOf<p384::NistP384>> {
     crate::curve::decode_affine::<p384::NistP384>(bytes)
+        .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))
+}
+
+/// Decode a SEC1 compressed P-521 public key.
+pub fn decode_public_key_p521(bytes: &[u8]) -> Result<AffineOf<p521::NistP521>> {
+    crate::curve::decode_affine::<p521::NistP521>(bytes)
         .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))
 }
 
@@ -339,5 +388,112 @@ mod tests {
             .expect("vk");
         let s = Signature::from_slice(&sig).expect("parse sig");
         vk.verify(b"dealer-signed", &s).expect("verify");
+    }
+
+    #[test]
+    fn p521_keygen_and_sign_round_trip() {
+        use p521::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+        let kg = keygen_p521(2, 3).expect("p521 dkg");
+        assert_eq!(kg.shares.len(), 3);
+        assert_eq!(kg.public_key.len(), 67);
+
+        let sig = sign_p521(&kg.shares[..2], 2, b"hello cmp20 p521").expect("p521 sign");
+        assert_eq!(sig.len(), 132);
+
+        let pk = decode_public_key_p521(&kg.public_key).expect("pk decode");
+        let vk = VerifyingKey::from_affine(pk).expect("vk");
+        let s = Signature::from_slice(&sig).expect("parse sig");
+        vk.verify(b"hello cmp20 p521", &s).expect("verify ok");
+    }
+
+    #[test]
+    fn p521_below_threshold_sign_errors() {
+        let kg = keygen_p521(3, 5).expect("p521 dkg");
+        assert!(sign_p521(&kg.shares[..2], 3, b"msg").is_err());
+    }
+
+    #[test]
+    fn p521_three_of_five_any_subset_verifies() {
+        use p521::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+        let kg = keygen_p521(3, 5).expect("p521 dkg");
+        let vk = VerifyingKey::from_affine(decode_public_key_p521(&kg.public_key).expect("pk"))
+            .expect("vk");
+        // Prefix, non-prefix, and scattered subsets — all must produce
+        // a signature verifying under the same joint key.
+        let scattered = [
+            kg.shares[0].clone(),
+            kg.shares[2].clone(),
+            kg.shares[4].clone(),
+        ];
+        for subset in [
+            &kg.shares[0..3],
+            &kg.shares[1..4],
+            &kg.shares[2..5],
+            scattered.as_slice(),
+        ] {
+            let sig = sign_p521(subset, 3, b"subset message").expect("sign");
+            let s = Signature::from_slice(&sig).expect("parse sig");
+            vk.verify(b"subset message", &s).expect("verify");
+        }
+    }
+
+    #[test]
+    fn p521_dealer_ceremony_three_of_five_signs_with_non_prefix_subsets() {
+        use elliptic_curve::Group;
+        use p521::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+        // Existing P-521 scalar, e.g. imported from a release key. The
+        // dealer splits it on an air-gapped machine and destroys it
+        // afterwards (issue #368 ceremony tooling); the public key the
+        // verifiers already trust must survive byte-for-byte.
+        let d = crate::curve::hash_to_scalar::<p521::NistP521>(b"existing p521 ceremony key");
+        let g = crate::curve::ProjectiveOf::<p521::NistP521>::generator();
+        let original_pk = (g * d).to_affine().to_sec1_point(true).as_bytes().to_vec();
+        let secret = crate::curve::scalar_to_repr::<p521::NistP521>(&d);
+
+        let kg = dealer_share_p521(&secret, 3, 5).expect("dealer share");
+        assert_eq!(kg.shares.len(), 5);
+        assert_eq!(kg.public_key, original_pk, "public key must not change");
+
+        let vk = VerifyingKey::from_affine(decode_public_key_p521(&kg.public_key).expect("pk"))
+            .expect("vk");
+
+        // Prefix [1,2,3], non-prefix [2,3,4] and scattered [1,3,5]
+        // coalitions all sign under the unchanged public key.
+        let prefix = kg.shares[0..3].to_vec();
+        let non_prefix = kg.shares[2..5].to_vec();
+        let scattered = [
+            kg.shares[0].clone(),
+            kg.shares[2].clone(),
+            kg.shares[4].clone(),
+        ];
+        for subset in [&prefix[..], &non_prefix[..], &scattered[..]] {
+            let sig = sign_p521(subset, 3, b"dealer ceremony").expect("sign");
+            assert_eq!(sig.len(), 132);
+            let s = Signature::from_slice(&sig).expect("parse sig");
+            vk.verify(b"dealer ceremony", &s).expect("verify");
+        }
+
+        // Negative: 2 shares cannot meet the 3-of-5 threshold.
+        assert!(sign_p521(&kg.shares[..2], 3, b"dealer ceremony").is_err());
+    }
+
+    #[test]
+    fn p521_corrupt_share_magic_rejected() {
+        let kg = keygen_p521(2, 3).expect("p521 dkg");
+        let mut corrupt = kg.shares[0].clone();
+        corrupt[0] = b'X';
+        let err = sign_p521(&[corrupt], 1, b"msg");
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn p521_sign_batch_produces_one_sig_per_message() {
+        let kg = keygen_p521(2, 3).expect("p521 dkg");
+        let messages: Vec<&[u8]> = vec![b"p521-a", b"p521-b", b"p521-c"];
+        let sigs = sign_batch_p521(&kg.shares[..2], 2, &messages).expect("batch sign");
+        assert_eq!(sigs.len(), 3);
+        for s in &sigs {
+            assert_eq!(s.len(), 132);
+        }
     }
 }

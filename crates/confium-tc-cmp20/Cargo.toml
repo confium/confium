@@ -10,7 +10,7 @@ categories = ["cryptography", "authentication"]
 readme = "README.md"
 repository.workspace = true
 keywords = ["crypto", "ecdsa", "threshold", "cmp20", "p384"]
-description = "CMP20 threshold ECDSA over P-256 and P-384 for Confium"
+description = "CMP20 threshold ECDSA over P-256, P-384 and P-521 for Confium"
 documentation = "https://docs.rs/confium-tc-cmp20"
 
 [lib]
@@ -31,6 +31,7 @@ elliptic-curve = { workspace = true, features = ["digest", "sec1"] }
 num-bigint = { workspace = true }
 num-traits = { workspace = true }
 p384 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+p521 = { workspace = true, features = ["ecdsa", "arithmetic"] }
 p256 = { workspace = true, features = ["pkcs8", "serde"] }
 rand = { workspace = true }
 sha2 = { workspace = true }

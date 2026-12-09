@@ -47,6 +47,9 @@ pub type Cmp20DkgP256 = Cmp20Dkg<p256::NistP256>;
 /// CMP20 DKG scheme over P-384. Registered as `CMP20-ECDSA-P384`.
 pub type Cmp20DkgP384 = Cmp20Dkg<p384::NistP384>;
 
+/// CMP20 DKG scheme over P-521. Registered as `CMP20-ECDSA-P521`.
+pub type Cmp20DkgP521 = Cmp20Dkg<p521::NistP521>;
+
 /// CMP20 non-interactive DKG scheme over curve `C`.
 pub struct Cmp20Dkg<C: Cmp20Curve = p256::NistP256> {
     _curve: std::marker::PhantomData<C>,
@@ -410,6 +413,10 @@ mod tests {
         run_dkg_generic::<p384::NistP384>(n, t, crate::P384_DKG_SCHEME_NAME)
     }
 
+    fn run_dkg_p521(n: usize, t: u32) -> Vec<Cmp20Share<p521::NistP521>> {
+        run_dkg_generic::<p521::NistP521>(n, t, crate::P521_DKG_SCHEME_NAME)
+    }
+
     #[test]
     fn dkg_two_of_three_produces_consistent_shares() {
         let shares = run_dkg(3, 2);
@@ -496,6 +503,70 @@ mod tests {
         let s123 =
             crate::lagrange::lagrange_weighted_sum::<p384::NistP384>(&to_pairs(&shares[1..4]));
         assert_eq!(s012, s123, "any 3-of-5 subset must recover the secret");
+        let pk = (g * s012).to_affine().to_sec1_point(true);
+        assert_eq!(
+            pk.as_bytes(),
+            shares[0].public_key.to_sec1_point(true).as_bytes()
+        );
+    }
+
+    #[test]
+    fn dkg_p521_two_of_three_produces_consistent_shares() {
+        let shares = run_dkg_p521(3, 2);
+        assert_eq!(shares.len(), 3);
+        let pk0 = shares[0].public_key.to_sec1_point(true);
+        for s in &shares[1..] {
+            let b = s.public_key.to_sec1_point(true);
+            assert_eq!(
+                pk0.as_bytes(),
+                b.as_bytes(),
+                "joint P-521 public key must match"
+            );
+        }
+        let g = ProjectiveOf::<p521::NistP521>::generator();
+        let pairs: Vec<_> = shares
+            .iter()
+            .map(|s| {
+                (
+                    scalar_from_index::<p521::NistP521>(s.party_idx as u64),
+                    s.scalar(),
+                )
+            })
+            .collect();
+        let secret = crate::lagrange::lagrange_weighted_sum::<p521::NistP521>(&pairs[..2]);
+        let expected_pk = (g * secret).to_affine().to_sec1_point(true);
+        assert_eq!(
+            shares[0].public_key.to_sec1_point(true).as_bytes(),
+            expected_pk.as_bytes()
+        );
+    }
+
+    #[test]
+    fn dkg_p521_three_of_five_subset_recovers() {
+        let shares = run_dkg_p521(5, 3);
+        assert_eq!(shares.len(), 5);
+        let g = ProjectiveOf::<p521::NistP521>::generator();
+        let to_pairs = |slice: &[Cmp20Share<p521::NistP521>]| {
+            slice
+                .iter()
+                .map(|s| {
+                    (
+                        scalar_from_index::<p521::NistP521>(s.party_idx as u64),
+                        s.scalar(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        // Prefix subset vs non-prefix subset must recover the secret.
+        let s012 =
+            crate::lagrange::lagrange_weighted_sum::<p521::NistP521>(&to_pairs(&shares[0..3]));
+        let s234 =
+            crate::lagrange::lagrange_weighted_sum::<p521::NistP521>(&to_pairs(&shares[2..5]));
+        let scattered = [shares[0].clone(), shares[1].clone(), shares[4].clone()];
+        let s014 =
+            crate::lagrange::lagrange_weighted_sum::<p521::NistP521>(&to_pairs(&scattered[..]));
+        assert_eq!(s012, s234, "any 3-of-5 subset must recover the secret");
+        assert_eq!(s012, s014, "scattered 3-of-5 subset must recover too");
         let pk = (g * s012).to_affine().to_sec1_point(true);
         assert_eq!(
             pk.as_bytes(),

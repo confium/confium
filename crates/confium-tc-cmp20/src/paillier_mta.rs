@@ -19,6 +19,18 @@
 //! functions safe to run across processes — the responder never sees
 //! a private key.
 //!
+//! ## Paillier modulus sizing
+//!
+//! Honest execution needs `N > k·x + β′ < q⁵ + q²`, where `q` is the
+//! ECDSA group order of the curve in use. Production therefore sizes
+//! `N` above `q⁵` for the curve: a 1536-bit `N` (768-bit primes)
+//! covers P-256 (`q ≈ 2²⁵⁶`, so `q⁵ ≈ 2¹²⁸⁰`), 2048-bit `N` covers
+//! P-384 (`q⁵ ≈ 2¹⁹²¹`), and P-521 (`q ≈ 2⁵²¹`, so `q⁵ ≈ 2²⁶⁰⁶`)
+//! needs a 3072-bit `N` (1536-bit primes). The module's tests use a
+//! shared reduced key (~1284-bit `N`, 642-bit primes) sized for the
+//! P-256 order and are NOT rerun at production sizes — keygen there
+//! takes seconds.
+//!
 //! Trust direction for the commitment keys: each party generates its
 //! own `(Ñ, h₁, h₂)` and the OTHER party proves against it — see
 //! `mta_proofs` for why a party must never prove to its own key.

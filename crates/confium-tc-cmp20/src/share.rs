@@ -146,9 +146,20 @@ mod tests {
     }
 
     #[test]
+    fn share_round_trip_p521() {
+        let s = random_share::<p521::NistP521>(3);
+        let bytes = s.to_bytes();
+        assert_eq!(bytes.len(), share_bytes::<p521::NistP521>());
+        let back = Cmp20Share::<p521::NistP521>::from_bytes(&bytes).expect("decode");
+        assert_eq!(back.party_idx, s.party_idx);
+        assert_eq!(back.to_bytes(), bytes);
+    }
+
+    #[test]
     fn wrong_length_rejected() {
         assert!(Cmp20Share::<p256::NistP256>::from_bytes(&[0u8; 10]).is_err());
         assert!(Cmp20Share::<p384::NistP384>::from_bytes(&[0u8; 33]).is_err());
+        assert!(Cmp20Share::<p521::NistP521>::from_bytes(&[0u8; 49]).is_err());
     }
 
     #[test]
