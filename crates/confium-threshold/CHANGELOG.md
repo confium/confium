@@ -9,6 +9,18 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- CFRG concrete hybrid KEM combiners with threshold variants by @[object]
+- Threshold ECDH over X25519/X448/P-256/P-384 with dealer mode by @[object]
+- Threshold SLH-DSA research prototype (dealer-shared seed, controlled signing) by @[object]
+- RFC 9980 ML-DSA-87+Ed448 threshold signature assembly by @[object]
+- Threshold Ed448 (FROST-Ed448) with dealer mode by @[object]
+
+### Other
+
+- Rustfmt the re-export ordering by @[object]
+
+### Added
+
 - Add Shoup threshold RSA (2048/3072/4096) with dealer mode by @[object]
 
 ### Fixed

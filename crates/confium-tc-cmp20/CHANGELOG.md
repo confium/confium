@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Threshold ECDSA over P-521 by @[object]
+
+### Added
+
 - Curve abstraction, P-384 schemes, dealer-based sharing by @[object]
 
 ### Fixed

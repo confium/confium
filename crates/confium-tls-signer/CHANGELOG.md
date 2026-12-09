@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- ML-KEM hybrid key exchange layer (ecdhe-mlkem groups) by @[object]
+
+### Fixed
+
+- Derive the handshake secret per draft-ietf-tls-ecdhe-mlkem 4.3 by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Level-matched composite pairs (128/192/256) with P-521 by @[object]
+
+### Other
+
+- Demote feature-gated doc links to code spans by @[object]
+
 ### Other
 
 - Update Cargo.toml dependencies by @[object]
