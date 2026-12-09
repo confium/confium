@@ -52,6 +52,9 @@ pub use confium_tc_elgamal_p256 as elgamal_p256;
 /// Shoup threshold RSA for existing keys.
 pub use confium_tc_rsa as rsa;
 
+#[cfg(feature = "ecdh")]
+/// Threshold ECDH key agreement over X25519, X448, P-256, and P-384.
+pub use confium_tc_ecdh as ecdh;
 #[cfg(feature = "slh-dsa-research")]
 /// Threshold SLH-DSA (FIPS 205) research prototype — dealer-shared
 /// seed, T-of-N **controlled** signing.
@@ -64,9 +67,6 @@ pub use confium_tc_rsa as rsa;
 /// single-holder SLH-DSA. Production binaries must never inherit it
 /// through a blanket feature.
 pub use confium_tc_slh_dsa as slh_dsa_research;
-#[cfg(feature = "ecdh")]
-/// Threshold ECDH key agreement over X25519, X448, P-256, and P-384.
-pub use confium_tc_ecdh as ecdh;
 
 #[cfg(feature = "coordinator")]
 /// Multi-round orchestration coordinator.
