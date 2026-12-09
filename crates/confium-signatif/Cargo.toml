@@ -25,15 +25,22 @@ confium-pki = { workspace = true }
 qrcode = { workspace = true, optional = true }
 ed25519-dalek = { workspace = true }
 hex = { workspace = true }
+ml-dsa = { workspace = true, optional = true }
 p256 = { workspace = true }
 rand_core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+slh-dsa = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [features]
 barcode = ["dep:qrcode"]
+# Post-quantum Fleet entries (ML-DSA-44/65/87, SLH-DSA-SHAKE-128s).
+# Default OFF so classical-only consumers stay lean; the PQC variants
+# of `Fleet` exist in every build and refuse explicitly (never
+# silently) when the feature is off.
+pqc = ["dep:ml-dsa", "dep:slh-dsa"]
 
 [dev-dependencies]
 p256 = { workspace = true }
