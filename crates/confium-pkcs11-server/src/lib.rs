@@ -1,6 +1,6 @@
-//! PKCS#11 v3.0 server dispatching to Confium threshold protocol.
+//! PKCS#11 server dispatching to Confium threshold protocol.
 //!
-//! This is the Mode 2 cornerstone. Exposes PKCS#11 v3.0 API (`C_Sign`,
+//! This is the Mode 2 cornerstone. Exposes the PKCS#11 API (`C_Sign`,
 //! `C_Decrypt`, `C_GenerateKeyPair`, etc.) and internally dispatches
 //! to threshold protocol. Existing PKCS#11 consumers (OpenSSL, OpenSSH,
 //! Java KeyStore, nginx, Apache) work unchanged.
@@ -10,9 +10,9 @@
 //! real PKCS#11 FFI shim is generated separately.
 //!
 //! The [`mechanism`] module maps classical PKCS#11 signature mechanisms
-//! (RSA PKCS#1 v1.5 / PSS, ECDSA) onto Confium's threshold schemes so a
-//! standard consumer sees standard signatures. Composite PQC mechanisms
-//! (PKCS#11 v3.2 ML-DSA) are future work.
+//! (RSA PKCS#1 v1.5 / PSS, ECDSA) and the PKCS#11 v3.2 ML-DSA signature
+//! and ML-KEM decapsulation mechanisms onto Confium's threshold schemes
+//! so a standard consumer sees standard signatures and KEM outputs.
 //!
 //! See `TODO.roadmap/28-mode2-pki-replacement.md` for full spec.
 

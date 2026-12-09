@@ -1797,8 +1797,12 @@ version = "0.10.4"
 dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
+ "confium-tc-ml-dsa",
+ "confium-tc-ml-kem",
  "confium-tc-rsa",
  "getrandom 0.4.4",
+ "ml-dsa",
+ "ml-kem",
  "num-bigint",
  "p256",
  "p384",
