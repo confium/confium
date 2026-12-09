@@ -7,7 +7,7 @@
 //! The crate ships the **level-matched composite pair matrix** — 128,
 //! 192, and 256-bit classical algorithms paired with the matching NIST
 //! PQC category — with real keygen, sign, and verify paths for every
-//! component (see [`pairs`]):
+//! component (see `pairs`):
 //!
 //! | Level | Pair | Components |
 //! |------:|------|------------|
@@ -76,7 +76,7 @@ pub const ECDSA_P521: &str = "ECDSA-P521";
 /// Algorithm identifier for Ed448 components (RFC 8032 PureEdDSA).
 pub const ED448: &str = "Ed448";
 /// Algorithm identifier for ML-DSA-65 components (pre-`pq` compatibility
-/// alias of [`MLDSA65`], which is the canonical name).
+/// alias of `MLDSA65`, which is the canonical name).
 pub const ML_DSA_65: &str = "ML-DSA-65";
 
 /// A single component of a composite signature.
@@ -285,7 +285,7 @@ mod tests {
 /// signing surface behind [`sign_composite_pair`].
 pub trait ComponentSigner {
     /// The component algorithm identifier this signer produces
-    /// (e.g. [`ED25519`], [`MLDSA44`]).
+    /// (e.g. `ED25519`, `MLDSA44`).
     fn algorithm(&self) -> &'static str;
 
     /// Sign `message` into a composite component.
@@ -351,7 +351,7 @@ impl ComponentSigner for ed448::Ed448Keypair {
 /// Sign a composite pair: both components over the same message, in the
 /// order `(classical, pq)`. Generic over any two [`ComponentSigner`]s
 /// (including trait objects), so it serves the level-matched matrix
-/// ([`pairs`]), the classical-classical hybrids, and the PQC-only SLH
+/// (`pairs`), the classical-classical hybrids, and the PQC-only SLH
 /// composite alike.
 ///
 /// # Errors
@@ -592,7 +592,7 @@ pub fn slhdsa128s_verifier(
 /// composite phase. With the `pq-slh` feature it additionally accepts
 /// SLH-DSA-128s, enabling PQC-only composites (two post-quantum
 /// algorithms AND-composed). For strict two-algorithm dispatch, wrap a
-/// named pair from [`pairs`] with [`pairs::pair_verifier`] instead.
+/// named pair from `pairs` with `pairs::pair_verifier` instead.
 ///
 /// # Errors
 ///
