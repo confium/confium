@@ -1,5 +1,6 @@
 //! Dispatch layer — routes PKCS#11 calls to threshold protocol.
 
+use crate::mechanism::{KeyScheme, MechanismError, MechanismKind, wire_request};
 use crate::slot::{SlotId, SlotInfo};
 use crate::token::TokenInfo;
 use std::collections::HashMap;
@@ -22,6 +23,10 @@ pub enum Pkcs11Error {
     /// PIN incorrect.
     #[error("PIN incorrect")]
     BadPin,
+    /// Mechanism layer rejected the call (unknown or unsupported
+    /// mechanism, digest length, scheme mismatch).
+    #[error(transparent)]
+    Mechanism(#[from] MechanismError),
 }
 
 /// Signer trait — caller provides the actual coordinator dispatch.
@@ -66,6 +71,65 @@ impl Pkcs11Server {
         }
         self.dispatcher
             .sign(slot.clone(), data)
+            .map_err(Pkcs11Error::SignFailed)
+    }
+
+    /// `C_Sign` under an explicit PKCS#11 mechanism: validate the
+    /// mechanism against the slot's signing scheme, map it and `digest`
+    /// to the scheme's signing request ([`wire_request`]) and dispatch
+    /// the request to the quorum.
+    ///
+    /// The wire contract mirrors [`crate::mechanism`]: RSA mechanisms
+    /// send the `confium_tc_rsa::SignRequest` encoding; CMP20 mechanisms
+    /// send the raw digest bytes. The signature bytes verify with the
+    /// standard verifier named by the mechanism over the submitted
+    /// digest bytes.
+    ///
+    /// # Errors
+    ///
+    /// [`Pkcs11Error::SlotNotPresent`] for an unregistered slot,
+    /// [`Pkcs11Error::UnsupportedFunction`] when the token's signing
+    /// algorithm is not a known scheme, [`Pkcs11Error::Mechanism`] for
+    /// mechanism-layer rejections, [`Pkcs11Error::SignFailed`] when the
+    /// quorum ceremony fails.
+    pub fn c_sign_mechanism(
+        &self,
+        slot: SlotId,
+        mechanism: MechanismKind,
+        digest: &[u8],
+    ) -> Result<Vec<u8>, Pkcs11Error> {
+        if !self.slots.contains_key(&slot) {
+            return Err(Pkcs11Error::SlotNotPresent(slot));
+        }
+        let token = self
+            .tokens
+            .get(&slot)
+            .ok_or_else(|| Pkcs11Error::SlotNotPresent(slot.clone()))?;
+        let scheme = KeyScheme::from_name(&token.signing_algorithm).ok_or_else(|| {
+            Pkcs11Error::UnsupportedFunction(format!(
+                "token signing algorithm {:?} is not a threshold signing scheme",
+                token.signing_algorithm
+            ))
+        })?;
+        // Unsupported-ness is a property of the mechanism alone, so it
+        // is reported before any mechanism-vs-key comparison.
+        if let Some(reason) = mechanism.unsupported_reason() {
+            return Err(Pkcs11Error::Mechanism(
+                MechanismError::UnsupportedMechanism {
+                    kind: mechanism,
+                    reason,
+                },
+            ));
+        }
+        if !mechanism.is_compatible_with(scheme) {
+            return Err(Pkcs11Error::Mechanism(MechanismError::SchemeMismatch {
+                kind: mechanism,
+                scheme: scheme.sign_name().to_string(),
+            }));
+        }
+        let wire = wire_request(mechanism, digest)?;
+        self.dispatcher
+            .sign(slot, &wire)
             .map_err(Pkcs11Error::SignFailed)
     }
 
@@ -156,5 +220,175 @@ mod tests {
         let server = Pkcs11Server::new(Box::new(MockDispatcher));
         let result = server.c_sign(SlotId(99), b"data");
         assert!(matches!(result, Err(Pkcs11Error::SlotNotPresent(_))));
+    }
+
+    /// Dispatcher that asserts the routed wire bytes are the
+    /// `confium_tc_rsa::SignRequest` encoding for SHA-512 v1.5 with a
+    /// 64-byte message, and returns a modulus-length signature.
+    struct RsaWireCheckDispatcher;
+    impl QuorumDispatcher for RsaWireCheckDispatcher {
+        fn sign(&self, _slot: SlotId, data: &[u8]) -> Result<Vec<u8>, String> {
+            let req = confium_tc_rsa::SignRequest::from_bytes(data).map_err(|e| e.to_string())?;
+            assert_eq!(req.mode, confium_tc_rsa::PadMode::Pkcs1v15);
+            assert_eq!(req.hash, confium_tc_rsa::Hash::Sha512);
+            assert_eq!(req.salt.len(), 0);
+            assert_eq!(req.message.len(), 64);
+            Ok(vec![0xAB; 256])
+        }
+        fn decrypt(&self, _slot: SlotId, ct: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(ct.to_vec())
+        }
+        fn generate_keypair(&self, _slot: SlotId) -> Result<Vec<u8>, String> {
+            Ok(vec![0u8; 32])
+        }
+    }
+
+    #[test]
+    fn c_sign_mechanism_routes_rsa_request() {
+        let mut server = Pkcs11Server::new(Box::new(RsaWireCheckDispatcher));
+        let slot = SlotId(1);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("rsa-quorum"),
+            TokenInfo::for_quorum(
+                slot,
+                "rsa-quorum",
+                2,
+                3,
+                confium_tc_rsa::RSA2048_SCHEME_NAME,
+                "coordinator.example.com:443",
+            ),
+        );
+        let digest = [0x11u8; 64];
+        let sig = server
+            .c_sign_mechanism(
+                SlotId(1),
+                MechanismKind::from_code(crate::CKM_SHA512_RSA_PKCS).expect("known"),
+                &digest,
+            )
+            .expect("dispatched");
+        assert_eq!(sig.len(), 256);
+    }
+
+    #[test]
+    fn c_sign_mechanism_ecdsa_passes_digest_through() {
+        struct PassthroughDispatcher;
+        impl QuorumDispatcher for PassthroughDispatcher {
+            fn sign(&self, _slot: SlotId, data: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(data.to_vec())
+            }
+            fn decrypt(&self, _slot: SlotId, ct: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(ct.to_vec())
+            }
+            fn generate_keypair(&self, _slot: SlotId) -> Result<Vec<u8>, String> {
+                Ok(vec![0u8; 32])
+            }
+        }
+        let mut server = Pkcs11Server::new(Box::new(PassthroughDispatcher));
+        let slot = SlotId(2);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("ecdsa-quorum"),
+            TokenInfo::for_quorum(
+                slot,
+                "ecdsa-quorum",
+                2,
+                3,
+                confium_tc_cmp20::SIGN_SCHEME_NAME,
+                "coordinator.example.com:443",
+            ),
+        );
+        let digest = [0x22u8; 32];
+        let sig = server
+            .c_sign_mechanism(
+                SlotId(2),
+                MechanismKind::from_code(crate::CKM_ECDSA_SHA256).expect("known"),
+                &digest,
+            )
+            .expect("dispatched");
+        assert_eq!(sig, digest);
+    }
+
+    #[test]
+    fn c_sign_mechanism_rejects_scheme_mismatch() {
+        let mut server = Pkcs11Server::new(Box::new(MockDispatcher));
+        let slot = SlotId(3);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("mixed"),
+            TokenInfo::for_quorum(
+                slot,
+                "mixed",
+                2,
+                3,
+                confium_tc_cmp20::P384_SIGN_SCHEME_NAME,
+                "coordinator.example.com:443",
+            ),
+        );
+        let err = server
+            .c_sign_mechanism(SlotId(3), MechanismKind::Sha256RsaPkcs, &[0u8; 32])
+            .expect_err("RSA mechanism on ECDSA token");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::SchemeMismatch { .. })
+        ));
+        let err = server
+            .c_sign_mechanism(SlotId(3), MechanismKind::EcdsaSha256, &[0u8; 32])
+            .expect_err("SHA-256 mechanism on P-384 token");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::SchemeMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn c_sign_mechanism_rejects_unknown_token_scheme() {
+        let mut server = Pkcs11Server::new(Box::new(MockDispatcher));
+        let slot = SlotId(4);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("other"),
+            TokenInfo::for_quorum(
+                slot,
+                "other",
+                2,
+                3,
+                "FROST-P256",
+                "coordinator.example.com:443",
+            ),
+        );
+        let err = server
+            .c_sign_mechanism(SlotId(4), MechanismKind::Sha256RsaPkcs, &[0u8; 32])
+            .expect_err("non-threshold-signing algorithm");
+        assert!(matches!(err, Pkcs11Error::UnsupportedFunction(_)));
+    }
+
+    #[test]
+    fn c_sign_mechanism_rejects_bad_digest_and_unknown_slot() {
+        let mut server = Pkcs11Server::new(Box::new(MockDispatcher));
+        let slot = SlotId(5);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("q"),
+            TokenInfo::for_quorum(
+                slot,
+                "q",
+                2,
+                3,
+                confium_tc_rsa::RSA3072_SCHEME_NAME,
+                "coordinator.example.com:443",
+            ),
+        );
+        let err = server
+            .c_sign_mechanism(SlotId(5), MechanismKind::Sha512RsaPkcs, &[0u8; 63])
+            .expect_err("digest length");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::DigestLengthMismatch { .. })
+        ));
+        let err = server
+            .c_sign_mechanism(SlotId(99), MechanismKind::Sha512RsaPkcs, &[0u8; 64])
+            .expect_err("unknown slot");
+        assert!(matches!(err, Pkcs11Error::SlotNotPresent(_)));
     }
 }

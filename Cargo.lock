@@ -1754,7 +1754,16 @@ dependencies = [
 name = "confium-pkcs11-server"
 version = "0.10.3"
 dependencies = [
+ "confium-tc",
+ "confium-tc-cmp20",
+ "confium-tc-rsa",
+ "getrandom 0.4.4",
+ "num-bigint",
+ "p256",
+ "p384",
+ "rsa",
  "serde",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
 ]
 

@@ -21,6 +21,17 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 serde = { workspace = true }
 thiserror = { workspace = true }
+confium-tc = { workspace = true }
+confium-tc-cmp20 = { workspace = true }
+confium-tc-rsa = { workspace = true }
+getrandom = { workspace = true }
+
+[dev-dependencies]
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+p384 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+sha2 = { workspace = true }
+num-bigint = { workspace = true }
 
 [lib]
 crate-type = ["rlib"]
