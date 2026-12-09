@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Threshold ML-KEM 512/768/1024 dealer sharing and controlled decapsulation by @[object]
+
+### Fixed
+
+- Spell out Fujisaki-Okamoto for the typos gate by @[object]
+- Use error sub-code base 0x2500 by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]

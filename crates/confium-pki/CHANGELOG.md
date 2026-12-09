@@ -7,6 +7,14 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Added
+
+- ML-DSA and SLH-DSA OIDs, SPKI/CSR and CMS support by @[object]
+
+### Other
+
+- Demote feature-gated doc links to code spans by @[object]
+
 ### Fixed
 
 - Keep not_before_chrono/not_after_chrono as deprecated aliases by @[object]

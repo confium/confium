@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PQC entries in the verification Fleet (ML-DSA, SLH-DSA) by @[object]
+
 ### Other
 
 - Migrate chrono to jiff by @[object]

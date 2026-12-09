@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Deliverable share blobs via split_with_shares/rotate_with_shares by @[object]
+- Ceremony split/verify/attest/rotate subcommands by @[object]
+
 ### Other
 
 - Update Cargo.lock dependencies by @[object]

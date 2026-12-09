@@ -7,6 +7,10 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Added
+
+- PQC entries in the verification Fleet (ML-DSA, SLH-DSA) by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]

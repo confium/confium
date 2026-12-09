@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Threshold mechanism dispatch for RSA and ECDSA by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]

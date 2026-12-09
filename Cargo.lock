@@ -350,9 +350,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "aws-config"
-version = "1.13.4"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc9f8505240e2371ce912cb5b0c5f99754f32ba7187b77c6c6ba74b56f97f4fa"
+checksum = "86856edf80d4bea9dbc2bd92da89fc2dbdf5f67d2cb2cd365f62da9bc15c71e9"
 dependencies = [
  "aws-credential-types",
  "aws-runtime",
@@ -376,9 +376,9 @@ dependencies = [
 
 [[package]]
 name = "aws-credential-types"
-version = "1.3.1"
+version = "1.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "576e8da35751dc85409ec1cd15999f692c277a1fbe9336780fe6f15e49dd637d"
+checksum = "d13ca97060325a6f08feaad87d4a65c850192fd7b10372cd1f79d1f7d5a569e5"
 dependencies = [
  "aws-smithy-async",
  "aws-smithy-runtime-api",
@@ -411,9 +411,9 @@ dependencies = [
 
 [[package]]
 name = "aws-runtime"
-version = "1.10.4"
+version = "1.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de8930c11353c72ae54aa24dc94d692df74d59814839cbaf8069d63dbcb4c519"
+checksum = "6e19a9e6a500fd13da1d4393b018b22d499c49fa5cff09bd03499f603840d442"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
@@ -436,9 +436,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-kms"
-version = "1.134.0"
+version = "1.135.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5715759a5e5c323213f1889dc7f7e4347d6aca039146260d7376a05e1f1811fb"
+checksum = "dd46259dbc05945806691465712909bc9bf9ab08a4fbb39ccff4c32e99eb4283"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -459,9 +459,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-sts"
-version = "1.131.0"
+version = "1.132.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbc07de6bee6aa23723ae179c9bfa70a098d35b00f6b0bb2fbbf6091bb018dd5"
+checksum = "f4c2bb966886d17587229c082020aac2327a8ae8565c425803e2ed5d3a4f8dc4"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
@@ -485,9 +485,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sigv4"
-version = "1.6.6"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c5aa04c533733a77879294f1854c27b3715cc50ea71756d1f6a958702b1a9fb"
+checksum = "662b23f91d63437d26325d075a7415106cc5d92f5ae9a0352bbf76bf72dfd73c"
 dependencies = [
  "aws-credential-types",
  "aws-smithy-http",
@@ -690,9 +690,9 @@ dependencies = [
 
 [[package]]
 name = "aws-types"
-version = "1.7.0"
+version = "1.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba0d970d3947bb064d2ae1d823efa186c1dbde88f88afa8f6549946e5d8deee"
+checksum = "2dfcdb13a8067e5df12559411770b3bda63b202525cd265bdcf5d13ede2ce0a4"
 dependencies = [
  "aws-credential-types",
  "aws-smithy-async",
@@ -1280,9 +1280,9 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "combine"
-version = "4.6.9"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92"
+checksum = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22"
 dependencies = [
  "bytes",
  "memchr",
@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "confium-api"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-macros",
  "inventory",
@@ -1307,14 +1307,14 @@ dependencies = [
 
 [[package]]
 name = "confium-attributes"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "confium-benchmarks"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-composite",
  "confium-tc-cmp20",
@@ -1324,13 +1324,13 @@ dependencies = [
  "criterion",
  "ed25519-dalek",
  "getrandom 0.4.4",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "p256",
 ]
 
 [[package]]
 name = "confium-ceremony"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
@@ -1339,7 +1339,7 @@ dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hmac",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "ml-dsa",
  "rsa",
  "serde",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "confium-cli"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "confium-composite"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-composite",
  "ed25519-dalek",
@@ -1402,7 +1402,7 @@ dependencies = [
 
 [[package]]
 name = "confium-composite-threshold"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "confium-tc-frost-ed448",
@@ -1414,13 +1414,13 @@ dependencies = [
 
 [[package]]
 name = "confium-coordinator"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-net",
  "getrandom 0.4.4",
  "hex",
  "hmac",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "p256",
  "proptest",
  "rand_core 0.6.4",
@@ -1434,7 +1434,7 @@ dependencies = [
 
 [[package]]
 name = "confium-core"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "aes-gcm",
  "inventory",
@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "confium-crypto-vss"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -1464,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "confium-crypto-zk"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "confium-daemon"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -1499,12 +1499,12 @@ dependencies = [
 
 [[package]]
 name = "confium-deployment"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-signatif",
  "ed25519-dalek",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "confium-examples"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-core",
  "confium-pkcs11-server",
@@ -1526,13 +1526,13 @@ dependencies = [
  "confium-tc-frost-p256",
  "confium-transparency",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "p256",
 ]
 
 [[package]]
 name = "confium-fuzz"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -1544,7 +1544,7 @@ dependencies = [
 
 [[package]]
 name = "confium-hybrid-kem"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc-ecdh",
  "confium-tc-ml-kem",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "confium-it"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-api",
  "confium-composite",
@@ -1579,7 +1579,7 @@ dependencies = [
  "confium-transparency",
  "ed25519-dalek",
  "getrandom 0.4.4",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "libloading 0.9.1",
  "p256",
  "proptest",
@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "confium-jce-provider"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1598,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "confium-keyless"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-composite",
  "confium-oidc",
@@ -1607,7 +1607,7 @@ dependencies = [
 
 [[package]]
 name = "confium-log-monitor"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "confium-log-server"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "anyhow",
  "axum",
@@ -1633,7 +1633,7 @@ dependencies = [
  "confium-pki",
  "confium-transparency",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "parking_lot 0.13.0",
  "rusqlite",
  "serde",
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "confium-macros"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1658,7 +1658,7 @@ dependencies = [
 
 [[package]]
 name = "confium-mock-plugin"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-api",
  "confium-macros",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "inventory",
  "snafu",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-noise"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1688,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-quic"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-tcp"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1711,7 +1711,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-ws"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "confium-node"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc-cmp20",
  "confium-tc-frost-p256",
@@ -1733,11 +1733,11 @@ dependencies = [
 
 [[package]]
 name = "confium-observability"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "hex",
  "hmac",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
@@ -1747,7 +1747,7 @@ dependencies = [
 
 [[package]]
 name = "confium-oidc"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "jsonwebtoken 12.0.0",
  "reqwest 0.12.28",
@@ -1759,14 +1759,14 @@ dependencies = [
 
 [[package]]
 name = "confium-openssl-provider"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "confium-operator"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -1782,9 +1782,9 @@ dependencies = [
 
 [[package]]
 name = "confium-patterns"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pkcs11-server"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
@@ -1810,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pki"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -1820,7 +1820,7 @@ dependencies = [
  "confium-tls-signer",
  "data-encoding",
  "der",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "ml-dsa",
  "proptest",
  "rand_core 0.6.4",
@@ -1836,10 +1836,10 @@ dependencies = [
 
 [[package]]
 name = "confium-pki-tc"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -1847,12 +1847,12 @@ dependencies = [
 
 [[package]]
 name = "confium-privacy"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hmac",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "num-bigint",
  "num-traits",
  "p256",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "confium-publish"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "clap",
  "hex",
@@ -1878,7 +1878,7 @@ dependencies = [
 
 [[package]]
 name = "confium-registry"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "libloading 0.9.1",
  "serde",
@@ -1890,7 +1890,7 @@ dependencies = [
 
 [[package]]
 name = "confium-ring"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1898,7 +1898,7 @@ dependencies = [
 
 [[package]]
 name = "confium-sandbox-process"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "confium-sandbox-wasm"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "snafu",
  "wasmtime",
@@ -1916,14 +1916,14 @@ dependencies = [
 
 [[package]]
 name = "confium-signatif"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "base64ct",
  "confium-composite",
  "confium-pki",
  "ed25519-dalek",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "ml-dsa",
  "p256",
  "qrcode",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signerd"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "clap",
  "confium-coordinator",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "inventory",
  "snafu",
@@ -1962,7 +1962,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-cloud"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "aws-config",
  "aws-sdk-kms",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-openpgp-card"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "rnp-rs",
  "serde",
@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-pkcs11"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-store",
  "cryptoki",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-tpm"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-store",
  "inventory",
@@ -2011,12 +2011,12 @@ dependencies = [
 
 [[package]]
 name = "confium-tc"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc-core",
  "hmac",
  "inventory",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "num-bigint",
  "num-integer",
  "num-traits",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-bls"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2041,7 +2041,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-cmp20"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "ecdsa",
@@ -2062,13 +2062,13 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-core"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hmac",
  "inventory",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "p256",
  "proptest",
  "rand_core 0.6.4",
@@ -2083,7 +2083,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ecdh"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "curve25519-dalek",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ecies-p256"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "aes-gcm",
  "aes-gcm-siv",
@@ -2117,7 +2117,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-elgamal-p256"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "getrandom 0.4.4",
  "p256",
@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-fhe-bfv"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2138,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ed25519"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "curve25519-dalek",
@@ -2152,7 +2152,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ed448"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "ed448-goldilocks 0.9.0",
@@ -2166,7 +2166,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ml-dsa-65"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc-ml-dsa",
  "ml-dsa",
@@ -2176,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ml-dsa-87"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "confium-tc-ml-dsa",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-p256"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
@@ -2198,7 +2198,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-gg18"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "crypto-bigint",
@@ -2214,12 +2214,12 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-keys"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc-core",
  "getrandom 0.4.4",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "p256",
  "rand_core 0.6.4",
  "serde",
@@ -2230,7 +2230,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-dsa"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "criterion",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-kem"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -2259,7 +2259,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-rsa"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -2276,7 +2276,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-slh-dsa"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -2291,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "confium-test-harness"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-core",
  "confium-tc",
@@ -2306,7 +2306,7 @@ dependencies = [
 
 [[package]]
 name = "confium-threshold"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-composite-threshold",
  "confium-coordinator",
@@ -2327,7 +2327,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tls-signer"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "ml-kem",
  "p256",
@@ -2341,11 +2341,11 @@ dependencies = [
 
 [[package]]
 name = "confium-transparency"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "criterion",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "proptest",
  "serde",
  "serde_json",
@@ -2358,7 +2358,7 @@ dependencies = [
 
 [[package]]
 name = "confium-verify"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "confium-verify-server"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "axum",
  "clap",
@@ -2379,7 +2379,7 @@ dependencies = [
  "confium-transparency",
  "ed25519-dalek",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
@@ -2391,7 +2391,7 @@ dependencies = [
 
 [[package]]
 name = "confium-wasm"
-version = "0.10.3"
+version = "0.10.4"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -2405,7 +2405,7 @@ dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.4.4",
  "hex",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "js-sys",
  "p256",
  "rand_core 0.6.4",
@@ -3653,7 +3653,7 @@ dependencies = [
  "google-cloud-wkt",
  "http 1.6.0",
  "pin-project",
- "rand 0.10.4",
+ "rand 0.10.5",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3804,9 +3804,9 @@ dependencies = [
 
 [[package]]
 name = "hashlink"
-version = "0.12.2"
+version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a596f1b20ed2cc5ecac41a164aaebc7258057060f06c0cf7a2ba3991ee7990fb"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
 dependencies = [
  "hashbrown 0.17.2",
 ]
@@ -4296,12 +4296,12 @@ dependencies = [
 
 [[package]]
 name = "jiff"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
 dependencies = [
- "jiff-core 1.1.0",
- "jiff-static 1.1.0",
+ "jiff-core 1.1.1",
+ "jiff-static 1.1.1",
  "jiff-tzdb-platform 1.0.0",
  "js-sys",
  "log",
@@ -4323,9 +4323,9 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
 dependencies = [
  "log",
 ]
@@ -4344,11 +4344,11 @@ dependencies = [
 
 [[package]]
 name = "jiff-static"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
 dependencies = [
- "jiff-core 1.1.0",
+ "jiff-core 1.1.1",
  "proc-macro2",
  "quote",
  "syn 3.0.10",
@@ -4729,9 +4729,9 @@ dependencies = [
 
 [[package]]
 name = "ml-dsa"
-version = "0.1.2"
+version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f6d49c3f3f0e10e18ca975ffda66f8da0ec36521c1d911adcbc521bf0743f5c"
+checksum = "38e28827319205698f363692c269e81a627ed8a4817b0e2e94e26a062c39614f"
 dependencies = [
  "const-oid",
  "crypto-common 0.2.2",
@@ -5231,13 +5231,14 @@ dependencies = [
 
 [[package]]
 name = "picky-asn1-der"
-version = "0.5.8"
+version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0bc2b14f272c0ecc6b524afbd1c46d050e131c1d388269755c5364b80b8eeb6"
+checksum = "b55ef3db66d1c7f6b0c544fb1a3dcf31d39e72e6c1c8c7e8fe212cf03f1b9254"
 dependencies = [
  "picky-asn1",
  "serde",
  "serde_bytes",
+ "zeroize",
 ]
 
 [[package]]
@@ -5419,7 +5420,7 @@ dependencies = [
  "hmac",
  "md-5",
  "memchr",
- "rand 0.10.4",
+ "rand 0.10.5",
  "sha2 0.11.3",
  "stringprep",
 ]
@@ -5526,7 +5527,7 @@ dependencies = [
  "chacha20",
  "core_detect",
  "num-traits",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_xorshift",
  "regex-syntax",
  "rusty-fork",
@@ -5631,7 +5632,7 @@ dependencies = [
  "fastbloom",
  "getrandom 0.4.4",
  "lru-slab",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_pcg",
  "ring",
  "rustc-hash",
@@ -5700,9 +5701,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.4",
@@ -6266,12 +6267,9 @@ dependencies = [
 
 [[package]]
 name = "schannel"
-version = "0.1.30"
+version = "0.1.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5"
-dependencies = [
- "windows-sys 0.61.2",
-]
+checksum = "9d6a5ee0111f29595ffb95fc780133e0761a4482075b081b45b35a75aa526078"
 
 [[package]]
 name = "schemars"
@@ -6362,9 +6360,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -6382,18 +6380,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6469,7 +6467,7 @@ dependencies = [
  "indexmap 1.9.3",
  "indexmap 2.14.2",
  "jiff 0.2.46",
- "jiff 1.1.0",
+ "jiff 1.1.1",
  "schemars 0.9.0",
  "schemars 1.2.3",
  "serde_core",
@@ -7076,7 +7074,7 @@ dependencies = [
  "pin-project-lite",
  "postgres-protocol",
  "postgres-types",
- "rand 0.10.4",
+ "rand 0.10.5",
  "socket2",
  "tokio",
  "tokio-util",
@@ -7388,7 +7386,7 @@ dependencies = [
  "http 1.6.0",
  "httparse",
  "log",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
@@ -7438,9 +7436,9 @@ checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-segmentation"
-version = "1.13.3"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"
+checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
 
 [[package]]
 name = "unicode-width"
