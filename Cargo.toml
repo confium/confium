@@ -39,6 +39,7 @@ members = [
     "crates/confium-tc-bls",
     "crates/confium-tc-cmp20",
     "crates/confium-tc-core",
+    "crates/confium-tc-ecdh",
     "crates/confium-tc-ecies-p256",
     "crates/confium-tc-elgamal-p256",
     "crates/confium-tc-fhe-bfv",
@@ -125,6 +126,7 @@ confium-store-tpm = { path = "crates/confium-store-tpm", version = "0.10.3" }
 confium-tc = { path = "crates/confium-tc", version = "0.10.3" }
 confium-tc-bls = { path = "crates/confium-tc-bls", version = "0.10.3" }
 confium-tc-cmp20 = { path = "crates/confium-tc-cmp20", version = "0.10.3" }
+confium-tc-ecdh = { path = "crates/confium-tc-ecdh", version = "0.10.3" }
 confium-tc-ecies-p256 = { path = "crates/confium-tc-ecies-p256", version = "0.10.3" }
 confium-tc-elgamal-p256 = { path = "crates/confium-tc-elgamal-p256", version = "0.10.3" }
 confium-tc-fhe-bfv = { path = "crates/confium-tc-fhe-bfv", version = "0.10.3" }
@@ -197,6 +199,8 @@ proptest = "1"
 cryptoki = "0.12"
 curve25519-dalek = { version = "5", features = ["rand_core"] }
 ed448-goldilocks = "0.9"
+x25519-dalek = "3"
+x448 = "0.6"
 # rnp-rs: idiomatic Rust binding to librnp (OpenPGP C FFI). Published on
 # crates.io. We alias to `rnp` because the crate's lib name is `rnp`.
 rnp = { package = "rnp-rs", version = "0.1.10" }
