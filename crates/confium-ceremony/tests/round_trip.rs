@@ -315,3 +315,80 @@ fn ceremony_ids_are_unique() {
     assert_ne!(a.ceremony_id, b.ceremony_id);
     assert_ne!(a.digest, b.digest, "fresh ids imply fresh chains");
 }
+
+/// SHA-256 hex of a delivered blob must equal the transcript's
+/// recorded digest at the same roster position.
+fn assert_blobs_match_deliveries(
+    transcript: &confium_ceremony::Transcript,
+    shares: &confium_ceremony::ShareBlobs,
+) {
+    assert_eq!(
+        shares.len(),
+        transcript.share_deliveries.len(),
+        "one blob per recorded delivery"
+    );
+    for (pos, blob) in shares.iter().enumerate() {
+        let delivery = &transcript.share_deliveries[pos];
+        assert_eq!(delivery.party_index, pos as u32 + 1);
+        assert_eq!(delivery.party, transcript.parties[pos]);
+        assert_eq!(
+            hex::encode(Sha256::digest(blob.as_slice())),
+            delivery.share_digest,
+            "blob {} must hash to the digest recorded for {}",
+            pos,
+            delivery.party
+        );
+    }
+}
+
+#[test]
+fn split_with_shares_delivers_transcript_digest_blobs() {
+    // CMP20 family.
+    let key = cmp20_p256_key(b"split-with-shares probe");
+    let (transcript, shares) =
+        Ceremony::split_with_shares(DealerScheme::Cmp20EcdsaP256, &key, 2, 3).expect("split");
+    Ceremony::verify(&transcript).expect("verify");
+    assert_blobs_match_deliveries(&transcript, &shares);
+
+    // RSA family (session-encoding material, transcript-level Feldman
+    // commitments) through the same surface.
+    let rsa = rsa2048_material();
+    let (rsa_transcript, rsa_shares) =
+        Ceremony::split_with_shares(DealerScheme::ShoupRsa2048, &rsa, 2, 3).expect("rsa split");
+    Ceremony::verify(&rsa_transcript).expect("verify rsa transcript");
+    assert!(rsa_shares.iter().all(|blob| !blob.is_empty()));
+    assert_blobs_match_deliveries(&rsa_transcript, &rsa_shares);
+}
+
+#[test]
+fn rotate_with_shares_chains_and_delivers() {
+    let key = cmp20_p256_key(b"rotate-with-shares probe");
+    let (transcript, _) =
+        Ceremony::split_with_shares(DealerScheme::Cmp20EcdsaP256, &key, 2, 3).expect("split");
+    let mut source = key.clone();
+    let (rotated, shares) =
+        Ceremony::rotate_with_shares(&transcript, &mut source, DealerScheme::Cmp20EcdsaP256, 3)
+            .expect("rotate");
+    assert_eq!(
+        rotated.rotated_from.as_deref(),
+        Some(transcript.digest.as_str()),
+        "rotation must chain to the old digest"
+    );
+    Ceremony::verify(&rotated).expect("rotated transcript verifies");
+    assert_eq!(rotated.threshold, 3);
+    assert_blobs_match_deliveries(&rotated, &shares);
+    assert!(source.iter().all(|&b| b == 0), "source zeroized");
+}
+
+#[test]
+fn split_and_rotate_wrappers_drop_the_blobs() {
+    // The transcript-only wrappers must keep working unchanged.
+    let key = cmp20_p256_key(b"wrapper probe");
+    let transcript = Ceremony::split(DealerScheme::Cmp20EcdsaP256, &key, 2, 3).expect("split");
+    Ceremony::verify(&transcript).expect("verify");
+    let mut source = key.clone();
+    let rotated = Ceremony::rotate(&transcript, &mut source, DealerScheme::Cmp20EcdsaP256, 3)
+        .expect("rotate");
+    Ceremony::verify(&rotated).expect("rotated verifies");
+    assert!(source.iter().all(|&b| b == 0), "source zeroized");
+}

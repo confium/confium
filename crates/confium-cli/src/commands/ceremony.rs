@@ -7,12 +7,13 @@
 //!
 //! Hygiene: key material is read into a buffer, handed to the library,
 //! and zeroized afterwards; share material never reaches stdout — the
-//! transcript records share digests only.
+//! transcript records share digests only, and share blobs are written
+//! exclusively to `--shares-dir` files (permissions `0600` on Unix).
 
 use std::path::Path;
 
 use confium_ceremony::{Ceremony, DealerScheme, DealerSigner, Transcript};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::cli::{
     CeremonyAttestArgs, CeremonyCommand, CeremonyRotateArgs, CeremonySchemesArgs,
@@ -108,32 +109,76 @@ fn rsa_pem_to_session_material(pem: &[u8], path: &Path) -> Result<Vec<u8>, Strin
     Ok(out)
 }
 
-/// Reject `--shares-dir` with the precise capability boundary:
-/// `confium-ceremony`'s `Ceremony::split` hashes each share blob into
-/// the transcript and drops the blob, so the CLI has nothing to write.
-/// Reported instead of silently skipped — a missing share file must
-/// never look like a delivered one.
-fn reject_shares_dir(shares_dir: &Option<std::path::PathBuf>) -> Result<(), String> {
-    if shares_dir.is_none() {
-        return Ok(());
+/// Write one share blob per party into `dir`, creating it if needed,
+/// named `<party-index>-<party-id>.share` — the transcript's 1-based
+/// `party_index` and party id (e.g. `1-p0.share`). Blob `i` is exactly
+/// the bytes whose SHA-256 digest is recorded in
+/// `share_deliveries[i].share_digest`.
+///
+/// Files are set to `0600` on Unix via
+/// `std::os::unix::fs::PermissionsExt`; on other targets the platform
+/// default permissions apply (no-op note: restrict them externally).
+/// Returns the written paths in roster order.
+fn write_shares(
+    dir: &Path,
+    transcript: &Transcript,
+    shares: &[Zeroizing<Vec<u8>>],
+) -> Result<Vec<std::path::PathBuf>, String> {
+    use std::io::Write;
+
+    if shares.len() != transcript.share_deliveries.len() {
+        return Err(format!(
+            "ceremony returned {} share blobs for {} recorded deliveries",
+            shares.len(),
+            transcript.share_deliveries.len()
+        ));
     }
-    Err(
-        "--shares-dir is not available yet: confium-ceremony's Ceremony::split \
-         hashes each share blob into the transcript (share_digest) and discards \
-         the blob itself, so the CLI cannot deliver shares without a \
-         confium-ceremony API change. Omit --shares-dir to write the transcript \
-         only; share delivery lands with a library API that exposes the blobs."
-            .into(),
-    )
+    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let mut written = Vec::with_capacity(shares.len());
+    for (pos, blob) in shares.iter().enumerate() {
+        let delivery = &transcript.share_deliveries[pos];
+        let path = dir.join(format!("{}-{}.share", delivery.party_index, delivery.party));
+        let mut file =
+            std::fs::File::create(&path).map_err(|e| format!("create {}: {e}", path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = file
+                .metadata()
+                .map_err(|e| format!("stat {}: {e}", path.display()))?
+                .permissions();
+            permissions.set_mode(0o600);
+            file.set_permissions(permissions)
+                .map_err(|e| format!("chmod {}: {e}", path.display()))?;
+        }
+        file.write_all(blob.as_slice())
+            .map_err(|e| format!("write {}: {e}", path.display()))?;
+        written.push(path);
+    }
+    Ok(written)
+}
+
+/// Print the delivery summary for a written shares directory: file
+/// names and the transcript's recorded digests only — blob contents
+/// never reach stdout.
+fn print_delivered_shares(dir: &Path, paths: &[std::path::PathBuf], transcript: &Transcript) {
+    println!("  shares delivered to {} (0600 on Unix):", dir.display());
+    for (path, delivery) in paths.iter().zip(&transcript.share_deliveries) {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("?")
+            .to_owned();
+        println!("    {name} {} {}", delivery.party, delivery.share_digest);
+    }
 }
 
 fn split(args: CeremonySplitArgs) -> Result<(), String> {
     let scheme = parse_scheme(&args.scheme)?;
-    reject_shares_dir(&args.shares_dir)?;
     let mut material = read_key_material(&args.key_file, scheme)?;
-    let split = Ceremony::split(scheme, &material, args.threshold, args.parties);
+    let split = Ceremony::split_with_shares(scheme, &material, args.threshold, args.parties);
     material.zeroize();
-    let transcript = split.map_err(|e| e.to_string())?;
+    let (transcript, shares) = split.map_err(|e| e.to_string())?;
     write_transcript(&args.out, &transcript)?;
     println!(
         "split {} {}-of-{}",
@@ -144,10 +189,17 @@ fn split(args: CeremonySplitArgs) -> Result<(), String> {
     println!("  ceremony id: {}", transcript.ceremony_id);
     println!("  transcript digest: {}", transcript.digest);
     println!("  transcript written to {}", args.out.display());
-    println!("  share digests recorded for:",);
-    for delivery in &transcript.share_deliveries {
-        println!("    {} {}", delivery.party, delivery.share_digest);
+    if let Some(dir) = &args.shares_dir {
+        let paths = write_shares(dir, &transcript, &shares)?;
+        print_delivered_shares(dir, &paths, &transcript);
+    } else {
+        println!("  share digests recorded for:",);
+        for delivery in &transcript.share_deliveries {
+            println!("    {} {}", delivery.party, delivery.share_digest);
+        }
     }
+    // Blobs are Zeroizing: dropped here, wiping the memory.
+    drop(shares);
     Ok(())
 }
 
@@ -236,7 +288,6 @@ fn attest(args: CeremonyAttestArgs) -> Result<(), String> {
 
 fn rotate(args: CeremonyRotateArgs) -> Result<(), String> {
     let scheme = parse_scheme(&args.scheme)?;
-    reject_shares_dir(&args.shares_dir)?;
     let transcript = read_transcript(&args.transcript)?;
     let roster = u32::try_from(transcript.parties.len())
         .map_err(|_| "source transcript roster size overflow".to_owned())?;
@@ -248,11 +299,12 @@ fn rotate(args: CeremonyRotateArgs) -> Result<(), String> {
         ));
     }
     let mut material = read_key_material(&args.key_file, scheme)?;
-    let rotated = Ceremony::rotate(&transcript, &mut material, scheme, args.threshold);
-    // Ceremony::rotate already zeroizes the buffer; zeroize our copy of
-    // the pre-conversion bytes regardless of the outcome.
+    let rotated = Ceremony::rotate_with_shares(&transcript, &mut material, scheme, args.threshold);
+    // Ceremony::rotate_with_shares already zeroizes the buffer;
+    // zeroize our copy of the pre-conversion bytes regardless of the
+    // outcome.
     material.zeroize();
-    let new_transcript = rotated.map_err(|e| e.to_string())?;
+    let (new_transcript, shares) = rotated.map_err(|e| e.to_string())?;
     write_transcript(&args.out, &new_transcript)?;
     println!(
         "rotated {} {}-of-{} → {} {}-of-{}",
@@ -267,6 +319,12 @@ fn rotate(args: CeremonyRotateArgs) -> Result<(), String> {
     println!("  transcript digest: {}", new_transcript.digest);
     println!("  chained from: {}", transcript.digest);
     println!("  transcript written to {}", args.out.display());
+    if let Some(dir) = &args.shares_dir {
+        let paths = write_shares(dir, &new_transcript, &shares)?;
+        print_delivered_shares(dir, &paths, &new_transcript);
+    }
+    // Blobs are Zeroizing: dropped here, wiping the memory.
+    drop(shares);
     Ok(())
 }
 
@@ -370,6 +428,172 @@ fn print_version() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+
+    /// Fixed canonical P-256 dealer material: a SHA-256 digest with the
+    /// top nibble masked (same derivation the `confium-ceremony` tests
+    /// use).
+    fn p256_key(label: &[u8]) -> Vec<u8> {
+        let mut key = Sha256::digest(label).to_vec();
+        key[0] &= 0x0F;
+        key
+    }
+
+    fn write_key(path: &Path, key: &[u8]) {
+        std::fs::write(path, key).expect("write key material");
+    }
+
+    fn split_args(
+        key_file: std::path::PathBuf,
+        threshold: u32,
+        parties: u32,
+        out: std::path::PathBuf,
+        shares_dir: Option<std::path::PathBuf>,
+    ) -> CeremonySplitArgs {
+        CeremonySplitArgs {
+            scheme: "CMP20-ECDSA-P256-Dealer".to_owned(),
+            key_file,
+            threshold,
+            parties,
+            out,
+            shares_dir,
+        }
+    }
+
+    /// Assert every written `<index>-<party>.share` file is non-empty,
+    /// hashes to the transcript's recorded digest at the same roster
+    /// position, and carries 0600 permissions on Unix.
+    fn assert_delivery_round_trip(shares_dir: &Path, transcript: &Transcript) {
+        assert_eq!(transcript.share_deliveries.len(), transcript.parties.len());
+        for delivery in &transcript.share_deliveries {
+            let path =
+                shares_dir.join(format!("{}-{}.share", delivery.party_index, delivery.party));
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+            assert!(!bytes.is_empty(), "{} is empty", path.display());
+            assert_eq!(
+                hex::encode(Sha256::digest(&bytes)),
+                delivery.share_digest,
+                "{} must hash to the digest recorded for {}",
+                path.display(),
+                delivery.party
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::metadata(&path)
+                    .unwrap_or_else(|e| panic!("stat {}: {e}", path.display()))
+                    .permissions()
+                    .mode();
+                assert_eq!(
+                    mode & 0o777,
+                    0o600,
+                    "{} must be 0600 on Unix",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn split_with_shares_dir_delivers_verifiable_blobs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let key = p256_key(b"cli split-with-shares probe");
+        let key_path = dir.path().join("key.bin");
+        write_key(&key_path, &key);
+        let shares_dir = dir.path().join("shares");
+        let out = dir.path().join("transcript.json");
+
+        split(split_args(
+            key_path,
+            2,
+            3,
+            out.clone(),
+            Some(shares_dir.clone()),
+        ))
+        .expect("split with --shares-dir");
+
+        // The written transcript must verify through the CLI path.
+        verify(CeremonyVerifyArgs {
+            transcript: out.clone(),
+            json: false,
+        })
+        .expect("verify the split transcript");
+
+        let transcript: Transcript =
+            serde_json::from_slice(&std::fs::read(&out).expect("read transcript"))
+                .expect("parse transcript");
+        assert_delivery_round_trip(&shares_dir, &transcript);
+    }
+
+    #[test]
+    fn split_without_shares_dir_writes_the_transcript_only() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let key_path = dir.path().join("key.bin");
+        write_key(&key_path, &p256_key(b"cli split probe"));
+        let out = dir.path().join("transcript.json");
+
+        split(split_args(key_path, 2, 3, out.clone(), None)).expect("split");
+
+        let transcript: Transcript =
+            serde_json::from_slice(&std::fs::read(&out).expect("read transcript"))
+                .expect("parse transcript");
+        assert!(
+            dir.path()
+                .read_dir()
+                .expect("list")
+                .filter_map(Result::ok)
+                .all(
+                    |entry| entry.file_name().to_string_lossy() == "transcript.json"
+                        || entry.file_name().to_string_lossy() == "key.bin"
+                ),
+            "no share files without --shares-dir"
+        );
+        assert_eq!(transcript.share_deliveries.len(), 3);
+    }
+
+    #[test]
+    fn rotate_with_shares_dir_delivers_verifiable_blobs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let key = p256_key(b"cli rotate-with-shares probe");
+        let key_path = dir.path().join("key.bin");
+        write_key(&key_path, &key);
+        let source_out = dir.path().join("source.json");
+        split(split_args(key_path.clone(), 2, 3, source_out.clone(), None)).expect("source split");
+
+        let rotated_shares_dir = dir.path().join("rotated-shares");
+        let rotated_out = dir.path().join("rotated.json");
+        rotate(CeremonyRotateArgs {
+            transcript: source_out.clone(),
+            key_file: key_path,
+            scheme: "CMP20-ECDSA-P256-Dealer".to_owned(),
+            threshold: 3,
+            parties: 3,
+            out: rotated_out.clone(),
+            shares_dir: Some(rotated_shares_dir.clone()),
+        })
+        .expect("rotate with --shares-dir");
+
+        let source: Transcript =
+            serde_json::from_slice(&std::fs::read(&source_out).expect("read source transcript"))
+                .expect("parse source transcript");
+        let rotated: Transcript =
+            serde_json::from_slice(&std::fs::read(&rotated_out).expect("read rotated transcript"))
+                .expect("parse rotated transcript");
+        assert_eq!(
+            rotated.rotated_from.as_deref(),
+            Some(source.digest.as_str()),
+            "rotation must chain to the source digest"
+        );
+        assert_delivery_round_trip(&rotated_shares_dir, &rotated);
+
+        // The rotated transcript must verify through the CLI path.
+        verify(CeremonyVerifyArgs {
+            transcript: rotated_out,
+            json: false,
+        })
+        .expect("verify the rotated transcript");
+    }
 
     #[test]
     fn parse_scheme_accepts_canonical_names() {
@@ -383,13 +607,5 @@ mod tests {
         let err = parse_scheme("no-such-scheme").unwrap_err();
         assert!(err.contains("CMP20-ECDSA-P256-Dealer"), "{err}");
         assert!(err.contains("Threshold-ML-DSA-87-DEALER"), "{err}");
-    }
-
-    #[test]
-    fn shares_dir_is_rejected_not_silently_skipped() {
-        let err = reject_shares_dir(&Some(std::path::PathBuf::from("shares"))).unwrap_err();
-        assert!(err.contains("--shares-dir is not available yet"), "{err}");
-        assert!(err.contains("Ceremony::split"), "{err}");
-        assert!(reject_shares_dir(&None).is_ok());
     }
 }

@@ -7,7 +7,9 @@
 //! path through this crate:
 //!
 //! 1. [`Ceremony::split`] drives the dealer ceremony through the
-//!    in-process drivers and records a [`Transcript`].
+//!    in-process drivers and records a [`Transcript`];
+//!    [`Ceremony::split_with_shares`] additionally returns the
+//!    per-party share blobs for delivery.
 //! 2. [`Ceremony::verify`] re-derives the transcript's hash chain and
 //!    re-checks the roster, threshold, and scheme name against the
 //!    in-process scheme registry.
@@ -16,7 +18,8 @@
 //!    an optional keyed-hash binding under a dealer-held key).
 //! 4. [`Ceremony::rotate`] re-splits the source key material onto a new
 //!    scheme or threshold and chains the new transcript to the old
-//!    digest via `rotated_from`.
+//!    digest via `rotated_from`; [`Ceremony::rotate_with_shares`]
+//!    additionally returns the new per-party share blobs.
 //!
 //! ## What the transcript binds
 //!
@@ -82,7 +85,7 @@ mod transcript;
 pub use crate::attestation::{
     ATTESTATION_VERSION, AttestationKind, DealerSigner, DestructionAttestation,
 };
-pub use crate::ceremony::Ceremony;
+pub use crate::ceremony::{Ceremony, ShareBlobs};
 pub use crate::error::CeremonyError;
 pub use crate::scheme::DealerScheme;
 pub use crate::transcript::{ShareDelivery, TRANSCRIPT_VERSION, Transcript};

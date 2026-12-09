@@ -9,7 +9,7 @@
 
 use jiff::Timestamp;
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use confium_tc::registry;
 
@@ -24,6 +24,12 @@ use crate::transcript::{
 
 /// Largest roster the byte-width of the scheme share encodings allows.
 const MAX_PARTIES: u32 = 255;
+
+/// One opaque share blob per party, in roster order: blob `i` belongs
+/// to `parties[i]` (1-based `party_index` `i + 1`) and its SHA-256
+/// digest is exactly `share_deliveries[i].share_digest`. Each blob is
+/// [`zeroize::Zeroizing`], wiping its memory when dropped.
+pub type ShareBlobs = Vec<Zeroizing<Vec<u8>>>;
 
 /// Entry point for auditable dealer ceremonies.
 ///
@@ -60,7 +66,8 @@ impl Ceremony {
     ///   (`rho | K | tr | s1 | s2 | t0`)
     ///
     /// The transcript records digests of the share blobs, never the
-    /// blobs themselves; the scheme drivers zeroize their internal
+    /// blobs themselves ([`Ceremony::split_with_shares`] returns the
+    /// blobs for delivery); the scheme drivers zeroize their internal
     /// copies, and the caller must destroy its own key material
     /// afterwards (use [`Ceremony::rotate`] to have the source buffer
     /// zeroized for you).
@@ -80,6 +87,35 @@ impl Ceremony {
         threshold: u32,
         party_count: u32,
     ) -> Result<Transcript, CeremonyError> {
+        Self::split_with_shares(scheme, key_material, threshold, party_count)
+            .map(|(transcript, _)| transcript)
+    }
+
+    /// [`Ceremony::split`] plus the share blobs for delivery.
+    ///
+    /// Returns the transcript and one opaque share blob per party, in
+    /// roster order: blob `i` belongs to `parties[i]` (1-based
+    /// `party_index` `i + 1`) and its SHA-256 digest is exactly
+    /// `share_deliveries[i].share_digest`, so any delivered file can be
+    /// confirmed against the transcript before handoff.
+    ///
+    /// Each blob is [`zeroize::Zeroizing`]: the memory is wiped when
+    /// the value is dropped, on top of the scheme drivers zeroizing
+    /// their own internal copies. Do not clone blobs into plain
+    /// buffers; delivery files must be written with restrictive
+    /// permissions (the CLI's `--shares-dir` writes `0600` on Unix) and
+    /// destroyed after the ceremony per the operator's key-ceremony
+    /// policy. The caller must still destroy its own `key_material`.
+    ///
+    /// # Errors
+    ///
+    /// The [`Ceremony::split`] errors.
+    pub fn split_with_shares(
+        scheme: DealerScheme,
+        key_material: &[u8],
+        threshold: u32,
+        party_count: u32,
+    ) -> Result<(Transcript, ShareBlobs), CeremonyError> {
         Self::split_with_origin(scheme, key_material, threshold, party_count, None)
     }
 
@@ -110,6 +146,35 @@ impl Ceremony {
         new_scheme: DealerScheme,
         new_threshold: u32,
     ) -> Result<Transcript, CeremonyError> {
+        Self::rotate_with_shares(transcript, key_material, new_scheme, new_threshold)
+            .map(|(transcript, _)| transcript)
+    }
+
+    /// [`Ceremony::rotate`] plus the new share blobs for delivery.
+    ///
+    /// Returns the new transcript (chained to the old digest via
+    /// `rotated_from`) and one opaque share blob per party, in roster
+    /// order, with the same digest-consistency and
+    /// [`zeroize::Zeroizing`] guarantees as
+    /// [`Ceremony::split_with_shares`].
+    ///
+    /// `key_material` must be valid for `new_scheme` (cross-family
+    /// rotation means the operator supplies the new scheme's source
+    /// key, e.g. migrating a P-256 committee onto a freshly created
+    /// ML-DSA key). The buffer is **zeroized after the ceremony
+    /// completes or fails**, whether or not the rotation succeeds.
+    ///
+    /// # Errors
+    ///
+    /// [`CeremonyError::InvalidTranscript`] if the source transcript
+    /// fails verification; otherwise the [`Ceremony::split`] errors of
+    /// the new scheme.
+    pub fn rotate_with_shares(
+        transcript: &Transcript,
+        key_material: &mut [u8],
+        new_scheme: DealerScheme,
+        new_threshold: u32,
+    ) -> Result<(Transcript, ShareBlobs), CeremonyError> {
         Self::verify(transcript)?;
         let party_count = u32::try_from(transcript.parties.len()).map_err(|_| {
             CeremonyError::InvalidTranscript {
@@ -332,14 +397,14 @@ impl Ceremony {
     }
 
     /// Shared split path: validate, drive the dealer protocol, and
-    /// seal the transcript.
+    /// seal the transcript, keeping the share blobs for delivery.
     fn split_with_origin(
         scheme: DealerScheme,
         key_material: &[u8],
         threshold: u32,
         party_count: u32,
         rotated_from: Option<String>,
-    ) -> Result<Transcript, CeremonyError> {
+    ) -> Result<(Transcript, ShareBlobs), CeremonyError> {
         if party_count == 0 || party_count > MAX_PARTIES {
             return Err(CeremonyError::PartyCountOutOfRange { party_count });
         }
@@ -359,12 +424,12 @@ impl Ceremony {
         let roster: Vec<String> = (0..party_count).map(|i| format!("p{i}")).collect();
         let share_deliveries: Vec<ShareDelivery> = artifacts
             .shares
-            .into_iter()
+            .iter()
             .enumerate()
             .map(|(pos, blob)| ShareDelivery {
                 party: roster[pos].clone(),
                 party_index: pos as u32 + 1,
-                share_digest: hex::encode(Sha256::digest(&blob)),
+                share_digest: hex::encode(Sha256::digest(blob.as_slice())),
                 commitment: artifacts
                     .per_party_commitments
                     .as_ref()
@@ -387,7 +452,8 @@ impl Ceremony {
             digest: String::new(),
         };
         transcript.digest = transcript_digest(&transcript);
-        Ok(transcript)
+        let shares: ShareBlobs = artifacts.shares.into_iter().map(Zeroizing::new).collect();
+        Ok((transcript, shares))
     }
 }
 
