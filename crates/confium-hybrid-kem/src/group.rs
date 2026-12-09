@@ -477,10 +477,10 @@ mod tests {
             b[0] = 0x00;
             let pub_a = P521Group::base_mult(&a).expect("pub a");
             let pub_b = P521Group::base_mult(&b).expect("pub b");
-            let ss_ab = P521Group::element_dh(&a, &pub_b).expect("dh ab");
-            let ss_ba = P521Group::element_dh(&b, &pub_a).expect("dh ba");
-            assert_eq!(ss_ab, ss_ba);
-            assert_eq!(ss_ab.len(), 66);
+            let ss_alice = P521Group::element_dh(&a, &pub_b).expect("dh alice");
+            let ss_bob = P521Group::element_dh(&b, &pub_a).expect("dh bob");
+            assert_eq!(ss_alice, ss_bob);
+            assert_eq!(ss_alice.len(), 66);
         }
     }
 
