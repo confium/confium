@@ -23,6 +23,9 @@ transparency = ["dep:confium-transparency"]
 pki = ["dep:confium-pki"]
 attributes = ["dep:confium-attributes"]
 signatif = ["dep:confium-signatif"]
+# Post-quantum verification: forwards to the SIGNATIF Fleet's `pqc`
+# entries (ML-DSA, SLH-DSA). Implies `signatif`.
+pqc = ["signatif", "confium-signatif/pqc"]
 server = ["dep:confium-verify-server"]
 full = ["composite", "transparency", "pki", "attributes", "server"]
 

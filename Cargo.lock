@@ -1382,7 +1382,7 @@ version = "0.10.3"
 dependencies = [
  "confium-composite",
  "ed25519-dalek",
- "ed448-goldilocks",
+ "ed448-goldilocks 0.9.0",
  "getrandom 0.4.4",
  "hex",
  "hybrid-array",
@@ -1921,12 +1921,14 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "jiff 1.1.0",
+ "ml-dsa",
  "p256",
  "qrcode",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "slh-dsa",
  "thiserror 2.0.21",
 ]
 

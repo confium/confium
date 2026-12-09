@@ -42,6 +42,15 @@ pub enum SignatifError {
         /// Entry identifier.
         entry: String,
     },
+    /// The verifier fleet was asked to check an algorithm it was not
+    /// built with — an explicit refusal, never a silent skip (a PQC
+    /// [`Fleet`](crate::verify::Fleet) entry with the `pqc` feature
+    /// off).
+    #[error("unsupported algorithm: {algorithm}")]
+    UnsupportedAlgorithm {
+        /// The algorithm the fleet cannot check.
+        algorithm: String,
+    },
     /// CRL or revocation state error.
     #[error("revocation error: {0}")]
     Revocation(String),
