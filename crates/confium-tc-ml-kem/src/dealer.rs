@@ -1,0 +1,507 @@
+//! Dealer-based Shamir sharing of an existing ML-KEM decapsulation seed.
+//!
+//! The dealer holds the 64-byte decapsulation seed `(d, z)` (FIPS 203
+//! §7.1) and distributes byte-wise Shamir shares over GF(2^8) across N
+//! parties against a threshold T (see [`crate::shamir`]):
+//!
+//! - every secret byte is shared with an independent degree-(T−1)
+//!   polynomial, evaluated at the 1-based party indices `x = 1..=N`;
+//! - the standard encapsulation key derived from the seed is embedded in
+//!   every share blob, so encapsulation is unchanged and any
+//!   standards-conformant encryptor can target the threshold key;
+//! - each share blob carries a self-commitment (SHAKE256 over the
+//!   party's full material, domain-separated) and the dealer publishes
+//!   the per-party commitment list plus its digest, so tampering with a
+//!   blob after distribution is detected when the party parses it;
+//! - the dealer zeroizes the parsed seed and the polynomial coefficients
+//!   once the shares are produced (see [`crate::SECURITY`] for the
+//!   air-gapped dealer assumption).
+//!
+//! The wire format mirrors the sibling scheme crates: a `CMKEM` magic,
+//! a format version, the parameter tag, and fixed-width big-endian
+//! fields.
+//!
+//! ```text
+//! offset  size  field
+//! 0       5     magic "CMKEM"
+//! 5       1     format version (1)
+//! 6       2     parameter set tag (BE u16: 512 / 768 / 1024)
+//! 8       2     threshold (BE u16)
+//! 10      2     party count (BE u16)
+//! 12      2     party index, 1-based (BE u16)
+//! 14      32    per-party SHAKE256 commitment
+//! 46      32    SHAKE256 digest over the full commitment list
+//! 78      ek    standard FIPS 203 encapsulation key
+//! 78+ek   64    this party's share bytes (one GF(2^8) element per
+//!               seed byte)
+//! ```
+
+use zeroize::Zeroize;
+
+use crate::error::{Error, Result};
+use crate::hash::shake256_32;
+use crate::params::{ParameterSet, SEED_SIZE};
+use crate::shamir;
+
+/// Magic marker at the start of every share blob: `"CMKEM"`.
+pub const SHARE_MAGIC: [u8; 5] = *b"CMKEM";
+
+/// Share blob format version.
+pub const SHARE_VERSION: u8 = 1;
+
+/// Domain-separation prefix for per-party share commitments.
+const DOMAIN_COMMIT: &[u8] = b"confium-tc-ml-kem/share-commit/v1";
+
+/// Domain-separation prefix for the commitment-list digest.
+const DOMAIN_DIGEST: &[u8] = b"confium-tc-ml-kem/commitment-digest/v1";
+
+/// Byte offset of the fixed share-blob header (everything before the
+/// encapsulation key): 5 magic + 1 version + 2 tag + 2 threshold +
+/// 2 party count + 2 party index + 32 commitment + 32 digest.
+const HEADER_LEN: usize = 78;
+
+/// A parsed, validated share blob: one party's Shamir share of the
+/// decapsulation seed plus the shared public material.
+///
+/// Dropping this value zeroizes the party's share bytes.
+pub struct PartyShare {
+    params: ParameterSet,
+    threshold: u32,
+    party_count: u32,
+    party_index: u16,
+    encapsulation_key: Vec<u8>,
+    commitment: [u8; 32],
+    commitment_digest: [u8; 32],
+    share_bytes: Vec<u8>,
+}
+
+impl PartyShare {
+    /// The 1-based party (share) index — the Shamir x-coordinate.
+    #[must_use]
+    pub fn party_index(&self) -> u16 {
+        self.party_index
+    }
+
+    /// Threshold this share was produced under.
+    #[must_use]
+    pub fn threshold(&self) -> u32 {
+        self.threshold
+    }
+
+    /// Party count this share was produced for.
+    #[must_use]
+    pub fn party_count(&self) -> u32 {
+        self.party_count
+    }
+
+    /// The parameter set this share was produced for.
+    #[must_use]
+    pub fn params(&self) -> ParameterSet {
+        self.params
+    }
+
+    /// The standard FIPS 203 encapsulation key embedded in the blob.
+    #[must_use]
+    pub fn encapsulation_key(&self) -> &[u8] {
+        &self.encapsulation_key
+    }
+
+    /// This party's commitment value as published by the dealer.
+    #[must_use]
+    pub fn commitment(&self) -> &[u8; 32] {
+        &self.commitment
+    }
+
+    /// The dealer's digest over the full commitment list.
+    #[must_use]
+    pub fn commitment_digest(&self) -> &[u8; 32] {
+        &self.commitment_digest
+    }
+
+    /// This party's raw share bytes (one field element per seed byte).
+    #[must_use]
+    pub fn share_bytes(&self) -> &[u8] {
+        &self.share_bytes
+    }
+}
+
+impl Drop for PartyShare {
+    fn drop(&mut self) {
+        self.share_bytes.zeroize();
+    }
+}
+
+impl std::fmt::Debug for PartyShare {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PartyShare")
+            .field("params", &self.params)
+            .field("party_index", &self.party_index)
+            .field("share_bytes", &"<redacted>")
+            .finish_non_exhaustive()
+    }
+}
+
+/// Output of a dealer ceremony.
+#[derive(Debug, Clone)]
+pub struct DealerOutput {
+    /// Standard FIPS 203 encapsulation key derived from the seed.
+    /// Identical to the original key's encapsulation key.
+    pub encapsulation_key: Vec<u8>,
+    /// One share blob per party, index `i` carrying x-coordinate `i+1`.
+    pub shares: Vec<Vec<u8>>,
+    /// Per-party commitments (32 bytes each), in party order.
+    pub commitments: Vec<[u8; 32]>,
+    /// Digest over the commitment list; equal in every share blob.
+    pub commitment_digest: [u8; 32],
+}
+
+/// Domain-separated per-party commitment over the share's full material.
+fn commitment_for(
+    tag: u16,
+    threshold: u32,
+    party_count: u32,
+    x: u16,
+    encapsulation_key: &[u8],
+    share_bytes: &[u8],
+) -> [u8; 32] {
+    shake256_32(&[
+        DOMAIN_COMMIT,
+        &tag.to_be_bytes(),
+        &threshold.to_be_bytes(),
+        &party_count.to_be_bytes(),
+        &x.to_be_bytes(),
+        encapsulation_key,
+        share_bytes,
+    ])
+}
+
+/// Produce Shamir shares of an existing ML-KEM decapsulation seed.
+///
+/// `decapsulation_seed` is the standard 64-byte seed `(d, z)` the
+/// `ml-kem` crate emits for a decapsulation key. The caller is
+/// responsible for zeroizing its own copy (see [`crate::kem::zeroize_seed`]);
+/// the dealer zeroizes every parsed secret once the shares are produced.
+///
+/// # Errors
+///
+/// [`Error::InvalidKeyLength`] for a wrong-size seed,
+/// [`Error::RosterConfig`] for an invalid threshold/roster, and
+/// [`Error::Randomness`] if the OS randomness source fails.
+pub fn dealer_share(
+    decapsulation_seed: &[u8],
+    params: ParameterSet,
+    threshold: u32,
+    party_count: u32,
+) -> Result<DealerOutput> {
+    if decapsulation_seed.len() != SEED_SIZE {
+        return Err(Error::InvalidKeyLength {
+            expected: SEED_SIZE,
+            found: decapsulation_seed.len(),
+        });
+    }
+    let mut shares = shamir::share(decapsulation_seed, threshold, party_count)?;
+    let parties = usize::try_from(party_count).expect("roster validated");
+    let tag = params.tag();
+
+    // The encapsulation key is public and derived from the seed being
+    // shared; every blob embeds it so the encryptor side never depends
+    // on the dealer.
+    let encapsulation_key = crate::kem::encapsulation_key_from_seed(params, decapsulation_seed)?;
+
+    let mut commitments = Vec::with_capacity(parties);
+    let mut blobs = Vec::with_capacity(parties);
+    for (party, share_row) in shares.iter().enumerate() {
+        let x = u16::try_from(party + 1).expect("party count bounded at 255");
+        let commitment = commitment_for(
+            tag,
+            threshold,
+            party_count,
+            x,
+            &encapsulation_key,
+            share_row,
+        );
+        commitments.push(commitment);
+
+        let mut blob = Vec::with_capacity(HEADER_LEN + encapsulation_key.len() + SEED_SIZE);
+        blob.extend_from_slice(&SHARE_MAGIC);
+        blob.push(SHARE_VERSION);
+        blob.extend_from_slice(&tag.to_be_bytes());
+        blob.extend_from_slice(
+            &u16::try_from(threshold)
+                .expect("threshold fits")
+                .to_be_bytes(),
+        );
+        blob.extend_from_slice(
+            &u16::try_from(party_count)
+                .expect("count fits")
+                .to_be_bytes(),
+        );
+        blob.extend_from_slice(&x.to_be_bytes());
+        blob.extend_from_slice(&commitment);
+        blob.extend_from_slice(&[0u8; 32]); // digest patched after the loop
+        blob.extend_from_slice(&encapsulation_key);
+        blob.extend_from_slice(share_row);
+        blobs.push(blob);
+    }
+
+    // Zeroize the in-memory share vectors now that the encoded blobs
+    // exist.
+    for share_row in &mut shares {
+        share_row.zeroize();
+    }
+
+    let mut parts: Vec<&[u8]> = Vec::with_capacity(commitments.len() + 1);
+    parts.push(DOMAIN_DIGEST);
+    for commitment in &commitments {
+        parts.push(&commitment[..]);
+    }
+    let digest = shake256_32(&parts);
+
+    let digest_offset = HEADER_LEN - 32;
+    for blob in &mut blobs {
+        blob[digest_offset..digest_offset + 32].copy_from_slice(&digest);
+    }
+
+    Ok(DealerOutput {
+        encapsulation_key,
+        shares: blobs,
+        commitments,
+        commitment_digest: digest,
+    })
+}
+
+/// Parse and validate a share blob: magic, version, parameter tag,
+/// bounds, lengths, and the self-commitment.
+///
+/// # Errors
+///
+/// See [`Error`]: malformed structure, wrong parameter set, or a
+/// commitment mismatch (tampered blob).
+pub fn parse_share(bytes: &[u8]) -> Result<PartyShare> {
+    if bytes.len() < HEADER_LEN {
+        return Err(Error::MalformedShare("blob shorter than the header"));
+    }
+    if bytes[..5] != SHARE_MAGIC {
+        return Err(Error::MalformedShare("bad magic"));
+    }
+    if bytes[5] != SHARE_VERSION {
+        return Err(Error::MalformedShare("unsupported blob version"));
+    }
+    let tag = u16::from_be_bytes([bytes[6], bytes[7]]);
+    let params = ParameterSet::from_tag(tag).ok_or(Error::UnsupportedParameterSet(tag))?;
+    let threshold = u32::from(u16::from_be_bytes([bytes[8], bytes[9]]));
+    let party_count = u32::from(u16::from_be_bytes([bytes[10], bytes[11]]));
+    let party_index = u16::from_be_bytes([bytes[12], bytes[13]]);
+    if threshold == 0 || threshold > party_count {
+        return Err(Error::MalformedShare("threshold out of range"));
+    }
+    if party_count == 0 || party_count > shamir::MAX_PARTY_COUNT {
+        return Err(Error::MalformedShare("party count out of range"));
+    }
+    if party_index == 0 || u32::from(party_index) > party_count {
+        return Err(Error::MalformedShare("party index out of range"));
+    }
+    let mut commitment = [0u8; 32];
+    commitment.copy_from_slice(&bytes[14..46]);
+    let mut commitment_digest = [0u8; 32];
+    commitment_digest.copy_from_slice(&bytes[46..78]);
+
+    let ek_len = params.encapsulation_key_size();
+    let expected = HEADER_LEN + ek_len + SEED_SIZE;
+    if bytes.len() != expected {
+        return Err(Error::MalformedShare(
+            "blob length does not match parameter set",
+        ));
+    }
+
+    let encapsulation_key = bytes[HEADER_LEN..HEADER_LEN + ek_len].to_vec();
+    let share_bytes = bytes[HEADER_LEN + ek_len..expected].to_vec();
+
+    let recomputed = commitment_for(
+        tag,
+        threshold,
+        party_count,
+        party_index,
+        &encapsulation_key,
+        &share_bytes,
+    );
+    if recomputed != commitment {
+        return Err(Error::ShareCommitmentMismatch);
+    }
+
+    Ok(PartyShare {
+        params,
+        threshold,
+        party_count,
+        party_index,
+        encapsulation_key,
+        commitment,
+        commitment_digest,
+        share_bytes,
+    })
+}
+
+/// Verify a parsed share against the dealer's published commitment list:
+/// the party's own commitment must appear in the list, and the list
+/// digest must match the digest embedded in the blob.
+///
+/// # Errors
+///
+/// [`Error::ShareCommitmentMismatch`] when the party's commitment is not
+/// in the list, [`Error::ShareListMismatch`] when the digest disagrees.
+pub fn verify_against_commitment_list(share: &PartyShare, commitments: &[[u8; 32]]) -> Result<()> {
+    let mut parts: Vec<&[u8]> = Vec::with_capacity(commitments.len() + 1);
+    parts.push(DOMAIN_DIGEST);
+    for commitment in commitments {
+        parts.push(&commitment[..]);
+    }
+    let digest = shake256_32(&parts);
+    if digest != *share.commitment_digest() {
+        return Err(Error::ShareListMismatch("commitment list digest mismatch"));
+    }
+    if !commitments.iter().any(|c| c == share.commitment()) {
+        return Err(Error::ShareCommitmentMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::SHARED_SECRET_SIZE;
+
+    fn seed_for(byte: u8) -> Vec<u8> {
+        vec![byte; SEED_SIZE]
+    }
+
+    #[test]
+    fn dealer_round_trip_all_sets() {
+        for params in ParameterSet::ALL {
+            let out = dealer_share(&seed_for(0x42), params, 3, 5).expect("dealer share");
+            assert_eq!(out.shares.len(), 5);
+            assert_eq!(out.commitments.len(), 5);
+            assert_eq!(out.encapsulation_key.len(), params.encapsulation_key_size());
+            for (i, blob) in out.shares.iter().enumerate() {
+                let parsed = parse_share(blob).expect("parse share");
+                assert_eq!(parsed.party_index(), (i + 1) as u16);
+                assert_eq!(parsed.threshold(), 3);
+                assert_eq!(parsed.party_count(), 5);
+                assert_eq!(parsed.params(), params);
+                assert_eq!(parsed.encapsulation_key(), out.encapsulation_key);
+                assert_eq!(parsed.commitment(), &out.commitments[i]);
+                assert_eq!(parsed.commitment_digest(), &out.commitment_digest);
+                assert_eq!(parsed.share_bytes().len(), SEED_SIZE);
+            }
+        }
+    }
+
+    #[test]
+    fn tampered_share_is_rejected() {
+        let out = dealer_share(&seed_for(0x11), ParameterSet::MlKem768, 2, 3).expect("dealer");
+        let mut blob = out.shares[1].clone();
+        let last = blob.len() - 1;
+        blob[last] ^= 0x01;
+        match parse_share(&blob) {
+            Err(Error::ShareCommitmentMismatch) => {}
+            Err(e) => panic!("unexpected error: {e}"),
+            Ok(_) => panic!("tampered share parsed successfully"),
+        }
+    }
+
+    #[test]
+    fn truncated_share_is_rejected() {
+        let out = dealer_share(&seed_for(0x12), ParameterSet::MlKem768, 2, 3).expect("dealer");
+        let short = &out.shares[0][..out.shares[0].len() - 1];
+        assert!(matches!(parse_share(short), Err(Error::MalformedShare(_))));
+    }
+
+    #[test]
+    fn bad_magic_and_version_rejected() {
+        let out = dealer_share(&seed_for(0x13), ParameterSet::MlKem512, 2, 3).expect("dealer");
+        let mut blob = out.shares[0].clone();
+        blob[0] = b'X';
+        assert!(matches!(
+            parse_share(&blob),
+            Err(Error::MalformedShare("bad magic"))
+        ));
+        let mut blob = out.shares[0].clone();
+        blob[5] = 9;
+        assert!(matches!(
+            parse_share(&blob),
+            Err(Error::MalformedShare("unsupported blob version"))
+        ));
+    }
+
+    #[test]
+    fn blobs_are_self_describing() {
+        // parse_share takes the parameter set from the blob's tag —
+        // there is no caller-side expectation to violate. Cross-set
+        // misuse is caught at the session layer (scheme name vs. share
+        // tag), not at parse time.
+        let out = dealer_share(&seed_for(0x21), ParameterSet::MlKem768, 2, 3).expect("dealer");
+        let parsed = parse_share(&out.shares[0]).expect("self-describing parse");
+        assert_eq!(parsed.params(), ParameterSet::MlKem768);
+        assert_eq!(parsed.params().tag(), 768);
+    }
+
+    #[test]
+    fn wrong_length_seed_rejected() {
+        let err = dealer_share(&[0u8; 10], ParameterSet::MlKem512, 1, 2).unwrap_err();
+        assert!(matches!(
+            err,
+            Error::InvalidKeyLength {
+                expected: 64,
+                found: 10
+            }
+        ));
+    }
+
+    #[test]
+    fn invalid_threshold_rejected() {
+        assert!(matches!(
+            dealer_share(&seed_for(0x31), ParameterSet::MlKem512, 0, 3),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            dealer_share(&seed_for(0x31), ParameterSet::MlKem512, 4, 3),
+            Err(Error::RosterConfig(_))
+        ));
+    }
+
+    #[test]
+    fn commitment_list_verification() {
+        let out = dealer_share(&seed_for(0x51), ParameterSet::MlKem768, 3, 5).expect("dealer");
+        let parsed = parse_share(&out.shares[2]).expect("parse");
+        verify_against_commitment_list(&parsed, &out.commitments).expect("list verifies");
+
+        // A truncated list fails the digest check first: the digest is
+        // computed over exactly the list supplied.
+        let short_list = &out.commitments[..4];
+        assert!(matches!(
+            verify_against_commitment_list(&parsed, short_list),
+            Err(Error::ShareListMismatch(_))
+        ));
+
+        // A list with one commitment swapped fails the digest check.
+        let mut tampered_list = out.commitments.clone();
+        tampered_list[0][0] ^= 0x01;
+        assert!(matches!(
+            verify_against_commitment_list(&parsed, &tampered_list),
+            Err(Error::ShareListMismatch(_))
+        ));
+    }
+
+    #[test]
+    fn derived_key_matches_the_shared_seed() {
+        // The embedded encapsulation key must be the key OF the shared
+        // seed: encapsulating against it and decapsulating with the
+        // original seed must reproduce the encapsulated secret.
+        let seed = seed_for(0x77);
+        let out = dealer_share(&seed, ParameterSet::MlKem768, 2, 3).expect("dealer");
+        let (ct, ss) =
+            crate::kem::encapsulate(ParameterSet::MlKem768, &out.encapsulation_key).expect("enc");
+        let back = crate::kem::decapsulate(ParameterSet::MlKem768, &seed, &ct).expect("dec");
+        assert_eq!(back, ss);
+        assert_eq!(SHARED_SECRET_SIZE, 32);
+    }
+}

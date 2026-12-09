@@ -9,7 +9,7 @@ homepage.workspace = true
 repository.workspace = true
 categories.workspace = true
 readme = "README.md"
-description = "Threshold ML-KEM (FIPS 203) for post-quantum encryption in Confium"
+description = "Threshold ML-KEM (FIPS 203) — dealer sharing of the decapsulation seed and T-of-N controlled decapsulation for ML-KEM-512/768/1024"
 documentation = "https://docs.rs/confium-tc-ml-kem"
 keywords = ["crypto", "ml-kem", "kyber", "pqc", "threshold"]
 
@@ -19,8 +19,19 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+confium-tc = { workspace = true }
+getrandom = { workspace = true }
+inventory = { workspace = true }
+ml-kem = { workspace = true }
 serde = { workspace = true }
+shake = { workspace = true }
 thiserror = { workspace = true }
+zeroize = { workspace = true }
 
 [lib]
 crate-type = ["rlib"]
+
+[package.metadata.cargo-machete]
+# `inventory` is consumed by register_tc_scheme! via absolute path
+# `::inventory::submit!` — no `use inventory` in source.
+ignored = ["inventory"]
