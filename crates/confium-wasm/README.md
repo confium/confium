@@ -39,6 +39,7 @@ tree-shake. All are on by default for out-of-the-box ergonomics.
 | `verify-composite` | `CompositeSignature` |
 | `verify-transparency` | `MerkleTree`, `InclusionProof` |
 | `verify-attributes` | `Predicate` |
+| `threshold-pqc` (off by default) | `MlDsaVerifier` — standard ML-DSA (FIPS 204) verification, empty context. Verify-side only: browsers verify, servers sign. |
 
 ## Building
 

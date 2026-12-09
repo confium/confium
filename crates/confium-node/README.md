@@ -74,6 +74,23 @@ copy them from `examples/verify.js` or use any ASN.1 library.
 | `FrostP256.generateKeypair()` | Single-party P-256 keypair for Shamir workflows |
 | `version()` | Package version string |
 
+## Threshold-PQC surface (optional feature)
+
+Behind the `threshold-pqc` Cargo feature (default OFF; build with
+`cargo build --release --features threshold-pqc`). Mirrors the Python
+`confium.tc_pqc` surface:
+
+| Class / function | Description |
+|---|---|
+| `MlDsa.generateKey(params)` | Fresh expanded key + public key (`"ML-DSA-44"`, `"ML-DSA-65"`, `"ML-DSA-87"`) |
+| `MlDsa.dealerKeygen(expandedKey, threshold, partyCount, params)` | Dealer-split → `{shares, publicKey, commitments, commitmentDigest}` |
+| `MlDsa.thresholdSign(shares, threshold, message, params)` | T-of-N sign → standard FIPS 204 signature |
+| `MlDsa.verify(publicKey, message, signature, params)` | Standard empty-context FIPS 204 verification |
+| `MlKem.keygen(params)` | Fresh keypair → `{encapsulationKey, decapsulationSeed}` (`"ML-KEM-512"`, `"ML-KEM-768"`, `"ML-KEM-1024"`) |
+| `MlKem.dealerKeygen(seed, threshold, partyCount, params)` | Dealer-split the decapsulation seed |
+| `MlKem.encapsulate(encapsulationKey, params)` | Encapsulate → `{ciphertext, sharedSecret}` |
+| `MlKem.thresholdDecapsulate(shares, threshold, ciphertext)` | T-of-N decapsulate → 32-byte shared secret |
+
 ## TypeScript types
 
 The package ships with auto-generated `.d.ts`. Every public method

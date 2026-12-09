@@ -127,6 +127,26 @@ pip install pytest cryptography
 pytest tests/
 ```
 
+### Threshold-PQC surface (optional)
+
+`confium.tc_pqc` — threshold ML-DSA (FIPS 204) dealer keygen +
+T-of-N signing + standard verification, and threshold ML-KEM
+(FIPS 203) decapsulation — is gated behind the `threshold-pqc`
+Cargo feature (default OFF):
+
+```sh
+maturin develop --release --features threshold-pqc
+pytest tests/test_tc_pqc.py
+```
+
+```python
+import confium
+kg  = confium.tc_pqc.MlDsa.generate_key("ML-DSA-65")
+out = confium.tc_pqc.MlDsa.dealer_keygen(kg["expanded_key"], 3, 5, "ML-DSA-65")
+sig = confium.tc_pqc.MlDsa.threshold_sign(out["shares"][:3], 3, b"msg", "ML-DSA-65")
+assert confium.tc_pqc.MlDsa.verify(out["public_key"], b"msg", sig, "ML-DSA-65")
+```
+
 ## License
 
 BSD-2-Clause. Same as the rest of the Confium project.

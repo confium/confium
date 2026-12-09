@@ -35,7 +35,9 @@ use confium_tc_gg18::inprocess as gg18_inprocess;
 
 // ===== FROST-P256 helpers =====
 
-fn bytes_arg_to_vec(arg: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
+/// Coerce a Python bytes-like argument (bytes, bytearray, list of ints)
+/// into a `Vec<u8>`. Shared with the feature-gated `tc_pqc` module.
+pub(crate) fn bytes_arg_to_vec(arg: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     if let Ok(b) = arg.extract::<Vec<u8>>() {
         return Ok(b);
     }
@@ -381,7 +383,7 @@ impl PyGg18 {
 /// (`confium:threshold`, `have=`, `need=`, `operation=`), not on
 /// the snafu Display string. Changes to upstream Rust error
 /// messages cannot break the translator.
-fn threshold_err(operation: &str, human_msg: &str, have: usize, need: usize) -> PyErr {
+pub(crate) fn threshold_err(operation: &str, human_msg: &str, have: usize, need: usize) -> PyErr {
     pyo3::exceptions::PyRuntimeError::new_err(format!(
         "[confium:threshold] have={have} need={need} operation={operation} :: {human_msg}"
     ))

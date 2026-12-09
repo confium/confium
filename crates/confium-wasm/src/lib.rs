@@ -5,7 +5,8 @@
 //!
 //! Each subsystem is gated by a `verify-*` Cargo feature so consumers can
 //! tree-shake aggressively. All features are on by default for out-of-the-box
-//! ergonomics.
+//! ergonomics. The `threshold-pqc` feature (default OFF) adds the
+//! verify-only ML-DSA (FIPS 204) surface — browsers verify, servers sign.
 
 #![forbid(unsafe_code)]
 #![allow(missing_docs)] // TODO: document before 1.0
@@ -46,6 +47,12 @@ mod pki;
 
 #[cfg(feature = "verify-pki")]
 pub use pki::{Certificate, SignedData};
+
+#[cfg(feature = "threshold-pqc")]
+mod threshold_pqc;
+
+#[cfg(feature = "threshold-pqc")]
+pub use threshold_pqc::MlDsaVerifier;
 
 #[cfg(feature = "sign")]
 mod signer;

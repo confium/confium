@@ -28,6 +28,22 @@ fn map_err<E: std::fmt::Display>(e: E) -> napi::Error {
     napi::Error::new(napi::Status::GenericFailure, e.to_string())
 }
 
+/// Build a `napi::Error` whose message carries the structured
+/// `[confium:threshold]` prefix (`have=N need=M operation=OP :: msg`),
+/// mirroring the Python binding's typed-error sentinel so cross-binding
+/// error translators can classify threshold failures uniformly.
+#[cfg(feature = "threshold-pqc")]
+pub(crate) fn threshold_err(
+    operation: &str,
+    human_msg: &str,
+    have: usize,
+    need: u32,
+) -> napi::Error {
+    map_err(format!(
+        "[confium:threshold] have={have} need={need} operation={operation} :: {human_msg}"
+    ))
+}
+
 // ===== CMP20 =====
 
 /// CMP20 threshold-ECDSA over P-256. Use for new threshold signing
@@ -151,6 +167,9 @@ pub struct FrostKeypair {
 }
 
 // ===== Version =====
+
+#[cfg(feature = "threshold-pqc")]
+mod threshold_pqc;
 
 /// Package version (mirrors the Cargo version).
 #[napi]

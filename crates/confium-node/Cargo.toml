@@ -15,12 +15,37 @@ readme = "README.md"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# Threshold-PQC surface (`MlDsa` / `MlKem` classes): ML-DSA (FIPS 204)
+# dealer keygen + threshold signing + standard verification and ML-KEM
+# (FIPS 203) threshold decapsulation. Off by default; build with
+# `cargo build --release --features threshold-pqc` (or pass
+# `--features threshold-pqc` to the napi build).
+threshold-pqc = [
+  "dep:confium-tc-ml-dsa",
+  "dep:confium-tc-ml-kem",
+  "dep:ml-dsa",
+  "dep:getrandom",
+  "dep:zeroize",
+]
+
 [dependencies]
 confium-tc-cmp20 = { workspace = true }
 confium-tc-gg18 = { workspace = true }
 confium-tc-frost-p256 = { workspace = true }
+# Optional threshold-PQC surface — behind the `threshold-pqc` feature.
+# cargo-machete may flag these as unused; that's a false positive.
+confium-tc-ml-dsa = { workspace = true, optional = true }
+confium-tc-ml-kem = { workspace = true, optional = true }
+ml-dsa = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+zeroize = { workspace = true, optional = true }
 napi = { version = "3", features = ["napi8"] }
 napi-derive = "3"
 
 [build-dependencies]
 napi-build = "2"
+
+[package.metadata.cargo-machete]
+# Feature-gated optional dependencies (threshold-pqc surface).
+ignored = ["confium-tc-ml-dsa", "confium-tc-ml-kem", "ml-dsa", "getrandom", "zeroize"]
