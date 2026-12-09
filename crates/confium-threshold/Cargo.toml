@@ -31,9 +31,10 @@ rsa = ["dep:confium-tc-rsa"]
 # carry no production claims (see each crate's SECURITY.md), so binaries
 # must never inherit them through a blanket feature.
 slh-dsa-research = ["dep:confium-tc-slh-dsa"]
+ecdh = ["dep:confium-tc-ecdh"]
 coordinator = ["dep:confium-coordinator"]
 keys = ["dep:confium-tc-keys"]
-full = ["cmp20", "gg18", "frost-p256", "frost-ed25519", "frost-ed448", "composite", "bls", "elgamal-p256", "rsa", "coordinator", "keys"]
+full = ["cmp20", "gg18", "frost-p256", "frost-ed25519", "frost-ed448", "composite", "bls", "elgamal-p256", "rsa", "ecdh", "coordinator", "keys"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -51,5 +52,6 @@ confium-tc-bls = { workspace = true, optional = true }
 confium-tc-elgamal-p256 = { workspace = true, optional = true }
 confium-tc-rsa = { workspace = true, optional = true }
 confium-tc-slh-dsa = { workspace = true, optional = true }
+confium-tc-ecdh = { workspace = true, optional = true }
 confium-coordinator = { workspace = true, optional = true }
 confium-tc-keys = { workspace = true, optional = true }

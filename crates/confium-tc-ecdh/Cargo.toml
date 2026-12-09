@@ -1,0 +1,59 @@
+[package]
+name = "confium-tc-ecdh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Threshold ECDH — dealer sharing of a static private scalar and T-of-N Diffie-Hellman key agreement over X25519, X448, P-256, and P-384"
+documentation = "https://docs.rs/confium-tc-ecdh"
+keywords = ["crypto", "threshold", "ecdh", "key-agreement", "x25519"]
+
+[features]
+default = ["x25519", "x448", "p256", "p384"]
+x25519 = ["dep:x25519-dalek", "dep:curve25519-dalek"]
+x448 = ["dep:x448", "dep:num-bigint"]
+p256 = ["dep:p256", "dep:elliptic-curve"]
+p384 = ["dep:p384", "dep:elliptic-curve"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-tc = { workspace = true }
+getrandom = { workspace = true }
+inventory = { workspace = true }
+sha2 = { workspace = true }
+shake = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+# X25519: standard RFC 7748 one-shot API plus the scalar field arithmetic
+# (curve25519-dalek) the threshold combiner needs.
+x25519-dalek = { workspace = true, optional = true }
+curve25519-dalek = { workspace = true, optional = true }
+# X448: standard RFC 7748 one-shot API. Scalar-field arithmetic and
+# the threshold ladder run on num-bigint — the reconstructed scalar is
+# generally not clamped, so the ladder must be correct for arbitrary
+# integers (see the crate README).
+x448 = { workspace = true, optional = true }
+num-bigint = { workspace = true, optional = true }
+# NIST P-curves: arithmetic + the standard one-shot ECDH module.
+p256 = { workspace = true, optional = true, features = ["arithmetic", "ecdh"] }
+p384 = { workspace = true, optional = true, features = ["arithmetic", "ecdh"] }
+elliptic-curve = { workspace = true, optional = true, features = ["digest", "sec1"] }
+
+[dev-dependencies]
+hex = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.cargo-machete]
+# `inventory` is consumed by register_tc_scheme! via absolute path
+# `::inventory::submit!` — no `use inventory` in source.
+ignored = ["inventory"]

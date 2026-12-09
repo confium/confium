@@ -1402,7 +1402,7 @@ dependencies = [
  "confium-tc",
  "confium-tc-frost-ed448",
  "confium-tc-ml-dsa",
- "ed448-goldilocks",
+ "ed448-goldilocks 0.9.0",
  "ml-dsa",
  "thiserror 2.0.21",
 ]
@@ -2051,6 +2051,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-tc-ecdh"
+version = "0.10.3"
+dependencies = [
+ "confium-tc",
+ "curve25519-dalek",
+ "elliptic-curve",
+ "getrandom 0.4.4",
+ "hex",
+ "inventory",
+ "num-bigint",
+ "p256",
+ "p384",
+ "sha2 0.11.3",
+ "shake",
+ "thiserror 2.0.21",
+ "x25519-dalek",
+ "x448",
+ "zeroize",
+]
+
+[[package]]
 name = "confium-tc-ecies-p256"
 version = "0.10.3"
 dependencies = [
@@ -2103,7 +2124,7 @@ name = "confium-tc-frost-ed448"
 version = "0.10.3"
 dependencies = [
  "confium-tc",
- "ed448-goldilocks",
+ "ed448-goldilocks 0.9.0",
  "hex",
  "inventory",
  "rand 0.8.8",
@@ -2261,6 +2282,7 @@ dependencies = [
  "confium-tc-bls",
  "confium-tc-cmp20",
  "confium-tc-core",
+ "confium-tc-ecdh",
  "confium-tc-elgamal-p256",
  "confium-tc-frost-ed25519",
  "confium-tc-frost-ed448",
@@ -3017,6 +3039,17 @@ dependencies = [
  "signature",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "ed448-goldilocks"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87b5fa9e9e3dd5fe1369f380acd3dcdfa766dbd0a1cd5b048fb40e38a6a78e79"
+dependencies = [
+ "fiat-crypto 0.1.20",
+ "hex",
+ "subtle",
 ]
 
 [[package]]
@@ -8351,6 +8384,17 @@ dependencies = [
  "curve25519-dalek",
  "rand_core 0.10.1",
  "zeroize",
+]
+
+[[package]]
+name = "x448"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4cd07d4fae29e07089dbcacf7077cd52dce7760125ca9a4dd5a35ca603ffebb"
+dependencies = [
+ "ed448-goldilocks 0.7.2",
+ "hex",
+ "rand_core 0.5.1",
 ]
 
 [[package]]
