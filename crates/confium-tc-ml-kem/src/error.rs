@@ -6,7 +6,7 @@
 //! stable sub-code in the low bits, so a caller can tell a rejected
 //! share apart from a malformed ciphertext without string matching.
 //!
-//! The sub-code base `0x2400` is disjoint from the other scheme plugins
+//! The sub-code base `0x2500` is disjoint from the other scheme plugins
 //! (`confium-tc-frost-ed25519` uses `0x2100`, `confium-tc-ml-dsa` uses
 //! `0x2200`, `confium-tc-frost-ed448` uses `0x2300`).
 
@@ -14,7 +14,7 @@ use confium_tc::error;
 
 /// Base for this scheme's sub-codes inside
 /// [`confium_tc::Error::SchemeInternalError`].
-pub const ML_KEM_ERROR_BASE: u32 = 0x2400;
+pub const ML_KEM_ERROR_BASE: u32 = 0x2500;
 
 /// Threshold ML-KEM failure modes. Each variant maps to a distinct
 /// sub-code so a failure cause is identifiable by number.
