@@ -5,11 +5,11 @@
 //! - [`oids`] — the NIST CSOR OID table for ML-DSA (FIPS 204) and
 //!   SLH-DSA (FIPS 205), plus RFC 10073 composite ML-DSA identifiers
 //!   (always compiled; no feature required).
-//! - [`mldsa`] — ML-DSA-44/65/87 key generation, SPKI construction,
+//! - `mldsa` — ML-DSA-44/65/87 key generation, SPKI construction,
 //!   PKCS#10 CSR creation/parse/verify, self-signed certificate
 //!   creation, and RFC 9882 CMS SignedData sign/verify behind the
 //!   `ml-dsa-pki` feature.
-//! - [`slhdsa`] — SLH-DSA-SHA2-128s / SLH-DSA-SHAKE-128s key
+//! - `slhdsa` — SLH-DSA-SHA2-128s / SLH-DSA-SHAKE-128s key
 //!   generation, SPKI and CSR support behind the `slh-dsa-pki` feature.
 //!
 //! Key encodings follow the standards: ML-DSA public keys are the raw
