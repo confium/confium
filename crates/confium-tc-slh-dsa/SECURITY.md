@@ -192,3 +192,7 @@ availability).
   wrong-size messages are rejected with distinct error codes.
 - See `tests/threshold_signing.rs` and the cost note in
   `tests/cost_note.rs`.
+
+## SOTA context
+
+The literature frontier for threshold HBS is [Haystack](docs/HAYSTACK-ALIGNMENT.md) (Kelsey/Lucks/Lang) — see the alignment analysis for the trust-model comparison against this crate's control-grade construction.

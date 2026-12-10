@@ -33,3 +33,7 @@ Full API documentation: https://docs.rs/confium-tc-slh-dsa
 ## License
 
 BSD-2-Clause
+
+## Threshold SOTA positioning
+
+See [docs/HAYSTACK-ALIGNMENT.md](docs/HAYSTACK-ALIGNMENT.md) for the comparison against NIST's Haystack threshold-HBS construction and the measured latency breakdown of our ceremony.
