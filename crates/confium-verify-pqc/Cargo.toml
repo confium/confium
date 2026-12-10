@@ -1,0 +1,41 @@
+[package]
+name = "confium-verify-pqc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish = false
+description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, MAYO, SQIsign)"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+# SQIsign (NIST Round 3 on-ramp, categories 1/3/5) via the vendored
+# reference implementation.
+sqisign = ["dep:sqisign-sys"]
+# MAYO (NIST Round 3 on-ramp, categories 1/3/5) via the vendored
+# reference implementation.
+mayo = ["dep:mayo-sys"]
+# FAEST (NIST Round 3 on-ramp, categories 1/3/5) via the maintained
+# pure-Rust `faest` crate.
+faest = ["dep:faest"]
+# Umbrella: everything needed to verify standard artifacts from the
+# NIST on-ramp Round 3 candidates Confium covers.
+onramp = ["sqisign", "mayo", "faest"]
+
+[dependencies]
+sqisign-sys = { workspace = true, optional = true }
+mayo-sys = { workspace = true, optional = true }
+faest = { workspace = true, optional = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+hex = { workspace = true }
+# Self dev-dependency: exercises the full `onramp` surface in this
+# crate's own tests, so a plain `cargo test -p confium-verify-pqc`
+# compiles every scheme.
+confium-verify-pqc = { path = ".", features = ["onramp"] }

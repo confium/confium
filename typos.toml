@@ -14,6 +14,11 @@ extend-exclude = [
     "TODO.roadmap/",
     "TODO.finalize/",
     "TODO.restructure/",
+    # Vendored upstream reference C for the NIST on-ramp verify-only
+    # `-sys` crates: upstream prose/identifiers must stay pristine for
+    # clean re-vendoring diffs.
+    "crates/sqisign-sys/upstream/",
+    "crates/mayo-sys/upstream/",
 ]
 
 [default.extend-words]

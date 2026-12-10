@@ -83,6 +83,10 @@ members = [
     "crates/confium-threshold",
     "crates/confium-keyless",
     "crates/confium-verify",
+    # NIST on-ramp Round 3 verify-only support (issue #419).
+    "crates/sqisign-sys",
+    "crates/mayo-sys",
+    "crates/confium-verify-pqc",
 ]
 
 [workspace.package]
@@ -171,6 +175,15 @@ confium-fuzz = { path = "crates/confium-fuzz", version = "0.10.5" }
 confium-threshold = { path = "crates/confium-threshold", version = "0.10.5" }
 confium-keyless = { path = "crates/confium-keyless", version = "0.10.5" }
 confium-verify = { path = "crates/confium-verify", version = "0.10.5" }
+# NIST on-ramp Round 3 verify-only support (issue #419). The -sys
+# crates vendor upstream reference C and stay unpublished; the facade
+# depends on them, so it is unpublished for now as well.
+sqisign-sys = { path = "crates/sqisign-sys" }
+mayo-sys = { path = "crates/mayo-sys" }
+confium-verify-pqc = { path = "crates/confium-verify-pqc" }
+
+cc = "1"
+faest = { version = "0.3", default-features = false, features = ["std"] }
 
 libloading = "0.9"
 snafu = "0.9"
