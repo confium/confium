@@ -1339,6 +1339,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-cbom"
+version = "0.10.4"
+dependencies = [
+ "jiff 1.1.1",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "confium-ceremony"
 version = "0.10.4"
 dependencies = [
