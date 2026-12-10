@@ -1,0 +1,15 @@
+{
+ "source": "https://github.com/usnistgov/ACVP-Server",
+ "commit": "c719d09ba78c58c8a2083f0967c23fafb2e088bc",
+ "extracted": "2026-12-10",
+ "counts": {
+  "ml-dsa-keyGen": 6,
+  "ml-dsa-sigGen": 15,
+  "ml-dsa-sigVer": 18,
+  "ml-kem-keyGen": 6,
+  "ml-kem-encapDecap": 12,
+  "slh-dsa-keyGen": 4,
+  "slh-dsa-sigGen": 8,
+  "slh-dsa-sigVer": 8
+ }
+}

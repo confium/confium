@@ -1298,6 +1298,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-acvp"
+version = "0.10.4"
+dependencies = [
+ "hex",
+ "ml-dsa",
+ "ml-kem",
+ "serde_json",
+]
+
+[[package]]
 name = "confium-api"
 version = "0.10.4"
 dependencies = [

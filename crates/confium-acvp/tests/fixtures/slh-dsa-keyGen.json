@@ -1,0 +1,79 @@
+{
+ "algorithm": "SLH-DSA",
+ "mode": "keyGen",
+ "provenance": {
+  "source": "https://github.com/usnistgov/ACVP-Server",
+  "commit": "c719d09ba78c58c8a2083f0967c23fafb2e088bc",
+  "path": "gen-val/json-files/SLH-DSA-keyGen-FIPS205/{prompt,expectedResults}.json",
+  "extracted": "2026-12-10",
+  "note": "Subset of the official NIST ACVP sample vectors. prompt fields drive the IUT; expected fields hold the published answers."
+ },
+ "groups": [
+  {
+   "tgId": 1,
+   "testType": "AFT",
+   "parameterSet": "SLH-DSA-SHA2-128s",
+   "tests": [
+    {
+     "prompt": {
+      "tcId": 1,
+      "skSeed": "1010A04FBDBBE331EF54E52B4E58BCB0",
+      "skPrf": "0A7334AC5998AF386CD155D989D6246C",
+      "pkSeed": "50DB57E8F03F02B7C670E4611F07C8CF"
+     },
+     "expected": {
+      "tcId": 1,
+      "sk": "1010A04FBDBBE331EF54E52B4E58BCB00A7334AC5998AF386CD155D989D6246C50DB57E8F03F02B7C670E4611F07C8CF3C91E93CD3E8586312337465D64B2056",
+      "pk": "50DB57E8F03F02B7C670E4611F07C8CF3C91E93CD3E8586312337465D64B2056"
+     }
+    },
+    {
+     "prompt": {
+      "tcId": 2,
+      "skSeed": "B7B737F12B3126A62C1AB73D2CA01ADE",
+      "skPrf": "C2167A2459932E6FF8F10367F8467F46",
+      "pkSeed": "9F564C6AB55A5F663F8BC049666EFC89"
+     },
+     "expected": {
+      "tcId": 2,
+      "sk": "B7B737F12B3126A62C1AB73D2CA01ADEC2167A2459932E6FF8F10367F8467F469F564C6AB55A5F663F8BC049666EFC896B21ACB2ABF1D74E993FC76E06DB1962",
+      "pk": "9F564C6AB55A5F663F8BC049666EFC896B21ACB2ABF1D74E993FC76E06DB1962"
+     }
+    }
+   ]
+  },
+  {
+   "tgId": 2,
+   "testType": "AFT",
+   "parameterSet": "SLH-DSA-SHAKE-128s",
+   "tests": [
+    {
+     "prompt": {
+      "tcId": 11,
+      "skSeed": "C13B555BAD20C172B8702E3089583B24",
+      "skPrf": "BE3132E870DF144768C86F9CF7C03005",
+      "pkSeed": "54196874E067B61054299203378DF038"
+     },
+     "expected": {
+      "tcId": 11,
+      "sk": "C13B555BAD20C172B8702E3089583B24BE3132E870DF144768C86F9CF7C0300554196874E067B61054299203378DF038C4745D9CA27F6A09CA30B1E66F77C406",
+      "pk": "54196874E067B61054299203378DF038C4745D9CA27F6A09CA30B1E66F77C406"
+     }
+    },
+    {
+     "prompt": {
+      "tcId": 12,
+      "skSeed": "E46617D0EFD338B61EE4C785E21B97BC",
+      "skPrf": "A1677141C204708773E33ED48982B00F",
+      "pkSeed": "16B9A7C3FE77024008AC57A7AE0E22CC"
+     },
+     "expected": {
+      "tcId": 12,
+      "sk": "E46617D0EFD338B61EE4C785E21B97BCA1677141C204708773E33ED48982B00F16B9A7C3FE77024008AC57A7AE0E22CC8A4ACACC1B510F54E516DAA3BE26ACB3",
+      "pk": "16B9A7C3FE77024008AC57A7AE0E22CC8A4ACACC1B510F54E516DAA3BE26ACB3"
+     }
+    }
+   ]
+  }
+ ]
+}
