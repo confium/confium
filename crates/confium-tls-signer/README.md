@@ -21,6 +21,25 @@ let mut provider = rustls::crypto::ring::default_provider();
 provider.kx_groups = confium_tls_signer::kex::supported_kx_groups().to_vec();
 ```
 
+## ML-DSA signature schemes
+
+The `sig` module (feature `ml-dsa-sig`) implements the TLS signature
+schemes the ML-DSA draft registers — `mldsa44` (`0x0904`), `mldsa65`
+(`0x0905`), `mldsa87` (`0x0906`) — as pluggable rustls signing keys:
+`SigningKey`/`Signer` adapters over the `ml-dsa` crate, standard FIPS
+204 wire encodings (signatures 2420/3309/4627 bytes, deterministic),
+and RFC 9881 SubjectPublicKeyInfo generation:
+
+```rust
+let scheme = confium_tls_signer::sig::MlDsaScheme::from_iana_value(0x0905).unwrap();
+let key = confium_tls_signer::sig::ErasedSigningKey::generate(scheme);
+rustls::sign::CertifiedKey {
+    cert: chain,
+    key: std::sync::Arc::new(key),
+    ocsp: None,
+};
+```
+
 ## Installation
 
 ```sh

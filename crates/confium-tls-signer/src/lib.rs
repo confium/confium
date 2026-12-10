@@ -13,10 +13,19 @@
 //! the component cryptography running directly on the `ml-kem`,
 //! `x25519-dalek`, `p256` and `p384` crates.
 //!
+//! The `sig` module (feature `ml-dsa-sig`) adds the Mode 2
+//! signature half: the ML-DSA-44/65/87 TLS signature schemes per
+//! draft-ietf-tls-mldsa as rustls `SigningKey`/`Signer` adapters,
+//! producing and validating standard FIPS 204 wire encodings
+//! (signatures 2420/3309/4627 bytes) on the `ml-dsa` crate.
+//!
 //! See `TODO.roadmap/28-mode2-pki-replacement.md` for full spec.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+
+#[cfg(feature = "ml-dsa-sig")]
+pub mod sig;
 
 pub mod kex;
 
