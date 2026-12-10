@@ -7,6 +7,7 @@ members = [
     "crates/confium-it",
     "crates/confium-signatif",
     "crates/confium-pki",
+    "crates/confium-acvp",
     "crates/confium-cli",
     "crates/confium-composite",
     "crates/confium-composite-threshold",

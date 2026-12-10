@@ -1,0 +1,16 @@
+[package]
+name = "confium-acvp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish = false
+description = "ACVP conformance vectors for confium's PQC implementations"
+
+[dependencies]
+ml-dsa = { workspace = true }
+ml-kem = { workspace = true }
+serde_json = { workspace = true }
+hex = { workspace = true }
