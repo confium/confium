@@ -9,7 +9,7 @@ homepage.workspace = true
 repository.workspace = true
 categories.workspace = true
 readme = "README.md"
-description = "Threshold SLH-DSA (FIPS 205) research prototype — dealer sharing of the signing seed and T-of-N controlled signing for SLH-DSA-SHAKE-128s/128f"
+description = "Threshold SLH-DSA (FIPS 205) research prototype — dealer sharing of the signing seed and T-of-N controlled signing for all twelve FIPS 205 parameter sets"
 documentation = "https://docs.rs/confium-tc-slh-dsa"
 keywords = ["crypto", "slh-dsa", "sphincs", "pqc", "threshold"]
 

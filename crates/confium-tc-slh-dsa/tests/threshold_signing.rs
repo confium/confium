@@ -1,14 +1,14 @@
-//! End-to-end threshold SLH-DSA across both covered FIPS 205 parameter
-//! sets.
+//! End-to-end threshold SLH-DSA across the SHAKE-128 parameter sets.
 //!
 //! A dealer shares an existing signing key, T-of-N parties sign, and
 //! the signature must be **byte-identical** to what the unmodified
 //! RustCrypto `slh-dsa` crate produces with the original seed (FIPS 205
 //! signing is deterministic) and verify under the standard verifier.
+//! The other ten parameter sets are covered by `parameter_sets.rs`.
 
 use confium_tc_slh_dsa::error::code;
 use confium_tc_slh_dsa::inprocess;
-use confium_tc_slh_dsa::params::{ParameterSet, SEED_SIZE, VERIFICATION_KEY_SIZE};
+use confium_tc_slh_dsa::params::ParameterSet;
 use confium_tc_slh_dsa::{Error, SLH_DSA_ERROR_BASE};
 use slh_dsa::signature::{Signer as _, Verifier as _};
 use slh_dsa::{Shake128f, Shake128s, SigningKey, VerifyingKey};
@@ -21,8 +21,8 @@ fn reference_sign(
     verification_key: &[u8],
     message: &[u8],
 ) -> Vec<u8> {
-    let (sk_seed, sk_prf) = seed.split_at(SEED_SIZE / 2);
-    let pk_seed = &verification_key[..SEED_SIZE / 2];
+    let (sk_seed, sk_prf) = seed.split_at(params.n());
+    let pk_seed = &verification_key[..params.n()];
     match params {
         ParameterSet::Shake128s => {
             SigningKey::<Shake128s>::slh_keygen_internal(sk_seed, sk_prf, pk_seed)
@@ -34,6 +34,7 @@ fn reference_sign(
                 .sign(message)
                 .to_vec()
         }
+        other => unreachable!("{other:?} is covered by parameter_sets.rs, not this suite"),
     }
 }
 
@@ -60,6 +61,7 @@ fn reference_verify(
                 &slh_dsa::Signature::<Shake128f>::try_from(signature).expect("sig parse"),
             )
             .is_ok(),
+        other => unreachable!("{other:?} is covered by parameter_sets.rs, not this suite"),
     }
 }
 
@@ -74,8 +76,11 @@ fn scheme_code(err: &Error) -> u32 {
 
 fn round_trip(params: ParameterSet, threshold: u32, parties: u32, subset_start: usize) {
     let keypair = inprocess::keygen(params).expect("keygen");
-    assert_eq!(keypair.verification_key.len(), VERIFICATION_KEY_SIZE);
-    assert_eq!(keypair.seed.len(), SEED_SIZE);
+    assert_eq!(
+        keypair.verification_key.len(),
+        params.verification_key_size()
+    );
+    assert_eq!(keypair.seed.len(), params.seed_size());
 
     let mut seed = keypair.seed.clone();
     let output = inprocess::dealer_keygen(
@@ -256,7 +261,7 @@ fn empty_share_list_is_rejected() {
 
 #[test]
 fn zeroize_seed_helper_clears_caller_buffers() {
-    let mut seed = vec![0xABu8; SEED_SIZE];
+    let mut seed = vec![0xABu8; ParameterSet::Shake128s.seed_size()];
     inprocess::zeroize_seed(&mut seed);
     assert!(seed.iter().all(|&b| b == 0));
 }

@@ -3,12 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-/// SLH-DSA parameter sets (FIPS 205). This prototype covers the
-/// SHAKE-based 128-bit security level only — the RNP-relevant family —
-/// in both the small (`s`) and fast (`f`) signature variants. The other
-/// eight FIPS 205 sets (SHA2 family, 192/256 levels) are mechanical
-/// additions: one enum variant, one tag, one bridge impl, and the
-/// signature size.
+/// SLH-DSA parameter sets (FIPS 205). All twelve FIPS 205 parameter
+/// sets are covered: both the SHA2 and SHAKE hash families at the
+/// 128-, 192-, and 256-bit security levels, in both the small (`s`) and
+/// fast (`f`) signature variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ParameterSet {
@@ -18,33 +16,103 @@ pub enum ParameterSet {
     /// SLH-DSA-SHAKE-128f — fast signatures (17088 bytes), security
     /// category 1.
     Shake128f,
+    /// SLH-DSA-SHAKE-192s — small signatures (16224 bytes), security
+    /// category 3.
+    Shake192s,
+    /// SLH-DSA-SHAKE-192f — fast signatures (35664 bytes), security
+    /// category 3.
+    Shake192f,
+    /// SLH-DSA-SHAKE-256s — small signatures (29792 bytes), security
+    /// category 5.
+    Shake256s,
+    /// SLH-DSA-SHAKE-256f — fast signatures (49856 bytes), security
+    /// category 5.
+    Shake256f,
+    /// SLH-DSA-SHA2-128s — small signatures (7856 bytes), security
+    /// category 1.
+    Sha2_128s,
+    /// SLH-DSA-SHA2-128f — fast signatures (17088 bytes), security
+    /// category 1.
+    Sha2_128f,
+    /// SLH-DSA-SHA2-192s — small signatures (16224 bytes), security
+    /// category 3.
+    Sha2_192s,
+    /// SLH-DSA-SHA2-192f — fast signatures (35664 bytes), security
+    /// category 3.
+    Sha2_192f,
+    /// SLH-DSA-SHA2-256s — small signatures (29792 bytes), security
+    /// category 5.
+    Sha2_256s,
+    /// SLH-DSA-SHA2-256f — fast signatures (49856 bytes), security
+    /// category 5.
+    Sha2_256f,
 }
 
-/// Size of the secret seed buffer the dealer shares: the FIPS 205
-/// private key is the pair `(SK.seed, SK.prf)`, each `n` bytes. Both
-/// covered parameter sets have `n = 16`, so the shared buffer is
-/// `2n = 32` bytes. The public `PK.seed` is *not* part of the secret;
-/// it travels inside the standard verification key.
-pub const SEED_SIZE: usize = 32;
-
-/// Size of one seed component (`n`): 16 bytes for both covered sets.
+/// Size of one seed component (`n`) for the 128-bit-level parameter
+/// sets: 16 bytes.
+#[deprecated(
+    since = "0.11.0",
+    note = "n is set-dependent (16/24/32 bytes); use `ParameterSet::n`"
+)]
 pub const N_SIZE: usize = 16;
 
-/// Standard FIPS 205 verification-key size: `PK.seed ‖ PK.root`,
-/// `2n = 32` bytes for both covered sets.
+/// Size of the secret seed buffer for the 128-bit-level parameter
+/// sets: the FIPS 205 private key pair `(SK.seed, SK.prf)`, `2n = 32`
+/// bytes.
+#[deprecated(
+    since = "0.11.0",
+    note = "the seed size is set-dependent (2n = 32/48/64 bytes); use `ParameterSet::seed_size`"
+)]
+pub const SEED_SIZE: usize = 32;
+
+/// Standard FIPS 205 verification-key size for the 128-bit-level
+/// parameter sets: `PK.seed ‖ PK.root`, `2n = 32` bytes.
+#[deprecated(
+    since = "0.11.0",
+    note = "the verification-key size is set-dependent (2n = 32/48/64 bytes); use \
+            `ParameterSet::verification_key_size`"
+)]
 pub const VERIFICATION_KEY_SIZE: usize = 32;
 
 impl ParameterSet {
-    /// All parameter sets covered by this prototype.
-    pub const ALL: [ParameterSet; 2] = [ParameterSet::Shake128s, ParameterSet::Shake128f];
+    /// All parameter sets covered by this prototype, in FIPS 205
+    /// designation order (SHAKE family, then SHA2 family; each by
+    /// ascending level, `s` before `f`).
+    pub const ALL: [ParameterSet; 12] = [
+        ParameterSet::Shake128s,
+        ParameterSet::Shake128f,
+        ParameterSet::Shake192s,
+        ParameterSet::Shake192f,
+        ParameterSet::Shake256s,
+        ParameterSet::Shake256f,
+        ParameterSet::Sha2_128s,
+        ParameterSet::Sha2_128f,
+        ParameterSet::Sha2_192s,
+        ParameterSet::Sha2_192f,
+        ParameterSet::Sha2_256s,
+        ParameterSet::Sha2_256f,
+    ];
 
     /// Numeric tag carried in share blobs and commitments: the security
-    /// level (128) plus a variant digit (1 = `s`, 2 = `f`).
+    /// level (128/192/256) times ten plus a code digit — `1` = SHAKE
+    /// `s`, `2` = SHAKE `f`, `3` = SHA2 `s`, `4` = SHA2 `f`. The
+    /// SHAKE-128 tags (`1281`, `1282`) predate the SHA2 family and keep
+    /// their original encoding.
     #[must_use]
     pub fn tag(self) -> u16 {
         match self {
             ParameterSet::Shake128s => 1281,
             ParameterSet::Shake128f => 1282,
+            ParameterSet::Shake192s => 1921,
+            ParameterSet::Shake192f => 1922,
+            ParameterSet::Shake256s => 2561,
+            ParameterSet::Shake256f => 2562,
+            ParameterSet::Sha2_128s => 1283,
+            ParameterSet::Sha2_128f => 1284,
+            ParameterSet::Sha2_192s => 1923,
+            ParameterSet::Sha2_192f => 1924,
+            ParameterSet::Sha2_256s => 2563,
+            ParameterSet::Sha2_256f => 2564,
         }
     }
 
@@ -54,36 +122,139 @@ impl ParameterSet {
         match tag {
             1281 => Some(ParameterSet::Shake128s),
             1282 => Some(ParameterSet::Shake128f),
+            1921 => Some(ParameterSet::Shake192s),
+            1922 => Some(ParameterSet::Shake192f),
+            2561 => Some(ParameterSet::Shake256s),
+            2562 => Some(ParameterSet::Shake256f),
+            1283 => Some(ParameterSet::Sha2_128s),
+            1284 => Some(ParameterSet::Sha2_128f),
+            1923 => Some(ParameterSet::Sha2_192s),
+            1924 => Some(ParameterSet::Sha2_192f),
+            2563 => Some(ParameterSet::Sha2_256s),
+            2564 => Some(ParameterSet::Sha2_256f),
             _ => None,
         }
+    }
+
+    /// Size of one seed component (`n`): 16 bytes for the 128-bit
+    /// level, 24 for 192-bit, 32 for 256-bit (FIPS 205 §11 Table 2).
+    #[must_use]
+    pub fn n(self) -> usize {
+        match self {
+            ParameterSet::Shake128s
+            | ParameterSet::Shake128f
+            | ParameterSet::Sha2_128s
+            | ParameterSet::Sha2_128f => 16,
+            ParameterSet::Shake192s
+            | ParameterSet::Shake192f
+            | ParameterSet::Sha2_192s
+            | ParameterSet::Sha2_192f => 24,
+            ParameterSet::Shake256s
+            | ParameterSet::Shake256f
+            | ParameterSet::Sha2_256s
+            | ParameterSet::Sha2_256f => 32,
+        }
+    }
+
+    /// Size of the secret seed buffer the dealer shares: the FIPS 205
+    /// private key pair `(SK.seed, SK.prf)`, `2n` bytes. The public
+    /// `PK.seed` is *not* part of the secret; it travels inside the
+    /// standard verification key.
+    #[must_use]
+    pub fn seed_size(self) -> usize {
+        2 * self.n()
+    }
+
+    /// Standard FIPS 205 verification-key size: `PK.seed ‖ PK.root`,
+    /// `2n` bytes.
+    #[must_use]
+    pub fn verification_key_size(self) -> usize {
+        2 * self.n()
     }
 
     /// Standard FIPS 205 signature size in bytes.
     #[must_use]
     pub fn signature_size(self) -> usize {
         match self {
-            ParameterSet::Shake128s => 7856,
-            ParameterSet::Shake128f => 17088,
+            ParameterSet::Shake128s | ParameterSet::Sha2_128s => 7856,
+            ParameterSet::Shake128f | ParameterSet::Sha2_128f => 17088,
+            ParameterSet::Shake192s | ParameterSet::Sha2_192s => 16224,
+            ParameterSet::Shake192f | ParameterSet::Sha2_192f => 35664,
+            ParameterSet::Shake256s | ParameterSet::Sha2_256s => 29792,
+            ParameterSet::Shake256f | ParameterSet::Sha2_256f => 49856,
+        }
+    }
+
+    /// The hash family of this parameter set, lower-case
+    /// (`"shake"` or `"sha2"`).
+    #[must_use]
+    pub fn family(self) -> &'static str {
+        match self {
+            ParameterSet::Shake128s
+            | ParameterSet::Shake128f
+            | ParameterSet::Shake192s
+            | ParameterSet::Shake192f
+            | ParameterSet::Shake256s
+            | ParameterSet::Shake256f => "shake",
+            ParameterSet::Sha2_128s
+            | ParameterSet::Sha2_128f
+            | ParameterSet::Sha2_192s
+            | ParameterSet::Sha2_192f
+            | ParameterSet::Sha2_256s
+            | ParameterSet::Sha2_256f => "sha2",
+        }
+    }
+
+    /// The level-and-variant designation (`"128s"`, `"256f"`, ...).
+    #[must_use]
+    pub fn designation(self) -> &'static str {
+        match self {
+            ParameterSet::Shake128s | ParameterSet::Sha2_128s => "128s",
+            ParameterSet::Shake128f | ParameterSet::Sha2_128f => "128f",
+            ParameterSet::Shake192s | ParameterSet::Sha2_192s => "192s",
+            ParameterSet::Shake192f | ParameterSet::Sha2_192f => "192f",
+            ParameterSet::Shake256s | ParameterSet::Sha2_256s => "256s",
+            ParameterSet::Shake256f | ParameterSet::Sha2_256f => "256f",
         }
     }
 
     /// Canonical threshold-signing scheme name
-    /// (`Threshold-SLH-DSA-SHAKE-<level><variant>`).
+    /// (`Threshold-SLH-DSA-<family>-<level><variant>`).
     #[must_use]
     pub fn scheme_name(self) -> &'static str {
         match self {
             ParameterSet::Shake128s => "Threshold-SLH-DSA-SHAKE-128s",
             ParameterSet::Shake128f => "Threshold-SLH-DSA-SHAKE-128f",
+            ParameterSet::Shake192s => "Threshold-SLH-DSA-SHAKE-192s",
+            ParameterSet::Shake192f => "Threshold-SLH-DSA-SHAKE-192f",
+            ParameterSet::Shake256s => "Threshold-SLH-DSA-SHAKE-256s",
+            ParameterSet::Shake256f => "Threshold-SLH-DSA-SHAKE-256f",
+            ParameterSet::Sha2_128s => "Threshold-SLH-DSA-SHA2-128s",
+            ParameterSet::Sha2_128f => "Threshold-SLH-DSA-SHA2-128f",
+            ParameterSet::Sha2_192s => "Threshold-SLH-DSA-SHA2-192s",
+            ParameterSet::Sha2_192f => "Threshold-SLH-DSA-SHA2-192f",
+            ParameterSet::Sha2_256s => "Threshold-SLH-DSA-SHA2-256s",
+            ParameterSet::Sha2_256f => "Threshold-SLH-DSA-SHA2-256f",
         }
     }
 
     /// Canonical dealer-ceremony scheme name
-    /// (`Threshold-SLH-DSA-SHAKE-<level><variant>-DEALER`).
+    /// (`Threshold-SLH-DSA-<family>-<level><variant>-DEALER`).
     #[must_use]
     pub fn dealer_scheme_name(self) -> &'static str {
         match self {
             ParameterSet::Shake128s => "Threshold-SLH-DSA-SHAKE-128s-DEALER",
             ParameterSet::Shake128f => "Threshold-SLH-DSA-SHAKE-128f-DEALER",
+            ParameterSet::Shake192s => "Threshold-SLH-DSA-SHAKE-192s-DEALER",
+            ParameterSet::Shake192f => "Threshold-SLH-DSA-SHAKE-192f-DEALER",
+            ParameterSet::Shake256s => "Threshold-SLH-DSA-SHAKE-256s-DEALER",
+            ParameterSet::Shake256f => "Threshold-SLH-DSA-SHAKE-256f-DEALER",
+            ParameterSet::Sha2_128s => "Threshold-SLH-DSA-SHA2-128s-DEALER",
+            ParameterSet::Sha2_128f => "Threshold-SLH-DSA-SHA2-128f-DEALER",
+            ParameterSet::Sha2_192s => "Threshold-SLH-DSA-SHA2-192s-DEALER",
+            ParameterSet::Sha2_192f => "Threshold-SLH-DSA-SHA2-192f-DEALER",
+            ParameterSet::Sha2_256s => "Threshold-SLH-DSA-SHA2-256s-DEALER",
+            ParameterSet::Sha2_256f => "Threshold-SLH-DSA-SHA2-256f-DEALER",
         }
     }
 
@@ -103,14 +274,60 @@ mod tests {
 
     #[test]
     fn fips205_sizes() {
-        assert_eq!(SEED_SIZE, 2 * N_SIZE);
-        assert_eq!(VERIFICATION_KEY_SIZE, 2 * N_SIZE);
-        assert_eq!(ParameterSet::Shake128s.signature_size(), 7856);
-        assert_eq!(ParameterSet::Shake128f.signature_size(), 17088);
+        for set in ParameterSet::ALL {
+            assert_eq!(set.seed_size(), 2 * set.n());
+            assert_eq!(set.verification_key_size(), 2 * set.n());
+        }
+        assert_eq!(ParameterSet::Shake128s.n(), 16);
+        assert_eq!(ParameterSet::Sha2_128f.n(), 16);
+        assert_eq!(ParameterSet::Shake192s.n(), 24);
+        assert_eq!(ParameterSet::Sha2_192f.n(), 24);
+        assert_eq!(ParameterSet::Shake256s.n(), 32);
+        assert_eq!(ParameterSet::Sha2_256f.n(), 32);
         for set in ParameterSet::ALL {
             assert_eq!(ParameterSet::from_tag(set.tag()), Some(set));
         }
         assert_eq!(ParameterSet::from_tag(7856), None);
+        assert_eq!(ParameterSet::from_tag(1280), None);
+        assert_eq!(ParameterSet::from_tag(2565), None);
+    }
+
+    #[test]
+    fn fips205_signature_sizes() {
+        let expected = [
+            (ParameterSet::Shake128s, 7856),
+            (ParameterSet::Shake128f, 17088),
+            (ParameterSet::Shake192s, 16224),
+            (ParameterSet::Shake192f, 35664),
+            (ParameterSet::Shake256s, 29792),
+            (ParameterSet::Shake256f, 49856),
+            (ParameterSet::Sha2_128s, 7856),
+            (ParameterSet::Sha2_128f, 17088),
+            (ParameterSet::Sha2_192s, 16224),
+            (ParameterSet::Sha2_192f, 35664),
+            (ParameterSet::Sha2_256s, 29792),
+            (ParameterSet::Sha2_256f, 49856),
+        ];
+        for (set, size) in expected {
+            assert_eq!(set.signature_size(), size, "{set:?}");
+        }
+    }
+
+    #[test]
+    fn families_and_designations() {
+        for set in ParameterSet::ALL {
+            let name = set.scheme_name();
+            let expected_family = if name.contains("SHAKE") {
+                "shake"
+            } else {
+                "sha2"
+            };
+            assert_eq!(set.family(), expected_family, "{set:?}");
+            assert!(name.contains(set.designation()), "{set:?}");
+            assert!(name.ends_with(set.designation()), "{set:?}");
+        }
+        assert_eq!(ParameterSet::Shake128s.designation(), "128s");
+        assert_eq!(ParameterSet::Sha2_256f.designation(), "256f");
     }
 
     #[test]

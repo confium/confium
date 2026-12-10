@@ -1,5 +1,5 @@
 //! In-process helpers: standard keygen, dealer keygen, signing,
-//! verification, and threshold signing for the two covered FIPS 205
+//! verification, and threshold signing for all twelve covered FIPS 205
 //! parameter sets.
 //!
 //! [`threshold_sign`] drives the registered signing scheme through the
@@ -15,10 +15,10 @@ use crate::sig::KeypairOutput;
 
 /// Run a standard SLH-DSA keygen for `params`.
 ///
-/// Returns the standard FIPS 205 verification key and the 32-byte
-/// signing seed `(SK.seed ‖ SK.prf)`. The caller owns the seed and
-/// should zeroize it ([`zeroize_seed`]) once a dealer ceremony has
-/// consumed it.
+/// Returns the standard FIPS 205 verification key (`PK.seed ‖ PK.root`)
+/// and the `2n`-byte signing seed `(SK.seed ‖ SK.prf)`. The caller owns
+/// the seed and should zeroize it ([`zeroize_seed`]) once a dealer
+/// ceremony has consumed it.
 ///
 /// # Errors
 ///
@@ -30,14 +30,14 @@ pub fn keygen(params: ParameterSet) -> Result<KeypairOutput> {
 /// Dealer-split an existing signing key for `party_count` parties at
 /// threshold `threshold`.
 ///
-/// `signing_seed` is the 32-byte `(SK.seed ‖ SK.prf)` buffer ([`keygen`]
-/// emits) and `verification_key` its standard verification key. Both are
-/// required because — unlike ML-KEM — an SLH-DSA verification key is
-/// *not* derivable from the seed pair alone: the public `PK.seed` is
-/// independent randomness, so sharing an existing key must embed its
-/// actual key. Returns the verification key, the per-party share blobs,
-/// and the commitment list. The returned blobs plug directly into
-/// [`threshold_sign`].
+/// `signing_seed` is the `2n`-byte `(SK.seed ‖ SK.prf)` buffer
+/// ([`keygen`] emits) and `verification_key` its standard verification
+/// key. Both are required because — unlike ML-KEM — an SLH-DSA
+/// verification key is *not* derivable from the seed pair alone: the
+/// public `PK.seed` is independent randomness, so sharing an existing
+/// key must embed its actual key. Returns the verification key, the
+/// per-party share blobs, and the commitment list. The returned blobs
+/// plug directly into [`threshold_sign`].
 ///
 /// # Errors
 ///

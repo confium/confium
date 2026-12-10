@@ -1,20 +1,21 @@
 //! Standard single-party FIPS 205 operations via the RustCrypto
-//! `slh-dsa` crate.
+//! [`slh_dsa`] crate.
 //!
 //! Byte encodings are exactly what the `slh-dsa` crate emits and
 //! accepts:
 //!
-//! - **Verification key (vk)** — the 32-byte FIPS 205 public key
-//!   `PK.seed ‖ PK.root` (`VerifyingKey::to_bytes`). Encoders and
-//!   decoders are the unmodified crate's, so any standards-conformant
-//!   verifier accepts signatures produced here and vice versa.
+//! - **Verification key (vk)** — the FIPS 205 public key
+//!   `PK.seed ‖ PK.root` (`VerifyingKey::to_bytes`), `2n` bytes for the
+//!   parameter set's `n`. Encoders and decoders are the unmodified
+//!   crate's, so any standards-conformant verifier accepts signatures
+//!   produced here and vice versa.
 //! - **Signing seed** — the FIPS 205 private-key pair
-//!   `(SK.seed, SK.prf)`, concatenated into one 32-byte buffer. This is
-//!   the value the dealer secret-shares in this crate; the public
-//!   `PK.seed` travels inside the verification key and is fed back when
-//!   the reconstructed seed is turned into a signing key
-//!   (`slh_keygen_internal` is deterministic in
-//!   `(SK.seed, SK.prf, PK.seed)`).
+//!   `(SK.seed, SK.prf)`, concatenated into one `2n`-byte buffer. This
+//!   is the value the dealer secret-shares in this crate; the public
+//!   `PK.seed` is *not* part of the secret, it travels inside the
+//!   verification key and is fed back when the reconstructed seed is
+//!   turned into a signing key (`slh_keygen_internal` is deterministic
+//!   in `(SK.seed, SK.prf, PK.seed)`).
 //!
 //! Signing is the standard deterministic FIPS 205 path (`opt_rand =
 //! PK.seed`): the same seed and message always produce the same
@@ -28,11 +29,83 @@
 //! the signing computation itself is the standard single-holder cost.
 
 use slh_dsa::signature::{Keypair as _, Signer as _, Verifier as _};
-use slh_dsa::{Shake128f, Shake128s, SigningKey, VerifyingKey};
 use zeroize::Zeroize as _;
 
 use crate::error::{Error, Result};
-use crate::params::{N_SIZE, ParameterSet, SEED_SIZE, VERIFICATION_KEY_SIZE};
+use crate::params::ParameterSet;
+
+/// Dispatch on [`ParameterSet`], binding the concrete `slh-dsa`
+/// parameter type to `$set` and its `n` to `$n` in each arm. This is
+/// the single place where the enum-to-type mapping lives; adding a
+/// parameter set means one enum variant and one arm here — nothing
+/// else.
+macro_rules! for_set {
+    ($params:expr => |$set:ident, $n:ident| $body:expr) => {
+        match $params {
+            ParameterSet::Shake128s => {
+                type $set = slh_dsa::Shake128s;
+                let $n = 16;
+                $body
+            }
+            ParameterSet::Shake128f => {
+                type $set = slh_dsa::Shake128f;
+                let $n = 16;
+                $body
+            }
+            ParameterSet::Shake192s => {
+                type $set = slh_dsa::Shake192s;
+                let $n = 24;
+                $body
+            }
+            ParameterSet::Shake192f => {
+                type $set = slh_dsa::Shake192f;
+                let $n = 24;
+                $body
+            }
+            ParameterSet::Shake256s => {
+                type $set = slh_dsa::Shake256s;
+                let $n = 32;
+                $body
+            }
+            ParameterSet::Shake256f => {
+                type $set = slh_dsa::Shake256f;
+                let $n = 32;
+                $body
+            }
+            ParameterSet::Sha2_128s => {
+                type $set = slh_dsa::Sha2_128s;
+                let $n = 16;
+                $body
+            }
+            ParameterSet::Sha2_128f => {
+                type $set = slh_dsa::Sha2_128f;
+                let $n = 16;
+                $body
+            }
+            ParameterSet::Sha2_192s => {
+                type $set = slh_dsa::Sha2_192s;
+                let $n = 24;
+                $body
+            }
+            ParameterSet::Sha2_192f => {
+                type $set = slh_dsa::Sha2_192f;
+                let $n = 24;
+                $body
+            }
+            ParameterSet::Sha2_256s => {
+                type $set = slh_dsa::Sha2_256s;
+                let $n = 32;
+                $body
+            }
+            ParameterSet::Sha2_256f => {
+                type $set = slh_dsa::Sha2_256f;
+                let $n = 32;
+                $body
+            }
+        }
+    };
+}
+pub(crate) use for_set;
 
 /// A freshly generated SLH-DSA keypair in standard byte encodings.
 ///
@@ -42,7 +115,8 @@ use crate::params::{N_SIZE, ParameterSet, SEED_SIZE, VERIFICATION_KEY_SIZE};
 pub struct KeypairOutput {
     /// Standard FIPS 205 encoded verification key (`PK.seed ‖ PK.root`).
     pub verification_key: Vec<u8>,
-    /// The 32-byte signing seed `(SK.seed ‖ SK.prf)`.
+    /// The `2n`-byte signing seed `(SK.seed ‖ SK.prf)` for the
+    /// keypair's parameter set.
     pub seed: Vec<u8>,
 }
 
@@ -55,10 +129,10 @@ pub fn zeroize_seed(seed: &mut [u8]) {
 }
 
 /// Validate a dealer-shaped seed buffer: exactly `SK.seed ‖ SK.prf`.
-fn validate_seed(seed: &[u8]) -> Result<()> {
-    if seed.len() != SEED_SIZE {
+fn validate_seed(seed: &[u8], expected: usize) -> Result<()> {
+    if seed.len() != expected {
         return Err(Error::InvalidSeedLength {
-            expected: SEED_SIZE,
+            expected,
             found: seed.len(),
         });
     }
@@ -66,14 +140,14 @@ fn validate_seed(seed: &[u8]) -> Result<()> {
 }
 
 /// Validate a verification-key buffer and return the `PK.seed` half.
-fn pk_seed_of(verification_key: &[u8]) -> Result<&[u8]> {
-    if verification_key.len() != VERIFICATION_KEY_SIZE {
+fn pk_seed_of(verification_key: &[u8], n: usize) -> Result<&[u8]> {
+    if verification_key.len() != 2 * n {
         return Err(Error::InvalidVerificationKeyLength {
-            expected: VERIFICATION_KEY_SIZE,
+            expected: 2 * n,
             found: verification_key.len(),
         });
     }
-    Ok(&verification_key[..N_SIZE])
+    Ok(&verification_key[..n])
 }
 
 /// Build the standard signing key for a seed buffer and a verification
@@ -85,126 +159,97 @@ fn pk_seed_of(verification_key: &[u8]) -> Result<&[u8]> {
 fn signing_key_for<P: slh_dsa::ParameterSet>(
     seed: &[u8],
     verification_key: &[u8],
-) -> Result<SigningKey<P>> {
-    validate_seed(seed)?;
-    let pk_seed = pk_seed_of(verification_key)?;
-    Ok(SigningKey::<P>::slh_keygen_internal(
-        &seed[..N_SIZE],
-        &seed[N_SIZE..],
+    n: usize,
+) -> Result<slh_dsa::SigningKey<P>> {
+    validate_seed(seed, 2 * n)?;
+    let pk_seed = pk_seed_of(verification_key, n)?;
+    Ok(slh_dsa::SigningKey::<P>::slh_keygen_internal(
+        &seed[..n],
+        &seed[n..],
         pk_seed,
     ))
 }
 
-/// Bridge trait: one impl per FIPS 205 parameter set, mapping the
-/// [`ParameterSet`] enum onto the `slh-dsa` crate's concrete parameter
-/// types. Adding a parameter set means adding an enum variant and a
-/// [`bridge_for!`] invocation — no existing code changes.
-trait SigBridge: slh_dsa::ParameterSet + 'static {
-    /// Generate a fresh keypair and return the standard byte encodings.
-    fn bridge_keygen() -> Result<KeypairOutput>;
-
-    /// Deterministically sign a message with an existing seed buffer and
-    /// verification key.
-    fn bridge_sign(seed: &[u8], verification_key: &[u8], message: &[u8]) -> Result<Vec<u8>>;
-
-    /// Verify a signature against a verification key with the standard
-    /// verifier.
-    fn bridge_verify(
-        verification_key: &[u8],
-        message: &[u8],
-        signature: &[u8],
-        expected_sig_size: usize,
-    ) -> Result<()>;
+/// Keygen path for one concrete `slh-dsa` parameter type.
+fn keygen_generic<P: slh_dsa::ParameterSet + 'static>(n: usize) -> Result<KeypairOutput> {
+    use rand_core::RngCore as _;
+    let mut sk_seed = vec![0u8; n];
+    let mut sk_prf = vec![0u8; n];
+    let mut pk_seed = vec![0u8; n];
+    rand_core::OsRng.fill_bytes(&mut sk_seed);
+    rand_core::OsRng.fill_bytes(&mut sk_prf);
+    rand_core::OsRng.fill_bytes(&mut pk_seed);
+    let signing = slh_dsa::SigningKey::<P>::slh_keygen_internal(&sk_seed, &sk_prf, &pk_seed);
+    // The shared secret buffer is the concatenated pair
+    // (SK.seed ‖ SK.prf); the SigningKey itself zeroizes on drop
+    // (slh-dsa `zeroize` feature).
+    let mut seed = Vec::with_capacity(2 * n);
+    seed.extend_from_slice(&sk_seed);
+    seed.extend_from_slice(&sk_prf);
+    sk_seed.zeroize();
+    sk_prf.zeroize();
+    let verification_key = signing.verifying_key().to_vec();
+    Ok(KeypairOutput {
+        verification_key,
+        seed,
+    })
 }
 
-/// Implement [`SigBridge`] for one concrete `slh-dsa` parameter type.
-macro_rules! bridge_for {
-    ($set:ty) => {
-        impl SigBridge for $set {
-            fn bridge_keygen() -> Result<KeypairOutput> {
-                use rand_core::RngCore as _;
-                let mut sk_seed = [0u8; N_SIZE];
-                let mut sk_prf = [0u8; N_SIZE];
-                let mut pk_seed = [0u8; N_SIZE];
-                rand_core::OsRng.fill_bytes(&mut sk_seed);
-                rand_core::OsRng.fill_bytes(&mut sk_prf);
-                rand_core::OsRng.fill_bytes(&mut pk_seed);
-                let signing = SigningKey::<$set>::slh_keygen_internal(&sk_seed, &sk_prf, &pk_seed);
-                // The shared secret buffer is the concatenated pair
-                // (SK.seed ‖ SK.prf); the SigningKey itself zeroizes on
-                // drop (slh-dsa `zeroize` feature).
-                let mut seed = Vec::with_capacity(SEED_SIZE);
-                seed.extend_from_slice(&sk_seed);
-                seed.extend_from_slice(&sk_prf);
-                sk_seed.zeroize();
-                sk_prf.zeroize();
-                let verification_key = signing.verifying_key().to_vec();
-                Ok(KeypairOutput {
-                    verification_key,
-                    seed,
-                })
-            }
-
-            fn bridge_sign(
-                seed: &[u8],
-                verification_key: &[u8],
-                message: &[u8],
-            ) -> Result<Vec<u8>> {
-                let signing = signing_key_for::<$set>(seed, verification_key)?;
-                Ok(signing.sign(message).to_vec())
-            }
-
-            fn bridge_verify(
-                verification_key: &[u8],
-                message: &[u8],
-                signature: &[u8],
-                expected_sig_size: usize,
-            ) -> Result<()> {
-                if signature.len() != expected_sig_size {
-                    return Err(Error::InvalidSignatureLength {
-                        expected: expected_sig_size,
-                        found: signature.len(),
-                    });
-                }
-                let vk = VerifyingKey::<$set>::try_from(verification_key)
-                    .map_err(|_e| Error::InvalidVerificationKey)?;
-                let sig = <slh_dsa::Signature<$set>>::try_from(signature)
-                    .map_err(|_e| Error::InvalidSignatureEncoding)?;
-                vk.verify(message, &sig)
-                    .map_err(|_e| Error::SignatureVerificationFailed)
-            }
-        }
-    };
+/// Sign path for one concrete `slh-dsa` parameter type.
+fn sign_generic<P: slh_dsa::ParameterSet>(
+    seed: &[u8],
+    verification_key: &[u8],
+    message: &[u8],
+    n: usize,
+) -> Result<Vec<u8>> {
+    let signing = signing_key_for::<P>(seed, verification_key, n)?;
+    Ok(signing.sign(message).to_vec())
 }
 
-bridge_for!(Shake128s);
-bridge_for!(Shake128f);
+/// Verify path for one concrete `slh-dsa` parameter type.
+fn verify_generic<P: slh_dsa::ParameterSet>(
+    verification_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+    expected_sig_size: usize,
+) -> Result<()> {
+    if signature.len() != expected_sig_size {
+        return Err(Error::InvalidSignatureLength {
+            expected: expected_sig_size,
+            found: signature.len(),
+        });
+    }
+    let vk = slh_dsa::VerifyingKey::<P>::try_from(verification_key)
+        .map_err(|_e| Error::InvalidVerificationKey)?;
+    let sig = <slh_dsa::Signature<P>>::try_from(signature)
+        .map_err(|_e| Error::InvalidSignatureEncoding)?;
+    vk.verify(message, &sig)
+        .map_err(|_e| Error::SignatureVerificationFailed)
+}
 
 /// Generate a fresh SLH-DSA keypair for `params`.
 ///
-/// Returns the standard FIPS 205 verification key and the 32-byte
-/// signing seed `(SK.seed ‖ SK.prf)`. The caller owns the seed and
-/// should zeroize it ([`zeroize_seed`]) once a dealer ceremony has
-/// consumed it.
+/// Returns the standard FIPS 205 verification key (`PK.seed ‖ PK.root`,
+/// `2n` bytes) and the `2n`-byte signing seed `(SK.seed ‖ SK.prf)`. The
+/// caller owns the seed and should zeroize it ([`zeroize_seed`]) once a
+/// dealer ceremony has consumed it.
 ///
 /// # Errors
 ///
 /// Only [`Error::Internal`] is theoretically possible; OS randomness
 /// failure aborts the process per the `getrandom` convention.
 pub fn keygen(params: ParameterSet) -> Result<KeypairOutput> {
-    match params {
-        ParameterSet::Shake128s => Shake128s::bridge_keygen(),
-        ParameterSet::Shake128f => Shake128f::bridge_keygen(),
-    }
+    for_set!(params => |Set, n| keygen_generic::<Set>(n))
 }
 
 /// Deterministically sign `message` with an existing signing seed.
 ///
-/// `seed` is the 32-byte `(SK.seed ‖ SK.prf)` buffer and
-/// `verification_key` the 32-byte `PK.seed ‖ PK.root` key the signature
-/// will verify under; `PK.seed` is taken from the verification key. The
-/// signature is the standard FIPS 205 encoding — identical to what a
-/// plain single-party key built from the same values produces.
+/// `seed` is the `2n`-byte `(SK.seed ‖ SK.prf)` buffer and
+/// `verification_key` the `2n`-byte `PK.seed ‖ PK.root` key the
+/// signature will verify under; `PK.seed` is taken from the
+/// verification key. The signature is the standard FIPS 205 encoding —
+/// identical to what a plain single-party key built from the same
+/// values produces.
 ///
 /// # Errors
 ///
@@ -216,12 +261,7 @@ pub fn sign(
     verification_key: &[u8],
     message: &[u8],
 ) -> Result<Vec<u8>> {
-    validate_seed(seed)?;
-    pk_seed_of(verification_key)?;
-    match params {
-        ParameterSet::Shake128s => Shake128s::bridge_sign(seed, verification_key, message),
-        ParameterSet::Shake128f => Shake128f::bridge_sign(seed, verification_key, message),
-    }
+    for_set!(params => |Set, n| sign_generic::<Set>(seed, verification_key, message, n))
 }
 
 /// Verify a standard FIPS 205 signature with the standard verifier.
@@ -240,38 +280,40 @@ pub fn verify(
     message: &[u8],
     signature: &[u8],
 ) -> Result<()> {
-    match params {
-        ParameterSet::Shake128s => Shake128s::bridge_verify(
+    for_set!(params => |Set, n| {
+        pk_seed_of(verification_key, n)?;
+        verify_generic::<Set>(
             verification_key,
             message,
             signature,
             params.signature_size(),
-        ),
-        ParameterSet::Shake128f => Shake128f::bridge_verify(
-            verification_key,
-            message,
-            signature,
-            params.signature_size(),
-        ),
-    }
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The sets the default-test crypto loops exercise: the original
+    /// SHAKE-128 coverage, whose debug-build signing cost fits the CI
+    /// budget. Every other set is exercised by the round trips in
+    /// `tests/parameter_sets.rs` (192/256 `s` variants are
+    /// minutes-scale in a debug build and run there, explicitly).
+    const LOOP_SETS: [ParameterSet; 2] = [ParameterSet::Shake128s, ParameterSet::Shake128f];
+
     #[test]
-    fn keygen_emits_standard_sizes_for_all_sets() {
-        for set in ParameterSet::ALL {
+    fn keygen_emits_standard_sizes() {
+        for set in LOOP_SETS {
             let kp = keygen(set).expect("keygen");
-            assert_eq!(kp.verification_key.len(), VERIFICATION_KEY_SIZE);
-            assert_eq!(kp.seed.len(), SEED_SIZE);
+            assert_eq!(kp.verification_key.len(), set.verification_key_size());
+            assert_eq!(kp.seed.len(), set.seed_size());
         }
     }
 
     #[test]
-    fn deterministic_sign_and_standard_verify_all_sets() {
-        for set in ParameterSet::ALL {
+    fn deterministic_sign_and_standard_verify() {
+        for set in LOOP_SETS {
             let kp = keygen(set).expect("keygen");
             let msg = b"stateless hash-based threshold signing";
             let a = sign(set, &kp.seed, &kp.verification_key, msg).expect("sign a");
@@ -358,8 +400,37 @@ mod tests {
     }
 
     #[test]
+    fn wrong_size_inputs_rejected_at_higher_levels() {
+        // The same length validation against the 192/256-level sizes
+        // (2n = 48/64). The length checks fire before any FIPS 205
+        // computation, so no expensive keygen is needed.
+        for set in [ParameterSet::Shake192s, ParameterSet::Sha2_256f] {
+            let short_seed = vec![0u8; set.seed_size() - 1];
+            let full_seed = vec![0u8; set.seed_size()];
+            let short_vk = vec![0u8; set.verification_key_size() - 1];
+            let full_vk = vec![0u8; set.verification_key_size()];
+            assert!(matches!(
+                sign(set, &short_seed, &full_vk, b"m"),
+                Err(Error::InvalidSeedLength { expected, found })
+                    if expected == set.seed_size() && found == set.seed_size() - 1
+            ));
+            assert!(matches!(
+                sign(set, &full_seed, &short_vk, b"m"),
+                Err(Error::InvalidVerificationKeyLength { expected, found })
+                    if expected == set.verification_key_size()
+                        && found == set.verification_key_size() - 1
+            ));
+            assert!(matches!(
+                verify(set, &full_vk, b"m", &[0u8; 10]),
+                Err(Error::InvalidSignatureLength { expected, .. })
+                    if expected == set.signature_size()
+            ));
+        }
+    }
+
+    #[test]
     fn zeroize_seed_helper_clears_caller_buffers() {
-        let mut seed = vec![0xABu8; SEED_SIZE];
+        let mut seed = vec![0xABu8; ParameterSet::Shake128s.seed_size()];
         zeroize_seed(&mut seed);
         assert!(seed.iter().all(|&b| b == 0));
     }

@@ -33,7 +33,7 @@
 
 use confium_tc_slh_dsa::dealer::parse_share;
 use confium_tc_slh_dsa::inprocess;
-use confium_tc_slh_dsa::params::{N_SIZE, ParameterSet};
+use confium_tc_slh_dsa::params::ParameterSet;
 use confium_tc_slh_dsa::shamir;
 use slh_dsa::signature::Signer as _;
 use slh_dsa::{Shake128f, Shake128s, SigningKey};
@@ -58,17 +58,17 @@ fn key_and_sign_phases<P: slh_dsa::ParameterSet + 'static>(
     seed: &[u8],
     verification_key: &[u8],
     message: &[u8],
+    n: usize,
     iterations: usize,
 ) -> (f64, f64) {
-    let pk_seed = &verification_key[..N_SIZE];
+    let pk_seed = &verification_key[..n];
     let key_rebuild = median_ms(
         || {
-            let _key =
-                SigningKey::<P>::slh_keygen_internal(&seed[..N_SIZE], &seed[N_SIZE..], pk_seed);
+            let _key = SigningKey::<P>::slh_keygen_internal(&seed[..n], &seed[n..], pk_seed);
         },
         iterations,
     );
-    let key = SigningKey::<P>::slh_keygen_internal(&seed[..N_SIZE], &seed[N_SIZE..], pk_seed);
+    let key = SigningKey::<P>::slh_keygen_internal(&seed[..n], &seed[n..], pk_seed);
     let slh_sign = median_ms(
         || {
             let _signature = key.sign(message).to_vec();
@@ -128,12 +128,21 @@ fn measure(params: ParameterSet, iterations: usize) {
     );
     // Phases 3 + 4: signing-key rebuild and the serial FIPS 205 sign.
     let (key_rebuild, slh_sign) = match params {
-        ParameterSet::Shake128s => {
-            key_and_sign_phases::<Shake128s>(&seed, &verification_key, message, iterations)
-        }
-        ParameterSet::Shake128f => {
-            key_and_sign_phases::<Shake128f>(&seed, &verification_key, message, iterations)
-        }
+        ParameterSet::Shake128s => key_and_sign_phases::<Shake128s>(
+            &seed,
+            &verification_key,
+            message,
+            params.n(),
+            iterations,
+        ),
+        ParameterSet::Shake128f => key_and_sign_phases::<Shake128f>(
+            &seed,
+            &verification_key,
+            message,
+            params.n(),
+            iterations,
+        ),
+        other => unreachable!("{other:?} is out of scope for this measurement"),
     };
     // Phase 5: the combiner's self-verification.
     let signature = inprocess::sign(params, &seed, &verification_key, message).expect("sign");

@@ -7,17 +7,19 @@ for RNP release signing or any other real signing authority.**
 This document states what the construction gives, what it does not, the
 assumptions it relies on, and the cost properties that distinguish it
 from the (essentially nonexistent) threshold-SLH-DSA literature. It is
-the authoritative caveat for the `Threshold-SLH-DSA-SHAKE-128s`,
-`Threshold-SLH-DSA-SHAKE-128f`, and `Threshold-SLH-DSA-SHAKE-*-DEALER`
-registered schemes.
+the authoritative caveat for the `Threshold-SLH-DSA-<FAMILY>-<level><variant>`
+and `Threshold-SLH-DSA-<FAMILY>-<level><variant>-DEALER` registered
+schemes (all twelve FIPS 205 parameter sets).
 
 ## What is implemented
 
-- Standard FIPS 205 SLH-DSA-SHAKE-128s/128f keygen, signing, and
-  verification via the unmodified RustCrypto `slh-dsa` crate, with the
-  crate's standard byte encodings: the 32-byte verification key
-  `PK.seed ‖ PK.root` and the 32-byte signing seed
-  `(SK.seed ‖ SK.prf)` as the shared private material.
+- Standard FIPS 205 keygen, signing, and verification for **all twelve
+  parameter sets** (SHAKE and SHA2 families, 128/192/256 levels, `s`
+  and `f` variants) via the unmodified RustCrypto `slh-dsa` crate, with
+  the crate's standard byte encodings: the `2n`-byte verification key
+  `PK.seed ‖ PK.root` and the `2n`-byte signing seed
+  `(SK.seed ‖ SK.prf)` as the shared private material (`n` is
+  set-dependent: 16, 24, or 32 bytes).
 - Dealer-based sharing of an **existing** signing seed: byte-wise
   Shamir over GF(2^8) (the AES field, reduction polynomial
   x^8+x^4+x^3+x+1), one independent degree-(T−1) polynomial per seed
@@ -93,7 +95,7 @@ Therefore:
 
 - **The threshold layer adds zero asymptotic signing advantage and no
   distributed-signing speedup.** A T-of-N ceremony costs the same FORS
-  + hypertree work a single-holder signature costs, plus O(T·32) GF(2^8)
+  + hypertree work a single-holder signature costs, plus O(T·2n) GF(2^8)
   interpolation (microseconds against a
   hundreds-of-milliseconds signature) and one standard verification
   for the combiner's self-check — which is itself the same order as
@@ -107,18 +109,28 @@ Therefore:
   sign-plus-self-verify structure, not distributed-computation
   overhead; there is no configuration of this construction where
   threshold signing is *cheaper* than single-holder signing.
-- Dealer sharing is one SHAKE256 commitment + O(N·32) field
+- Dealer sharing is one SHAKE256 commitment + O(N·2n) field
   multiplications per ceremony — negligible.
 
-## Why only SHAKE-128s and SHAKE-128f
+## Parameter-set coverage and its test budget
 
-The prototype scopes to the SHAKE-based 128-bit-level family — the
-parameter sets relevant to the RNP roadmap — in both variants: `128s`
-(smallest signature, 7856 B) and `128f` (fastest signing, 17088 B).
-Adding the remaining FIPS 205 sets (SHA2 family, 192/256 levels) is
-mechanical: one enum variant, one tag, one bridge impl, and the
-signature size. They are omitted only to keep the research surface
-minimal; nothing in the construction is SHAKE-specific.
+All twelve FIPS 205 parameter sets are implemented — nothing in the
+construction is SHAKE- or level-specific (the Shamir layer is
+byte-wise GF(2^8) over whatever seed length the set prescribes; the
+FIPS 205 layer is the unmodified `slh-dsa` crate). The original
+SHAKE-128s/128f coverage was the RNP-relevant scoping; the remaining
+ten sets are the mechanical addition the scoping anticipated.
+
+The default test suite exercises real-keygen round trips for the
+128-bit level (SHAKE `128s`/`128f`) plus `SHA2-128s` and `SHAKE-192s`
+— the cheapest representatives of the new families and levels. The
+other eight sets have one round trip each behind `#[ignore]`
+(`cargo test -p confium-tc-slh-dsa --test parameter_sets
+-- --include-ignored`): the 192/256 `s` variants are minutes-scale in
+a debug build, and the CI budget is deliberately dominated by the
+128-level suites. Blob-format and length handling for all twelve sets
+is exercised cost-free (no FIPS 205 computation) in the dealer unit
+tests.
 
 ## Trust model and assumptions
 
@@ -184,14 +196,20 @@ availability).
 
 - T-of-N signatures are **byte-identical** to a plain `slh-dsa`
   signature produced with the original seed (deterministic FIPS 205
-  path), for both parameter sets, over 2-of-3 and 3-of-5 rosters
-  including non-prefix subsets.
+  path), over 2-of-3 and 3-of-5 rosters including non-prefix subsets.
+  The default suite covers SHAKE-128s/128f, SHA2-128s, and SHAKE-192s;
+  every remaining parameter set has the same round trip behind
+  `#[ignore]` in `tests/parameter_sets.rs` (see the parameter-set
+  coverage section above).
 - Standard-verifier acceptance with the unmodified `slh-dsa`
   `VerifyingKey`; fewer than T shares cannot sign; tampered shares,
   duplicated share indices, mixed ceremonies, wrong parameter sets, and
   wrong-size messages are rejected with distinct error codes.
-- See `tests/threshold_signing.rs` and the cost note in
-  `tests/cost_note.rs`.
+- Share-blob format, tags, and per-set lengths for **all twelve** sets
+  are exercised in the dealer unit tests without any FIPS 205
+  computation.
+- See `tests/threshold_signing.rs`, `tests/parameter_sets.rs`, and the
+  cost note in `tests/cost_note.rs`.
 
 ## SOTA context
 
