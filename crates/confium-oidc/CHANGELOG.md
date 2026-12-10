@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- ML-DSA checkpoint and manifest signing; keyless quorum option by @[object]
+
 ### Other
 
 - Bump the cargo-dependencies group (26 updates) by @[object]

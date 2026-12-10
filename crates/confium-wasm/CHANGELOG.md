@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Threshold ML-DSA/ML-KEM surfaces for Python, WASM, Node by @[object]
+
 ### Other
 
 - Migrate chrono to jiff in benchmarks, examples, it, deployment, python, wasm by @[object]

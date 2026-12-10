@@ -9,6 +9,10 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- ML-DSA checkpoint and manifest signing; keyless quorum option by @[object]
+
+### Added
+
 - CFRG concrete hybrid KEM combiners with threshold variants by @[object]
 - Threshold ECDH over X25519/X448/P-256/P-384 with dealer mode by @[object]
 - Threshold SLH-DSA research prototype (dealer-shared seed, controlled signing) by @[object]
