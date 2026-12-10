@@ -9,7 +9,7 @@ homepage.workspace = true
 repository.workspace = true
 categories.workspace = true
 readme = "README.md"
-description = "TLS 1.3 signature callback and ML-KEM hybrid key exchange (ecdhe-mlkem) via Confium threshold"
+description = "TLS 1.3 signature callback, ML-DSA signature schemes (mldsa44/65/87), and ML-KEM hybrid key exchange (ecdhe-mlkem) via Confium threshold"
 documentation = "https://docs.rs/confium-tls-signer"
 keywords = ["crypto", "tls", "signature", "threshold", "confium"]
 
@@ -19,6 +19,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+ml-dsa = { workspace = true, features = ["zeroize"], optional = true }
 ml-kem = { workspace = true }
 p256 = { workspace = true, features = ["ecdh"] }
 p384 = { workspace = true, features = ["ecdh"] }
@@ -28,5 +29,16 @@ thiserror = { workspace = true }
 x25519-dalek = { workspace = true, features = ["getrandom", "static_secrets"] }
 zeroize = { workspace = true }
 
+[features]
+# ML-DSA TLS signature schemes (mldsa44/mldsa65/mldsa87): opt-in like
+# the threshold ML-DSA crates — the FIPS 204 cryptography is real, but
+# the TLS registrations are still draft-grade (draft-ietf-tls-mldsa),
+# so binaries must never inherit it through a blanket default.
+ml-dsa-sig = ["dep:ml-dsa"]
+
 [lib]
 crate-type = ["rlib"]
+
+[[test]]
+name = "sig"
+required-features = ["ml-dsa-sig"]
