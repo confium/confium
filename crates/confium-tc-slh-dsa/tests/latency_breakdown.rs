@@ -89,7 +89,10 @@ fn measure(params: ParameterSet, iterations: usize) {
     // Parse once outside the timed loops so the reconstruct phase can
     // be timed alone; PartyShare zeroizes its bytes on drop, so the
     // parsed shares must outlive the measurement.
-    let parsed: Vec<_> = blobs.iter().map(|b| parse_share(b).expect("parse")).collect();
+    let parsed: Vec<_> = blobs
+        .iter()
+        .map(|b| parse_share(b).expect("parse"))
+        .collect();
     let pairs: Vec<(u8, &[u8])> = parsed
         .iter()
         .map(|share| {
