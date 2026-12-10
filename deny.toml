@@ -46,6 +46,16 @@ confidence-threshold = 0.8
 # Private crates that don't need license checks
 private = { ignore = true }
 
+# vgzzq — Valgrind client-request helper (modernised rewrite of
+# edef's valgrind_request), pulled in by the `faest` crate's
+# constant-time classifier on the confium-verify-pqc on-ramp verify
+# path. bzip2-1.0.6 is a permissive, FSF-recognized license; scoped
+# to this one crate rather than the global allowlist. Repository:
+# https://codeberg.org/tkchia/vgzzq
+[[licenses.exceptions]]
+name = "vgzzq"
+allow = ["bzip2-1.0.6"]
+
 [bans]
 # Warn on multiple versions of the same crate
 multiple-versions = "warn"

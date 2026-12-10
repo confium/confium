@@ -1,0 +1,133 @@
+//! Verify-only support for NIST on-ramp Round 3 PQC signature
+//! candidates.
+//!
+//! On 2026-05-14 NIST advanced nine candidates to Round 3 of the
+//! on-ramp process for additional post-quantum signatures: FAEST,
+//! HAWK, MAYO, MQOM, QR-UOV, SDitH, SNOVA, SQIsign, and UOV. Confium's
+//! verifier promise is that it accepts *standard artifacts* from these
+//! schemes even though it does not sign with them: on-ramp candidates
+//! have no Confium signing path by design (see issue #419).
+//!
+//! This crate implements that promise for the candidates with
+//! practical, maintained implementations at the time of writing:
+//!
+//! | Candidate | Sets covered | Backend |
+//! |-----------|-------------|---------|
+//! | SQIsign | `SQIsign_p324_3` (cat 1), `SQIsign_p500_27` (cat 3), `SQIsign_p664_17` (cat 5) | Vendored official reference C (`sqisign` feature) |
+//! | MAYO | MAYO-1, MAYO-2 (cat 1), MAYO-3 (cat 3), MAYO-5 (cat 5) | Vendored official reference C (`mayo` feature) |
+//! | FAEST | FAEST-128s/f, FAEST-192s/f, FAEST-256s/f, FAEST-EM-128s/f, FAEST-EM-192s/f, FAEST-EM-256s/f | Pure-Rust [`faest` crate](https://crates.io/crates/faest) 0.3 by the FAEST team (`faest` feature) |
+//!
+//! The remaining Round 3 candidates (HAWK, MQOM, QR-UOV, SDitH,
+//! SNOVA, UOV) have no maintained Rust crates on crates.io as of
+//! 2026-12 and are *not* covered here; the `faest`-style pure-Rust
+//! approach is the preferred backend for them should crates appear.
+//! The `sqisign`/`mayo` crates found on crates.io are unmaintained
+//! (2022/2023, pre-on-ramp versions) and were not used.
+//!
+//! # Object identifiers (OIDs)
+//!
+//! NIST CSOR has **not** assigned algorithm OIDs to any on-ramp
+//! Round 3 candidate as of 2026-12-10 (checked at
+//! <https://csrc.nist.gov/projects/computer-security-objects-register/algorithm-registration>).
+//! Algorithm identifiers in this crate are therefore the upstream
+//! `CRYPTO_ALGNAME` strings from the NIST submission reference code,
+//! not ASN.1 object identifiers. When CSOR assigns OIDs, add them here
+//! and keep the algorithm strings as the wire-identifier names.
+//!
+//! # Example
+//!
+//! ```
+//! use confium_verify_pqc::verify_nist_round3;
+//!
+//! // `pk`, `msg`, and `sig` are raw byte artifacts in the scheme's
+//! // standard encoding. `verify_nist_round3` returns `true` iff the
+//! // signature is valid; unknown algorithms return `false`.
+//! assert!(!verify_nist_round3("not-an-algorithm", &[], &[], &[]));
+//! ```
+//!
+//! # Verification semantics
+//!
+//! [`verify_nist_round3`] collapses every failure mode — unknown
+//! algorithm, malformed or wrong-length artifact, failed verification
+//! — into `false`. Callers that need to distinguish these cases
+//! should use the typed per-scheme APIs (`sqisign`, `mayo`,
+//! `faest`), each returning [`Error`].
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+#[cfg(feature = "faest")]
+pub mod faest;
+#[cfg(feature = "mayo")]
+pub mod mayo;
+#[cfg(feature = "sqisign")]
+pub mod sqisign;
+
+/// Typed verification failure across the on-ramp surface.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// The algorithm identifier is not one of the supported
+    /// [`supported_algorithms()`].
+    #[error("unknown on-ramp algorithm: {0}")]
+    UnknownAlgorithm(
+        /// The unrecognized algorithm identifier.
+        String,
+    ),
+    /// A key or signature byte string does not have the exact length
+    /// the scheme's standard encoding requires.
+    #[error("{algorithm}: input length mismatch, expected {expected}, got {got}")]
+    LengthMismatch {
+        /// The algorithm identifier the artifact was submitted under.
+        algorithm: &'static str,
+        /// Expected encoded length in bytes.
+        expected: usize,
+        /// Actual input length in bytes.
+        got: usize,
+    },
+    /// The artifact does not parse or does not verify under the key.
+    #[error("{algorithm}: signature verification failed")]
+    VerificationFailed {
+        /// The algorithm identifier the artifact was submitted under.
+        algorithm: &'static str,
+    },
+}
+
+/// The algorithm identifiers accepted by [`verify_nist_round3`],
+/// enabled per crate feature. Identifiers are the upstream
+/// `CRYPTO_ALGNAME` strings from the NIST submission reference code.
+pub fn supported_algorithms() -> Vec<&'static str> {
+    let mut algorithms = Vec::new();
+    #[cfg(feature = "sqisign")]
+    algorithms.extend_from_slice(sqisign::ALGORITHMS);
+    #[cfg(feature = "mayo")]
+    algorithms.extend_from_slice(mayo::ALGORITHMS);
+    #[cfg(feature = "faest")]
+    algorithms.extend_from_slice(faest::ALGORITHMS);
+    algorithms
+}
+
+/// Verifies a standard artifact from a NIST on-ramp Round 3 candidate
+/// signature scheme.
+///
+/// `algorithm` is one of [`supported_algorithms`]; `pk`, `msg`, and
+/// `sig` are raw bytes in the scheme's standard (NIST submission)
+/// encoding. Returns `true` iff the signature verifies; any failure
+/// mode — unknown algorithm, wrong-length artifact, failed
+/// verification — yields `false`. For typed errors use the per-scheme
+/// modules.
+#[must_use]
+pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    #[cfg(feature = "sqisign")]
+    if sqisign::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    #[cfg(feature = "mayo")]
+    if mayo::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    #[cfg(feature = "faest")]
+    if faest::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    false
+}

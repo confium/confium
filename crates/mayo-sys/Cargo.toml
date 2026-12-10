@@ -1,0 +1,21 @@
+[package]
+name = "mayo-sys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish = false
+links = "mayo"
+description = "Verify-only FFI bindings to the MAYO-C NIST Round 3 reference implementation"
+build = "build.rs"
+
+[lib]
+crate-type = ["rlib"]
+
+[build-dependencies]
+cc = { workspace = true }
+
+[dependencies]
+thiserror = { workspace = true }
