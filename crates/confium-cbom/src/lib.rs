@@ -21,7 +21,7 @@
 //!
 //! # Output
 //!
-//! - [`scan_to_cbom`]: CycloneDX 1.6 CBOM JSON — see [`model`] for the
+//! - [`scan_to_cbom`]: CycloneDX 1.6 CBOM JSON — see the `model` module for the
 //!   schema mapping (cryptoProperties, OIDs, security levels, and the
 //!   `confium:cbom:` extension properties carrying post-quantum status
 //!   and provenance).
