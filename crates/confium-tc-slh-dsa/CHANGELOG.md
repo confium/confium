@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Extend threshold research prototype to all twelve FIPS 205 parameter sets by @[object]
+
 ### Other
 
 - Rustfmt the latency test by @[object]
