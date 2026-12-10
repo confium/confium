@@ -204,7 +204,6 @@ pub(crate) fn scheme_params(scheme: &str) -> Result<ParameterSet> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::params::SEED_SIZE;
 
     #[test]
     fn scheme_params_resolves_all_names() {
@@ -256,7 +255,7 @@ mod tests {
             }
             other => panic!("expected SchemeInternalError, got {other:?}"),
         }
-        assert_eq!(SEED_SIZE, 32);
+        assert_eq!(ParameterSet::Shake128s.seed_size(), 32);
     }
 
     /// A dealer session must refuse roster slots other than 0 carrying
@@ -276,7 +275,7 @@ mod tests {
             threshold: 2,
             this_party_idx: 1,
             local_share: None,
-            message: Some(vec![0u8; SEED_SIZE]),
+            message: Some(vec![0u8; set.seed_size()]),
         };
         match Session::create(&session_params) {
             Err(confium_tc::Error::SchemeInternalError { code, .. }) => {

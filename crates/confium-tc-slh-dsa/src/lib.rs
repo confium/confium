@@ -2,20 +2,19 @@
 //! **controlled** signing for Confium. Research crate.
 //!
 //! A prototype implementation of dealer-based sharing of an SLH-DSA
-//! signing seed and T-of-N controlled signing for SLH-DSA-SHAKE-128s
-//! and SLH-DSA-SHAKE-128f, registered with the [`confium_tc`]
-//! link-time scheme registry under four names:
+//! signing seed and T-of-N controlled signing for **all twelve FIPS 205
+//! parameter sets** (SHAKE and SHA2 families, 128/192/256 levels, `s`
+//! and `f` variants), registered with the [`confium_tc`] link-time
+//! scheme registry under two names per set:
 //!
 //! | Name | Kind | Produces |
 //! |------|------|----------|
-//! | `Threshold-SLH-DSA-SHAKE-128s` | `Signature` | standard 128s signature (7856 B) |
-//! | `Threshold-SLH-DSA-SHAKE-128s-DEALER` | `Dkg` | per-party share + verification key |
-//! | `Threshold-SLH-DSA-SHAKE-128f` | `Signature` | standard 128f signature (17088 B) |
-//! | `Threshold-SLH-DSA-SHAKE-128f-DEALER` | `Dkg` | per-party share + verification key |
+//! | `Threshold-SLH-DSA-<FAMILY>-<level><variant>` | `Signature` | the standard FIPS 205 signature (e.g. 7856 B for 128s, 49856 B for 256f) |
+//! | `Threshold-SLH-DSA-<FAMILY>-<level><variant>-DEALER` | `Dkg` | per-party share + verification key |
 //!
-//! The SHAKE-based 128-bit level is the RNP-relevant family; the other
-//! FIPS 205 parameter sets are mechanical additions (see
-//! [`crate::SECURITY`]).
+//! with `<FAMILY>` ∈ {`SHAKE`, `SHA2`}, level ∈ {128, 192, 256}, and
+//! variant ∈ {`s`, `f`} — e.g. `Threshold-SLH-DSA-SHAKE-128s`,
+//! `Threshold-SLH-DSA-SHA2-256f`.
 //!
 //! # What this crate is — and is not
 //!
@@ -48,9 +47,11 @@
 //! # Layout
 //!
 //! - [`params`] — the covered FIPS 205 parameter sets and their byte
-//!   sizes.
+//!   sizes (`n` is set-dependent: 16, 24, or 32 bytes).
 //! - [`gf`], [`shamir`] — GF(2^8) arithmetic and byte-wise Shamir
-//!   sharing (information-theoretic, like XOR-Lagrange schemes).
+//!   sharing (information-theoretic, like XOR-Lagrange schemes); the
+//!   sharing is set-independent, operating on the seed as a byte string
+//!   of whatever length the parameter set prescribes.
 //! - [`sig`] — the standard FIPS 205 operations via the RustCrypto
 //!   `slh-dsa` crate: standard byte encodings in, standard byte
 //!   encodings out.
@@ -59,7 +60,8 @@
 //!   share-blob wire format.
 //! - [`session`], [`dkg`] — the framework-registry signing and
 //!   dealer-ceremony sessions.
-//! - [`scheme`] — the four `TcScheme` registrations.
+//! - [`scheme`] — the twenty-four `TcScheme` registrations (one signing
+//!   scheme and one dealer ceremony per set).
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),
 //!   [`dealer_keygen`](inprocess::dealer_keygen),
 //!   [`sign`](inprocess::sign), [`verify`](inprocess::verify), and
@@ -119,10 +121,21 @@ pub mod sig;
 
 pub use crate::dealer::{DealerOutput, PartyShare, SHARE_MAGIC, SHARE_VERSION};
 pub use crate::error::{Error, Result, SLH_DSA_ERROR_BASE};
-pub use crate::params::{N_SIZE, ParameterSet, SEED_SIZE, VERIFICATION_KEY_SIZE};
+pub use crate::params::ParameterSet;
+// The 128-level size constants are deprecated but stay re-exported so
+// existing paths (`confium_tc_slh_dsa::SEED_SIZE`, ...) keep resolving
+// with a deprecation warning pointing at the per-set methods.
+#[allow(deprecated)]
+pub use crate::params::{N_SIZE, SEED_SIZE, VERIFICATION_KEY_SIZE};
 pub use crate::scheme::{
+    ThresholdSlhDsaSha2_128f, ThresholdSlhDsaSha2_128fDealer, ThresholdSlhDsaSha2_128s,
+    ThresholdSlhDsaSha2_128sDealer, ThresholdSlhDsaSha2_192f, ThresholdSlhDsaSha2_192fDealer,
+    ThresholdSlhDsaSha2_192s, ThresholdSlhDsaSha2_192sDealer, ThresholdSlhDsaSha2_256f,
+    ThresholdSlhDsaSha2_256fDealer, ThresholdSlhDsaSha2_256s, ThresholdSlhDsaSha2_256sDealer,
     ThresholdSlhDsaShake128f, ThresholdSlhDsaShake128fDealer, ThresholdSlhDsaShake128s,
-    ThresholdSlhDsaShake128sDealer,
+    ThresholdSlhDsaShake128sDealer, ThresholdSlhDsaShake192f, ThresholdSlhDsaShake192fDealer,
+    ThresholdSlhDsaShake192s, ThresholdSlhDsaShake192sDealer, ThresholdSlhDsaShake256f,
+    ThresholdSlhDsaShake256fDealer, ThresholdSlhDsaShake256s, ThresholdSlhDsaShake256sDealer,
 };
 
 /// Research status, trust assumptions, the control-vs-computation

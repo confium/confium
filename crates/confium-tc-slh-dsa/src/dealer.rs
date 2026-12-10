@@ -1,8 +1,9 @@
 //! Dealer-based Shamir sharing of an existing SLH-DSA signing seed.
 //!
-//! The dealer holds the 32-byte signing seed `(SK.seed, SK.prf)` (FIPS
-//! 205) and distributes byte-wise Shamir shares over GF(2^8) across N
-//! parties against a threshold T (see [`crate::shamir`]):
+//! The dealer holds the `2n`-byte signing seed `(SK.seed, SK.prf)`
+//! (FIPS 205, `n` set-dependent) and distributes byte-wise Shamir shares
+//! over GF(2^8) across N parties against a threshold T (see
+//! [`crate::shamir`]):
 //!
 //! - every secret byte is shared with an independent degree-(T−1)
 //!   polynomial, evaluated at the 1-based party indices `x = 1..=N`;
@@ -26,14 +27,15 @@
 //! offset  size  field
 //! 0       5     magic "CMSLH"
 //! 5       1     format version (1)
-//! 6       2     parameter set tag (BE u16: 1281 = 128s / 1282 = 128f)
+//! 6       2     parameter set tag (BE u16: 1281 = 128s / 1282 = 128f,
+//!               1921..2562 = SHAKE 192/256, 1283..2564 = SHA2 sets)
 //! 8       2     threshold (BE u16)
 //! 10      2     party count (BE u16)
 //! 12      2     party index, 1-based (BE u16)
 //! 14      32    per-party SHAKE256 commitment
 //! 46      32    SHAKE256 digest over the full commitment list
-//! 78      32    standard FIPS 205 verification key (PK.seed ‖ PK.root)
-//! 110     32    this party's share bytes (one GF(2^8) element per
+//! 78      2n    standard FIPS 205 verification key (PK.seed ‖ PK.root)
+//! 78+2n   2n    this party's share bytes (one GF(2^8) element per
 //!               seed byte)
 //! ```
 
@@ -41,7 +43,7 @@ use zeroize::Zeroize;
 
 use crate::error::{Error, Result};
 use crate::hash::shake256_32;
-use crate::params::{ParameterSet, SEED_SIZE, VERIFICATION_KEY_SIZE};
+use crate::params::ParameterSet;
 use crate::shamir;
 
 /// Magic marker at the start of every share blob: `"CMSLH"`.
@@ -178,11 +180,11 @@ fn commitment_for(
 
 /// Produce Shamir shares of an existing SLH-DSA signing seed.
 ///
-/// `signing_seed` is the 32-byte `(SK.seed ‖ SK.prf)` buffer ([`crate::sig::keygen`]
-/// emits) and `verification_key` its standard 32-byte verification key.
-/// The caller is responsible for zeroizing its own seed copy (use
-/// [`crate::sig::zeroize_seed`]); the dealer zeroizes the polynomial
-/// coefficients once the shares are produced.
+/// `signing_seed` is the `2n`-byte `(SK.seed ‖ SK.prf)` buffer
+/// ([`crate::sig::keygen`] emits) and `verification_key` its standard
+/// `2n`-byte verification key. The caller is responsible for zeroizing
+/// its own seed copy (use [`crate::sig::zeroize_seed`]); the dealer
+/// zeroizes the polynomial coefficients once the shares are produced.
 ///
 /// # Errors
 ///
@@ -197,21 +199,22 @@ pub fn dealer_share(
     threshold: u32,
     party_count: u32,
 ) -> Result<DealerOutput> {
-    if signing_seed.len() != SEED_SIZE {
+    if signing_seed.len() != params.seed_size() {
         return Err(Error::InvalidSeedLength {
-            expected: SEED_SIZE,
+            expected: params.seed_size(),
             found: signing_seed.len(),
         });
     }
-    if verification_key.len() != VERIFICATION_KEY_SIZE {
+    if verification_key.len() != params.verification_key_size() {
         return Err(Error::InvalidVerificationKeyLength {
-            expected: VERIFICATION_KEY_SIZE,
+            expected: params.verification_key_size(),
             found: verification_key.len(),
         });
     }
     let mut shares = shamir::share(signing_seed, threshold, party_count)?;
     let parties = usize::try_from(party_count).expect("roster validated");
     let tag = params.tag();
+    let blob_len = HEADER_LEN + params.verification_key_size() + params.seed_size();
 
     let mut commitments = Vec::with_capacity(parties);
     let mut blobs = Vec::with_capacity(parties);
@@ -221,7 +224,7 @@ pub fn dealer_share(
             commitment_for(tag, threshold, party_count, x, verification_key, share_row);
         commitments.push(commitment);
 
-        let mut blob = Vec::with_capacity(HEADER_LEN + VERIFICATION_KEY_SIZE + SEED_SIZE);
+        let mut blob = Vec::with_capacity(blob_len);
         blob.extend_from_slice(&SHARE_MAGIC);
         blob.push(SHARE_VERSION);
         blob.extend_from_slice(&tag.to_be_bytes());
@@ -305,15 +308,17 @@ pub fn parse_share(bytes: &[u8]) -> Result<PartyShare> {
     let mut commitment_digest = [0u8; 32];
     commitment_digest.copy_from_slice(&bytes[46..78]);
 
-    let expected = HEADER_LEN + VERIFICATION_KEY_SIZE + SEED_SIZE;
+    // The tag fixes the parameter set and hence the trailing lengths
+    // (2n verification key + 2n share bytes).
+    let expected = HEADER_LEN + params.verification_key_size() + params.seed_size();
     if bytes.len() != expected {
         return Err(Error::MalformedShare(
             "blob length does not match parameter set",
         ));
     }
 
-    let verification_key = bytes[HEADER_LEN..HEADER_LEN + VERIFICATION_KEY_SIZE].to_vec();
-    let share_bytes = bytes[HEADER_LEN + VERIFICATION_KEY_SIZE..expected].to_vec();
+    let verification_key = bytes[HEADER_LEN..HEADER_LEN + params.verification_key_size()].to_vec();
+    let share_bytes = bytes[HEADER_LEN + params.verification_key_size()..expected].to_vec();
 
     let recomputed = commitment_for(
         tag,
@@ -368,13 +373,20 @@ mod tests {
     use super::*;
     use crate::sig;
 
+    /// The sets the default-test crypto loops exercise with **real
+    /// keypairs**: the original SHAKE-128 coverage, whose debug-build
+    /// keygen cost fits the CI budget. Dealer sharing itself is pure
+    /// GF(2^8) + SHAKE256 (no FIPS 205 computation), so every set is
+    /// additionally covered cost-free by `blob_format_all_sets` below.
+    const LOOP_SETS: [ParameterSet; 2] = [ParameterSet::Shake128s, ParameterSet::Shake128f];
+
     fn keypair_for(params: ParameterSet) -> sig::KeypairOutput {
         sig::keygen(params).expect("keygen")
     }
 
     #[test]
     fn dealer_round_trip_all_sets() {
-        for params in ParameterSet::ALL {
+        for params in LOOP_SETS {
             let kp = keypair_for(params);
             let out =
                 dealer_share(&kp.seed, &kp.verification_key, params, 3, 5).expect("dealer share");
@@ -390,7 +402,34 @@ mod tests {
                 assert_eq!(parsed.verification_key(), kp.verification_key);
                 assert_eq!(parsed.commitment(), &out.commitments[i]);
                 assert_eq!(parsed.commitment_digest(), &out.commitment_digest);
-                assert_eq!(parsed.share_bytes().len(), SEED_SIZE);
+                assert_eq!(parsed.share_bytes().len(), params.seed_size());
+            }
+        }
+    }
+
+    /// Dealer sharing involves no FIPS 205 computation, so the blob
+    /// format, lengths, tags, and parsing are testable for **all**
+    /// twelve parameter sets with synthetic (zero-filled) seeds and
+    /// keys.
+    #[test]
+    fn blob_format_all_sets() {
+        for params in ParameterSet::ALL {
+            let seed = vec![0xA5u8; params.seed_size()];
+            let verification_key = vec![0x5Au8; params.verification_key_size()];
+            let out = dealer_share(&seed, &verification_key, params, 2, 3).expect("dealer share");
+            assert_eq!(out.verification_key, verification_key);
+            let blob_len = 78 + params.verification_key_size() + params.seed_size();
+            for (i, blob) in out.shares.iter().enumerate() {
+                assert_eq!(blob.len(), blob_len, "{params:?} blob length");
+                let parsed = parse_share(blob).expect("parse share");
+                assert_eq!(parsed.params(), params, "{params:?}");
+                assert_eq!(parsed.party_index(), (i + 1) as u16);
+                assert_eq!(parsed.threshold(), 2);
+                assert_eq!(parsed.party_count(), 3);
+                assert_eq!(parsed.verification_key(), &verification_key[..]);
+                assert_eq!(parsed.share_bytes().len(), params.seed_size());
+                assert_eq!(parsed.commitment(), &out.commitments[i]);
+                assert_eq!(parsed.commitment_digest(), &out.commitment_digest);
             }
         }
     }
@@ -500,6 +539,23 @@ mod tests {
             Error::InvalidVerificationKeyLength {
                 expected: 32,
                 found: 31
+            }
+        ));
+        // The same validation against a 192-level set (2n = 48), where
+        // the expected sizes differ from the original 128-level ones.
+        let err = dealer_share(
+            &[0u8; 32],
+            &vec![0u8; ParameterSet::Shake192s.verification_key_size()],
+            ParameterSet::Shake192s,
+            1,
+            2,
+        )
+        .unwrap_err();
+        assert!(matches!(
+            err,
+            Error::InvalidSeedLength {
+                expected: 48,
+                found: 32
             }
         ));
     }

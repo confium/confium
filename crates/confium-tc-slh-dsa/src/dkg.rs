@@ -1,6 +1,7 @@
 //! Dealer ceremony session for the framework registry.
 //!
-//! The dealer (roster slot 0) is handed the 32-byte signing seed through
+//! The dealer (roster slot 0) is handed the `2n`-byte signing seed
+//! (set-dependent: 32/48/64 bytes) through
 //! [`confium_tc::SessionParams::message`]; it runs
 //! [`crate::dealer::dealer_share`] in round 1, sends every party its
 //! share blob as a directed message, and then zeroizes its copy of the
@@ -64,9 +65,9 @@ impl DealerSession {
             let Some(key) = params.message.clone() else {
                 return Err(Error::MissingKeyMaterial);
             };
-            if key.len() != crate::params::SEED_SIZE {
+            if key.len() != scheme_params.seed_size() {
                 return Err(Error::InvalidSeedLength {
-                    expected: crate::params::SEED_SIZE,
+                    expected: scheme_params.seed_size(),
                     found: key.len(),
                 });
             }
@@ -228,7 +229,7 @@ fn dealer_share_with_derived_key(
     party_count: u32,
 ) -> Result<crate::dealer::DealerOutput> {
     use rand_core::RngCore as _;
-    let mut pk_seed = [0u8; crate::params::N_SIZE];
+    let mut pk_seed = vec![0u8; params.n()];
     rand_core::OsRng.fill_bytes(&mut pk_seed);
     let verification_key = derive_verification_key(seed, &pk_seed, params)?;
     pk_seed.zeroize();
@@ -236,24 +237,12 @@ fn dealer_share_with_derived_key(
 }
 
 /// Compute the standard verification key for a seed and PK.seed.
-fn derive_verification_key(
-    seed: &[u8],
-    pk_seed: &[u8; crate::params::N_SIZE],
-    params: ParameterSet,
-) -> Result<Vec<u8>> {
+fn derive_verification_key(seed: &[u8], pk_seed: &[u8], params: ParameterSet) -> Result<Vec<u8>> {
     use slh_dsa::signature::Keypair as _;
-    let (sk_seed, sk_prf) = seed.split_at(crate::params::N_SIZE);
-    let vk = match params {
-        ParameterSet::Shake128s => {
-            slh_dsa::SigningKey::<slh_dsa::Shake128s>::slh_keygen_internal(sk_seed, sk_prf, pk_seed)
-                .verifying_key()
-                .to_vec()
-        }
-        ParameterSet::Shake128f => {
-            slh_dsa::SigningKey::<slh_dsa::Shake128f>::slh_keygen_internal(sk_seed, sk_prf, pk_seed)
-                .verifying_key()
-                .to_vec()
-        }
-    };
-    Ok(vk)
+    let (sk_seed, sk_prf) = seed.split_at(params.n());
+    Ok(crate::sig::for_set!(params => |Set, _n| {
+        slh_dsa::SigningKey::<Set>::slh_keygen_internal(sk_seed, sk_prf, pk_seed)
+            .verifying_key()
+            .to_vec()
+    }))
 }

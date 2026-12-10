@@ -1,8 +1,9 @@
 # confium-tc-slh-dsa
 
 Threshold SLH-DSA (FIPS 205) **research prototype** — dealer sharing of
-an existing signing seed and T-of-N **controlled** signing for
-SLH-DSA-SHAKE-128s and SLH-DSA-SHAKE-128f.
+an existing signing seed and T-of-N **controlled** signing for all
+twelve FIPS 205 parameter sets (SHAKE and SHA2 families, 128/192/256
+levels, `s` and `f` variants).
 
 Standard FIPS 205 keygen/signing/verification via the RustCrypto
 `slh-dsa` crate; byte-wise Shamir sharing over GF(2^8) with SHAKE256

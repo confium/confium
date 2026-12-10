@@ -6,11 +6,13 @@ this crate remains a research prototype with no production claims (see
 
 ## What we ship today
 
-`confium-tc-slh-dsa` implements **control-grade** threshold SLH-DSA-SHAKE:
-a dealer XOR-shares the `(SK.seed, SK.prf)` seed pair over GF(2^8) with
-binding commitments; a combiner verifies `t` shares, reconstructs the seed
-in memory, signs with the unmodified FIPS 205 construction, self-verifies
-against the standard verification key, and zeroizes. Measured cost
+`confium-tc-slh-dsa` implements **control-grade** threshold SLH-DSA (all
+twelve FIPS 205 parameter sets; the measurements below are the original
+SHAKE-128 coverage): a dealer XOR-shares the `(SK.seed, SK.prf)` seed
+pair over GF(2^8) with binding commitments; a combiner verifies `t`
+shares, reconstructs the seed in memory, signs with the unmodified FIPS
+205 construction, self-verifies against the standard verification key,
+and zeroizes. Measured cost
 (`tests/latency_breakdown.rs`, release build, median of runs on this
 machine):
 
