@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.6 by @[object]
+
+### Added
+
+- Extend threshold research prototype to all twelve FIPS 205 parameter sets by @[object]
+
+### Other
+
 - Rustfmt the latency test by @[object]
 - Point README/SECURITY at the Haystack analysis by @[object]
 - Haystack/PRAWNS alignment analysis and latency breakdown by @[object]
