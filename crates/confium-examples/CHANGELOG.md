@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.6 by @[object]
+
+### Other
+
 - Migrate chrono to jiff in benchmarks, examples, it, deployment, python, wasm by @[object]
 
 ### Other
