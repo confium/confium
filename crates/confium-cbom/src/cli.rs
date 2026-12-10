@@ -85,7 +85,7 @@ fn parse_args(args: &[String]) -> Result<CliOptions, &'static str> {
     Ok(options)
 }
 
-/// Runs the scanner from raw command-line arguments (excluding argv[0])
+/// Runs the scanner from raw command-line arguments (excluding `argv[0]`)
 /// and prints the report to stdout, returning the process exit code:
 /// `0` on success, `2` for usage errors, `1` for scan failures.
 ///
