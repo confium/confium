@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ML-DSA signature schemes for TLS 1.3 by @[object]
+
+### Added
+
 - ML-KEM hybrid key exchange layer (ecdhe-mlkem groups) by @[object]
 
 ### Fixed
