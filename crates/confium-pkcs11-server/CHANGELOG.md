@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ML-DSA and ML-KEM mechanisms (PKCS#11 v3.2) by @[object]
+
+### Added
+
 - Threshold mechanism dispatch for RSA and ECDSA by @[object]
 
 ### Other

@@ -7,6 +7,10 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Added
+
+- ML-DSA checkpoint and manifest signing; keyless quorum option by @[object]
+
 ### Fixed
 
 - Iterate levels directly in inclusion proof generation by @[object]
