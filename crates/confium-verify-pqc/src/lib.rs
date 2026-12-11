@@ -96,6 +96,7 @@ pub enum Error {
 /// enabled per crate feature. Identifiers are the upstream
 /// `CRYPTO_ALGNAME` strings from the NIST submission reference code.
 pub fn supported_algorithms() -> Vec<&'static str> {
+    #[allow(unused_mut)] // stays empty when no backend feature is enabled
     let mut algorithms = Vec::new();
     #[cfg(feature = "sqisign")]
     algorithms.extend_from_slice(sqisign::ALGORITHMS);
@@ -117,6 +118,8 @@ pub fn supported_algorithms() -> Vec<&'static str> {
 /// modules.
 #[must_use]
 pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    #[cfg(not(any(feature = "sqisign", feature = "mayo", feature = "faest")))]
+    let _ = (algorithm, pk, msg, sig);
     #[cfg(feature = "sqisign")]
     if sqisign::verify(algorithm, pk, msg, sig).is_ok() {
         return true;
