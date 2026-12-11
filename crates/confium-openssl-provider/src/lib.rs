@@ -24,6 +24,17 @@
 #![forbid(unsafe_code)]
 #![allow(missing_docs)] // TODO: document before 1.0
 
+pub mod dispatch;
+
+pub use dispatch::implemented_names;
+pub use dispatch::lookup;
+pub use dispatch::sign;
+pub use dispatch::verify;
+pub use dispatch::AlgorithmEntry;
+pub use dispatch::ProviderError;
+pub use dispatch::REGISTRY;
+pub use dispatch::ThresholdKey;
+
 use serde::{Deserialize, Serialize};
 
 /// Provider metadata reported to OpenSSL.
