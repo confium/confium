@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- ML-KEM-wrapped share envelopes and hybrid PQ transport by @[object]
+
+### Other
+
+- Satisfy clippy in the hybrid and pq_wrap test modules by @[object]
+- Size the hybrid framing test's recv buffer to the payload by @[object]
+
 ### Other
 
 - Chore(deps)(deps): bump the cargo-dependencies group across 1 directory with 3 updates by @[object]

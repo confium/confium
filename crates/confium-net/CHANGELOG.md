@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ML-KEM-wrapped share envelopes and hybrid PQ transport by @[object]
+
+### Added
+
 - Noise_XX encrypted transport for coordinator sessions (BREAKING) by @[object]
 
 ### Other

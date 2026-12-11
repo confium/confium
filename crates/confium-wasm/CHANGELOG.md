@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ML-DSA conformance runner and CI replay by @[object]
+
+### Added
+
 - Threshold ML-DSA/ML-KEM surfaces for Python, WASM, Node by @[object]
 
 ### Other

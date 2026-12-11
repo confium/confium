@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Release v0.10.6 by @[object]
+
 ### Added
 
 - ML-DSA signature schemes for TLS 1.3 by @[object]

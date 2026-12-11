@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Shipping entry points, version law, and npm publish workflow by @[object]
+
+### Added
+
 - Threshold ML-DSA/ML-KEM surfaces for Python, WASM, Node by @[object]
 
 ### Other

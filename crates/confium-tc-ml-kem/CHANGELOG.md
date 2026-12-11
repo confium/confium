@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ML-KEM-wrapped share envelopes and hybrid PQ transport by @[object]
+
+### Other
+
+- Let the ShareEnvelope link resolve by label by @[object]
+- Point the ShareEnvelope link at confium_tc by @[object]
+- Satisfy clippy in the hybrid and pq_wrap test modules by @[object]
+
+### Added
+
 - Threshold ML-KEM 512/768/1024 dealer sharing and controlled decapsulation by @[object]
 
 ### Fixed
