@@ -58,7 +58,7 @@ jobs:
         run: |
           confium threshold keygen --profile classical-128 --threshold 2 --parties 3 --out /tmp/shares.json
           MESSAGE=$(printf 'shipped-audit' | xxd -p -c 256)
-          SIG=$(confium threshold sign --profile classical-128 --shares /tmp/shares.json --message "$MESSAGE")
+          SIG=$(confium threshold profile-sign --profile classical-128 --shares /tmp/shares.json --message "$MESSAGE")
           PUB=$(python3 -c "import json;print(json.load(open('/tmp/shares.json'))['public_key'])")
           confium threshold verify --profile classical-128 --public-key "$PUB" --message "$MESSAGE" --signature "$SIG"
 
