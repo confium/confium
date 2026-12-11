@@ -432,8 +432,12 @@ mod tests {
     fn all_parameter_sets_work() {
         for params in ParameterSet::ALL {
             let r = keygen(params).expect("keygen");
-            let wrapped =
-                wrap_share(&envelope(), params, &[r.encapsulation_key.clone()]).expect("wrap");
+            let wrapped = wrap_share(
+                &envelope(),
+                params,
+                std::slice::from_ref(&r.encapsulation_key),
+            )
+            .expect("wrap");
             let opened = unwrap_share(&wrapped, &r.decapsulation_seed).expect("unwrap");
             assert_eq!(opened.share_data, vec![0xAB; 32]);
         }

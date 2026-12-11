@@ -444,8 +444,6 @@ impl Listener for HybridListener {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kind::HybridTransportKind;
-    use confium_net::registry::TransportKind as _;
     use confium_tc_ml_kem::kem::keygen;
     use url::Url;
 
