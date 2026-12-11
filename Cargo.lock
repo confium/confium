@@ -1448,6 +1448,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-conformance"
+version = "0.10.6"
+dependencies = [
+ "confium-tc-cmp20",
+ "confium-tc-ml-dsa",
+ "hex",
+ "ml-dsa",
+ "p256",
+ "p384",
+ "p521",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "confium-coordinator"
 version = "0.10.6"
 dependencies = [
