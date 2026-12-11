@@ -114,6 +114,18 @@ jobs:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
+      # Version law (owner, 2026-12-11): npm has 3 semver slots, so the
+      # patch slot carries the runtime version — the workspace version
+      # verbatim (`0.10.6`). wasm-pack stamps pkg/ from the crate
+      # version, which IS the workspace version.
       - name: Publish to npm
-        run: npm publish --access public
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          EXPECTED=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
+          echo "package=$PKG_VERSION workspace=$EXPECTED"
+          test "$PKG_VERSION" = "$EXPECTED" || {
+            echo "::error::npm version $PKG_VERSION does not match the workspace version $EXPECTED (version law: {enginesemver} with patch = runtime)";
+            exit 1;
+          }
+          npm publish --access public
         working-directory: pkg/
