@@ -27,6 +27,7 @@ confium-registry = { workspace = true }
 # Product surfaces reachable from the CLI umbrellas.
 confium-ceremony = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
+confium-threshold = { workspace = true }
 confium-tc-gg18 = { workspace = true }
 confium-transparency = { workspace = true }
 confium-pki = { workspace = true }

@@ -239,6 +239,28 @@ pub enum ThresholdCommand {
     Recover,
     /// Migrate a 0.2.x share file to the 0.3+ JSON envelope format.
     MigrateShares(ThresholdMigrateSharesArgs),
+    /// List the security profiles (classical / pqc / hybrid at
+    /// 128/192/256 bits, rnp-release) and the operations each supports.
+    Profiles(ThresholdProfilesArgs),
+    /// Diagnose the threshold surface of this binary: which profiles
+    /// are usable here and why the rest are not.
+    Doctor(ThresholdDoctorArgs),
+}
+
+/// `confium threshold profiles`
+#[derive(Args, Debug)]
+pub struct ThresholdProfilesArgs {
+    /// Emit machine-readable JSON instead of a table.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `confium threshold doctor`
+#[derive(Args, Debug)]
+pub struct ThresholdDoctorArgs {
+    /// Emit machine-readable JSON instead of a table.
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// `confium threshold refresh`

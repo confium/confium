@@ -1397,6 +1397,7 @@ dependencies = [
  "confium-signatif",
  "confium-tc-cmp20",
  "confium-tc-gg18",
+ "confium-threshold",
  "confium-transparency",
  "ed25519-dalek",
  "hex",

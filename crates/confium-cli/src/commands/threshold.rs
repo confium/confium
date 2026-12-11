@@ -5,9 +5,10 @@
 //! `confium-tc-frost-p256`, `confium-tc-frost-ed25519`, and the coordinator.
 
 use crate::cli::{
-    ThresholdCommand, ThresholdDkgArgs, ThresholdMigrateSharesArgs, ThresholdRefreshArgs,
-    ThresholdSignArgs,
+    ThresholdCommand, ThresholdDkgArgs, ThresholdDoctorArgs, ThresholdMigrateSharesArgs,
+    ThresholdProfilesArgs, ThresholdRefreshArgs, ThresholdSignArgs,
 };
+use confium_threshold::profile::{self, Capabilities, Scheme};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -35,6 +36,8 @@ pub fn run(cmd: ThresholdCommand) {
                 .into())
         }
         ThresholdCommand::MigrateShares(args) => migrate_shares(args),
+        ThresholdCommand::Profiles(args) => profiles(args),
+        ThresholdCommand::Doctor(args) => doctor(args),
     };
     if let Err(e) = result {
         eprintln!("confium threshold: {e}");
@@ -114,6 +117,163 @@ fn migrate_shares(args: ThresholdMigrateSharesArgs) -> Result<(), String> {
         legacy_shares.len(),
         args.out.display()
     );
+    Ok(())
+}
+
+/// How a profile's scheme stands in this binary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SchemeStatus {
+    /// Every registry name resolves: the scheme crate is linked.
+    Available,
+    /// The scheme registers session names, but they do not resolve —
+    /// its crate is not linked into this build.
+    NotLinked,
+    /// Function-API scheme (composite assembly, RNP verify): not a
+    /// session-registry scheme; usability is a build-feature matter.
+    VerifySurface,
+}
+
+fn scheme_status(scheme: Scheme) -> (SchemeStatus, Vec<&'static str>) {
+    let names = scheme.registry_names();
+    if names.is_empty() {
+        return (SchemeStatus::VerifySurface, Vec::new());
+    }
+    let missing: Vec<&'static str> = names
+        .iter()
+        .copied()
+        .filter(|name| confium_threshold::core::registry::find(name).is_none())
+        .collect();
+    if missing.is_empty() {
+        (SchemeStatus::Available, missing)
+    } else {
+        (SchemeStatus::NotLinked, missing)
+    }
+}
+
+fn capability_marks(caps: &Capabilities) -> String {
+    let mark = |yes: bool| if yes { "yes" } else { "-" };
+    format!(
+        "{:>4} {:>6} {:>4} {:>6}",
+        mark(caps.dkg),
+        mark(caps.dealer),
+        mark(caps.sign),
+        mark(caps.verify)
+    )
+}
+
+fn profiles(args: ThresholdProfilesArgs) -> Result<(), String> {
+    if args.json {
+        let rows: Vec<serde_json::Value> = profile::PROFILES
+            .iter()
+            .map(|p| {
+                serde_json::json!({
+                    "name": p.name,
+                    "family": p.family.as_str(),
+                    "security_bits": p.security_bits,
+                    "scheme": p.scheme.label(),
+                    "capabilities": {
+                        "dkg": p.capabilities.dkg,
+                        "dealer": p.capabilities.dealer,
+                        "sign": p.capabilities.sign,
+                        "verify": p.capabilities.verify,
+                    },
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&rows).map_err(|e| format!("serialize: {e}"))?
+        );
+        return Ok(());
+    }
+
+    println!(
+        "{:<16} {:<10} {:>4}  {:<24} DKG DEALER SIGN VERIFY",
+        "PROFILE", "FAMILY", "BITS", "SCHEME"
+    );
+    for p in profile::PROFILES {
+        println!(
+            "{:<16} {:<10} {:>4}  {:<24} {}",
+            p.name,
+            p.family.as_str(),
+            p.security_bits,
+            p.scheme.label(),
+            capability_marks(&p.capabilities),
+        );
+    }
+    Ok(())
+}
+
+fn doctor(args: ThresholdDoctorArgs) -> Result<(), String> {
+    let mut registered: Vec<&'static str> = confium_threshold::core::registry::iter()
+        .map(|s| s.name())
+        .collect();
+    registered.sort_unstable();
+    registered.dedup();
+
+    struct Row {
+        name: &'static str,
+        scheme: &'static str,
+        status: SchemeStatus,
+        missing: Vec<&'static str>,
+    }
+    let rows: Vec<Row> = profile::PROFILES
+        .iter()
+        .map(|p| {
+            let (status, missing) = scheme_status(p.scheme);
+            Row {
+                name: p.name,
+                scheme: p.scheme.label(),
+                status,
+                missing,
+            }
+        })
+        .collect();
+
+    if args.json {
+        let payload = serde_json::json!({
+            "registered_schemes": registered,
+            "profiles": rows.iter().map(|r| {
+                let status = match r.status {
+                    SchemeStatus::Available => "available",
+                    SchemeStatus::NotLinked => "not-linked",
+                    SchemeStatus::VerifySurface => "verify-surface",
+                };
+                serde_json::json!({
+                    "name": r.name,
+                    "scheme": r.scheme,
+                    "status": status,
+                    "missing": r.missing,
+                })
+            }).collect::<Vec<_>>(),
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&payload).map_err(|e| format!("serialize: {e}"))?
+        );
+        return Ok(());
+    }
+
+    println!("confium threshold doctor");
+    println!();
+    println!(
+        "Registered session schemes ({}): {}",
+        registered.len(),
+        registered.join(", ")
+    );
+    println!();
+    println!("{:<16} {:<24} STATUS", "PROFILE", "SCHEME");
+    for r in &rows {
+        let line = match r.status {
+            SchemeStatus::Available => "available".to_string(),
+            SchemeStatus::NotLinked => format!(
+                "not linked in this build (missing: {})",
+                r.missing.join(", ")
+            ),
+            SchemeStatus::VerifySurface => "verify surface; not a session scheme".to_string(),
+        };
+        println!("{:<16} {:<24} {}", r.name, r.scheme, line);
+    }
     Ok(())
 }
 
