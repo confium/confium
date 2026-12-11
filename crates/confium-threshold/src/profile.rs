@@ -63,7 +63,8 @@ pub enum Scheme {
     Cmp20P384,
     /// CMP20 threshold ECDSA over P-521.
     Cmp20P521,
-    /// FROST threshold Schnorr over P-256.
+    /// FROST threshold Schnorr over P-256 (library API; registers no
+    /// session scheme).
     FrostP256,
     /// FROST threshold Schnorr over Ed25519.
     FrostEd25519,
@@ -137,14 +138,21 @@ impl Scheme {
                 "CMP20-ECDSA-P521-SIGN",
                 "CMP20-ECDSA-P521-Dealer",
             ],
-            Scheme::FrostP256 => &["FROST-P256"],
             Scheme::FrostEd25519 => &["FROST-ed25519", "FROST-ed25519-dkg"],
             Scheme::FrostEd448 => &["FROST-ed448", "FROST-ed448-dkg"],
             Scheme::ThresholdMlDsa44 => &["Threshold-ML-DSA-44", "Threshold-ML-DSA-44-DEALER"],
             Scheme::ThresholdMlDsa65 => &["Threshold-ML-DSA-65", "Threshold-ML-DSA-65-DEALER"],
             Scheme::ThresholdMlDsa87 => &["Threshold-ML-DSA-87", "Threshold-ML-DSA-87-DEALER"],
-            Scheme::ShoupRsa => &["Shoup-RSA"],
-            Scheme::CompositeMlDsa44EcdsaP256
+            Scheme::ShoupRsa => &[
+                "Shoup-RSA2048",
+                "Shoup-RSA2048-Dealer",
+                "Shoup-RSA3072",
+                "Shoup-RSA3072-Dealer",
+                "Shoup-RSA4096",
+                "Shoup-RSA4096-Dealer",
+            ],
+            Scheme::FrostP256
+            | Scheme::CompositeMlDsa44EcdsaP256
             | Scheme::CompositeMlDsa65EcdsaP384
             | Scheme::CompositeMlDsa87EcdsaP521
             | Scheme::CompositeMlDsa87Ed448
@@ -334,7 +342,6 @@ mod tests {
             Scheme::Cmp20P256,
             Scheme::Cmp20P384,
             Scheme::Cmp20P521,
-            Scheme::FrostP256,
             Scheme::FrostEd25519,
             Scheme::FrostEd448,
             Scheme::ThresholdMlDsa44,
@@ -349,6 +356,7 @@ mod tests {
             );
         }
         for scheme in [
+            Scheme::FrostP256,
             Scheme::CompositeMlDsa44EcdsaP256,
             Scheme::CompositeMlDsa87Ed448,
             Scheme::RnpOpenPgP,
