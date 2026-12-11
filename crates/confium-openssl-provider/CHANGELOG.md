@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.7 by @[object]
+- Satisfy clippy and rustfmt in the dispatch layer by @[object]
+
+### Added
+
+- Fail-closed algorithm registry and threshold dispatch by @[object]
+
+### Other
+
 - Satisfy clippy and rustfmt in the dispatch layer by @[object]
 
 ### Other

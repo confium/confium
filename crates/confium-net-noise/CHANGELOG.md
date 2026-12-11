@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.7 by @[object]
+- Satisfy clippy in the hybrid and pq_wrap test modules by @[object]
+- Size the hybrid framing test's recv buffer to the payload by @[object]
+
+### Added
+
+- ML-KEM-wrapped share envelopes and hybrid PQ transport by @[object]
+
+### Other
+
 - Satisfy clippy in the hybrid and pq_wrap test modules by @[object]
 - Size the hybrid framing test's recv buffer to the payload by @[object]
 

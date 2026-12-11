@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - SLH-DSA mechanisms (PKCS#11 v3.2) by @[object]
 
+### Other
+
+- Release v0.10.7 by @[object]
+
+### Added
+
+- SLH-DSA mechanisms (PKCS#11 v3.2) by @[object]
+
 ### Added
 
 - ML-DSA and ML-KEM mechanisms (PKCS#11 v3.2) by @[object]

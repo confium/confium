@@ -12,6 +12,15 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 - Threshold profiles and threshold doctor by @[object]
 - Registry-derived security profiles by @[object]
 
+### Other
+
+- Release v0.10.7 by @[object]
+
+### Added
+
+- Threshold profiles and threshold doctor by @[object]
+- Registry-derived security profiles by @[object]
+
 ### Added
 
 - ML-DSA checkpoint and manifest signing; keyless quorum option by @[object]
