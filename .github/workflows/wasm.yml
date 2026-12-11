@@ -18,13 +18,17 @@
 #      Requires Node 22.14+ / npm 11.5.1+ for trusted-publishing auth.
 #      Provenance is generated automatically — do NOT pass --provenance.
 #
-# Triggered on release tags (v*.*.*) and via workflow_dispatch.
+# Triggers on the per-crate release tag release-plz pushes
+# (`confium-wasm-v0.10.6`) as well as the legacy `v*.*.*` tags, and via
+# workflow_dispatch. The npm version is derived from the innermost
+# semver run in the tag, so both trigger families publish.
 
 name: Release WASM
 
 on:
   push:
     tags:
+      - "confium-wasm-v*.*.*"
       - "v*.*.*"
   workflow_dispatch:
 

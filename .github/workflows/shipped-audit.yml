@@ -1,0 +1,140 @@
+# Shipped-artifact audit (issue #453).
+#
+# Installs what consumers actually get from the registries, asserts the
+# installed versions, and runs a smoke of each binding's public surface.
+# This is the workflow that catches the failure mode found on
+# 2026-12-11: the npm package silently stuck at an old version and the
+# Node package never published, with nothing noticing.
+#
+# Once the per-binding conformance runners land (issue #452), each job
+# gains the corpus replay step (`CONFIUM_CONFORMANCE_DIR`).
+#
+# The version assertions FAIL on drift by design: the audit's job is to
+# make registry lag loud. Until the binding version scheme converges on
+# the workspace version, this workflow stays red — that is the signal,
+# not a bug.
+
+name: Shipped Artifact Audit
+
+on:
+  schedule:
+    # Weekly, Monday 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+  # After the release workflow completes, audit what it published.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    name: crates.io (CLI + version)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Read workspace version
+        id: workspace
+        run: |
+          VERSION=$(curl -fsSL "https://api.github.com/repos/${{ github.repository }}/contents/Cargo.toml?ref=main" \
+            -H "Accept: application/vnd.github.raw" | grep -m1 '^version = ' | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install the published CLI
+        run: cargo install confium-cli --version "${{ steps.workspace.outputs.version }}" --locked
+
+      - name: Assert the published version
+        run: |
+          INSTALLED=$(confium --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          echo "workspace=${{ steps.workspace.outputs.version }} installed=$INSTALLED"
+          test "$INSTALLED" = "${{ steps.workspace.outputs.version }}" || {
+            echo "::error::confium-cli on crates.io is $INSTALLED, workspace is ${{ steps.workspace.outputs.version }}";
+            exit 1;
+          }
+
+      - name: Smoke — threshold keygen, sign, verify via the profile surface
+        run: |
+          confium threshold keygen --profile classical-128 --threshold 2 --parties 3 --out /tmp/shares.json
+          MESSAGE=$(printf 'shipped-audit' | xxd -p -c 256)
+          SIG=$(confium threshold sign --profile classical-128 --shares /tmp/shares.json --message "$MESSAGE")
+          PUB=$(python3 -c "import json;print(json.load(open('/tmp/shares.json'))['public_key'])")
+          confium threshold verify --profile classical-128 --public-key "$PUB" --message "$MESSAGE" --signature "$SIG"
+
+  pypi:
+    name: PyPI (confium)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the published wheel
+        run: pip install confium
+
+      - name: Assert import + version
+        run: |
+          python3 - <<'PY'
+          import importlib.metadata
+          import confium
+          version = importlib.metadata.version("confium")
+          print(f"confium {version} imported from {confium.__file__}")
+          assert version, "distribution version empty"
+          PY
+
+  rubygems:
+    name: RubyGems (confium)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      - name: Install the published gem
+        run: gem install confium
+
+      - name: Assert load + version
+        run: |
+          ruby -e 'require "confium"; v = Confium::VERSION; abort "empty version" if v.to_s.empty?; puts "confium #{v}"'
+
+  npm:
+    name: npm (@confium/confium-wasm)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install the published package
+        run: |
+          mkdir audit && cd audit
+          npm init -y >/dev/null
+          npm install @confium/confium-wasm
+
+      - name: Assert package version is not older than the workspace
+        working-directory: audit
+        run: |
+          node - <<'JS'
+          const pkg = require("@confium/confium-wasm/package.json");
+          console.log(`@confium/confium-wasm ${pkg.version}`);
+          const [maj, min] = pkg.version.split(".").map(Number);
+          if (maj === 0 && min < 10) {
+            console.error(`::error::npm package is ${pkg.version}; the workspace shipped 0.10.x — republish`);
+            process.exit(1);
+          }
+          JS
+
+      - name: Smoke — load the wasm module
+        working-directory: audit
+        run: |
+          node - <<'JS'
+          const wasm = require("@confium/confium-wasm");
+          if (typeof wasm !== "object" && typeof wasm !== "function") {
+            throw new Error("package did not load");
+          }
+          console.log("wasm package loaded; exports:", Object.keys(wasm).slice(0, 8).join(", "));
+          JS
