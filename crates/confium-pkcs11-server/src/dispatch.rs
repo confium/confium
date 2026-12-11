@@ -494,6 +494,59 @@ mod tests {
         ));
     }
 
+    /// `C_Sign` with `CKM_SLH_DSA` over a Threshold-SLH-DSA-SHA2-128s
+    /// token: the raw message routes to the quorum untouched (FIPS 205
+    /// signs the message itself; PKCS#11 v3.2 §6.69.5), and non-SLH-DSA
+    /// mechanisms mismatch the scheme.
+    #[test]
+    fn c_sign_mechanism_routes_slh_dsa_message_through() {
+        struct EchoDispatcher;
+        impl QuorumDispatcher for EchoDispatcher {
+            fn sign(&self, _slot: SlotId, data: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(data.to_vec())
+            }
+            fn decrypt(&self, _slot: SlotId, ct: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(ct.to_vec())
+            }
+            fn generate_keypair(&self, _slot: SlotId) -> Result<Vec<u8>, String> {
+                Ok(vec![0u8; 32])
+            }
+        }
+        let mut server = Pkcs11Server::new(Box::new(EchoDispatcher));
+        let slot = SlotId(8);
+        server.register_quorum(
+            slot.clone(),
+            SlotInfo::for_quorum("slhdsa"),
+            TokenInfo::for_quorum(
+                slot,
+                "slhdsa",
+                2,
+                3,
+                "Threshold-SLH-DSA-SHA2-128s",
+                "coordinator.example.com:443",
+            ),
+        );
+        let message = b"pkcs11 v3.2 SLH-DSA message";
+        let routed = server
+            .c_sign_mechanism(SlotId(8), MechanismKind::SlhDsa, message)
+            .expect("dispatched");
+        assert_eq!(routed, message);
+        let err = server
+            .c_sign_mechanism(SlotId(8), MechanismKind::Sha512RsaPkcs, &[0u8; 64])
+            .expect_err("RSA mechanism on SLH-DSA token");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::SchemeMismatch { .. })
+        ));
+        let err = server
+            .c_sign_mechanism(SlotId(8), MechanismKind::SlhDsaKeyPairGen, &[])
+            .expect_err("key pair generation is not dispatchable");
+        assert!(matches!(
+            err,
+            Pkcs11Error::Mechanism(MechanismError::UnsupportedMechanism { .. })
+        ));
+    }
+
     /// `C_DecapsulateKey` with `CKM_ML_KEM` over a Threshold-ML-KEM-768
     /// token: right-size ciphertexts route through, wrong sizes and the
     /// key-pair-generation mechanism are rejected with actionable

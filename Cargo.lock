@@ -1845,6 +1845,7 @@ dependencies = [
  "confium-tc-ml-dsa",
  "confium-tc-ml-kem",
  "confium-tc-rsa",
+ "confium-tc-slh-dsa",
  "getrandom 0.4.4",
  "ml-dsa",
  "ml-kem",
