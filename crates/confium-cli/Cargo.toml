@@ -36,6 +36,8 @@ confium-signatif = { workspace = true }
 confium-privacy = { workspace = true }
 ed25519-dalek = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa"] }
+p384 = { workspace = true, features = ["ecdsa"] }
+p521 = { workspace = true, features = ["ecdsa"] }
 # RSA PKCS#1 PEM parsing for `ceremony split --key-file` on the Shoup
 # RSA dealer schemes (same 0.10 line confium-tc-rsa uses).
 rsa = { version = "0.10", features = ["pkcs1v15"] }

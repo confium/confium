@@ -245,6 +245,65 @@ pub enum ThresholdCommand {
     /// Diagnose the threshold surface of this binary: which profiles
     /// are usable here and why the rest are not.
     Doctor(ThresholdDoctorArgs),
+    /// Generate a T-of-N key for a profile (classical profiles use
+    /// CMP20 over P-256/P-384/P-521). Writes a JSON share envelope.
+    Keygen(ThresholdProfileKeygenArgs),
+    /// Sign with a profile: reads --shares, signs --message, writes the
+    /// hex signature.
+    ProfileSign(ThresholdProfileSignArgs),
+    /// Verify a profile signature against the joint public key.
+    Verify(ThresholdVerifyArgs),
+}
+
+/// `confium threshold keygen`
+#[derive(Args, Debug)]
+pub struct ThresholdProfileKeygenArgs {
+    /// Profile name (see `confium threshold profiles`).
+    #[arg(long)]
+    pub profile: String,
+    /// Threshold T.
+    #[arg(long)]
+    pub threshold: u32,
+    /// Party count N.
+    #[arg(long)]
+    pub parties: usize,
+    /// Output file (default: stdout).
+    #[arg(long)]
+    pub out: Option<std::path::PathBuf>,
+}
+
+/// `confium threshold sign` (profile-selected)
+#[derive(Args, Debug)]
+pub struct ThresholdProfileSignArgs {
+    /// Profile name (see `confium threshold profiles`).
+    #[arg(long)]
+    pub profile: String,
+    /// JSON share envelope from `threshold keygen`.
+    #[arg(long)]
+    pub shares: std::path::PathBuf,
+    /// Message hex to sign.
+    #[arg(long)]
+    pub message: String,
+    /// Output file (default: stdout).
+    #[arg(long)]
+    pub out: Option<std::path::PathBuf>,
+}
+
+/// `confium threshold verify`
+#[derive(Args, Debug)]
+pub struct ThresholdVerifyArgs {
+    /// Profile name (see `confium threshold profiles`).
+    #[arg(long)]
+    pub profile: String,
+    /// Joint public key (SEC1 compressed, hex).
+    #[arg(long)]
+    pub public_key: String,
+    /// Message hex that was signed.
+    #[arg(long)]
+    pub message: String,
+    /// Signature (hex, raw r||s).
+    #[arg(long)]
+    pub signature: String,
 }
 
 /// `confium threshold profiles`
