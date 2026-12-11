@@ -16,6 +16,11 @@
 /// Core session interface for scheme plugins.
 pub use confium_tc_core as core;
 
+/// Registry-derived security profiles (issue #386).
+pub mod profile;
+
+pub use profile::{Capabilities, Family, Profile, Scheme};
+
 #[cfg(feature = "cmp20")]
 /// CMP20 threshold ECDSA over P-256.
 pub use confium_tc_cmp20 as cmp20;
