@@ -9,6 +9,11 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- Threshold profiles and threshold doctor by @[object]
+- Registry-derived security profiles by @[object]
+
+### Added
+
 - ML-DSA checkpoint and manifest signing; keyless quorum option by @[object]
 
 ### Added

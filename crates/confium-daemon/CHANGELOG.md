@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.6 by @[object]
+
+### Other
+
 - Update Cargo.lock dependencies by @[object]
 
 ### Other

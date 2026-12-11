@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Threshold keygen/sign/verify via --profile by @[object]
+- Threshold profiles and threshold doctor by @[object]
+
+### Other
+
+- Release v0.10.6 by @[object]
+
 ### Other
 
 - Update Cargo.lock dependencies by @[object]
