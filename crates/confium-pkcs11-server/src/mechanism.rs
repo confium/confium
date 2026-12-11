@@ -8,7 +8,9 @@
 //! (`confium-tc-cmp20`); PKCS#11 v3.2 ML-DSA maps onto threshold
 //! ML-DSA-44/65/87 shares (`confium-tc-ml-dsa`); v3.2 ML-KEM decapsulation
 //! maps onto threshold ML-KEM-512/768/1024 share sets
-//! (`confium-tc-ml-kem`).
+//! (`confium-tc-ml-kem`); and v3.2 SLH-DSA maps onto the threshold
+//! SLH-DSA research share sets (`confium-tc-slh-dsa`, twelve FIPS 205
+//! parameter sets — research-grade, see that crate's SECURITY.md).
 //!
 //! ## Input contract
 //!
@@ -40,6 +42,7 @@
 //! | `CKM_ECDSA_SHA384` | `0x00001045` | CMP20-ECDSA-P384 | yes |
 //! | `CKM_ML_DSA` | `0x0000001D` | Threshold-ML-DSA-44/65/87 (key's `CKA_PARAMETER_SET`) | yes |
 //! | `CKM_ML_KEM` | `0x00000017` | Threshold-ML-KEM-512/768/1024 (threshold decapsulation) | yes |
+//! | `CKM_SLH_DSA` | `0x0000002E` | Threshold-SLH-DSA (all twelve FIPS 205 sets; research-grade) | yes |
 //! | `CKM_RSA_PKCS` | `0x00000001` | — | no: caller-encoded DigestInfo block |
 //! | `CKM_RSA_X_509` | `0x00000003` | — | no: raw-integer RSA |
 //! | `CKM_RSA_PKCS_PSS` | `0x000000BE` | — | no: needs `CK_RSA_PKCS_PSS_PARAMS` |
@@ -47,6 +50,9 @@
 //! | `CKM_ML_DSA_KEY_PAIR_GEN` | `0x0000001C` | — | no: quorum DKG (`C_GenerateKeyPair` takes no mechanism here) |
 //! | `CKM_HASH_ML_DSA` | `0x0000001F` | — | no: pre-hash ML-DSA (FIPS 204 §5.4) |
 //! | `CKM_HASH_ML_DSA_<hash>` | `0x00000023`–`0x0000002C` | — | no: pre-hash ML-DSA (FIPS 204 §5.4) |
+//! | `CKM_SLH_DSA_KEY_PAIR_GEN` | `0x0000002D` | — | no: quorum DKG (`C_GenerateKeyPair` takes no mechanism here) |
+//! | `CKM_HASH_SLH_DSA` | `0x0000002F` | — | no: pre-hash SLH-DSA (§6.69.4) |
+//! | `CKM_HASH_SLH_DSA_<hash>` | `0x00000030`–`0x00000039` | — | no: pre-hash SLH-DSA (§6.69.4) |
 //! | `CKM_ML_KEM_KEY_PAIR_GEN` | `0x0000000F` | — | no: quorum DKG (`C_GenerateKeyPair` takes no mechanism here) |
 //!
 //! ## PKCS#11 v3.2 codes
@@ -73,6 +79,7 @@ use confium_tc_rsa::SignRequest;
 use confium_tc_rsa::{
     Hash, PadMode, RSA2048_SCHEME_NAME, RSA3072_SCHEME_NAME, RSA4096_SCHEME_NAME,
 };
+use confium_tc_slh_dsa::params::ParameterSet as SlhDsaSet;
 use ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
 use serde::{Deserialize, Serialize};
 
@@ -121,11 +128,41 @@ pub const CKM_HASH_ML_DSA_SHAKE128: u32 = 0x0000_002B;
 /// `CKM_HASH_ML_DSA_SHAKE256` — pre-hash ML-DSA with SHAKE256
 /// (PKCS#11 v3.2 §6.67.7).
 pub const CKM_HASH_ML_DSA_SHAKE256: u32 = 0x0000_002C;
+/// `CKM_SLH_DSA_KEY_PAIR_GEN` — SLH-DSA key pair generation (FIPS 205;
+/// PKCS#11 v3.2 §6.69).
+pub const CKM_SLH_DSA_KEY_PAIR_GEN: u32 = 0x0000_002D;
+/// `CKM_SLH_DSA` — pure SLH-DSA over the raw message (PKCS#11 v3.2
+/// §6.69; FIPS 205 signs the message itself).
+pub const CKM_SLH_DSA: u32 = 0x0000_002E;
+/// `CKM_HASH_SLH_DSA` — pre-hash SLH-DSA over caller-hashed input.
+pub const CKM_HASH_SLH_DSA: u32 = 0x0000_002F;
+/// `CKM_HASH_SLH_DSA_SHA224`.
+pub const CKM_HASH_SLH_DSA_SHA224: u32 = 0x0000_0030;
+/// `CKM_HASH_SLH_DSA_SHA256`.
+pub const CKM_HASH_SLH_DSA_SHA256: u32 = 0x0000_0031;
+/// `CKM_HASH_SLH_DSA_SHA384`.
+pub const CKM_HASH_SLH_DSA_SHA384: u32 = 0x0000_0032;
+/// `CKM_HASH_SLH_DSA_SHA512`.
+pub const CKM_HASH_SLH_DSA_SHA512: u32 = 0x0000_0033;
+/// `CKM_HASH_SLH_DSA_SHA3_224`.
+pub const CKM_HASH_SLH_DSA_SHA3_224: u32 = 0x0000_0034;
+/// `CKM_HASH_SLH_DSA_SHA3_256`.
+pub const CKM_HASH_SLH_DSA_SHA3_256: u32 = 0x0000_0035;
+/// `CKM_HASH_SLH_DSA_SHA3_384`.
+pub const CKM_HASH_SLH_DSA_SHA3_384: u32 = 0x0000_0036;
+/// `CKM_HASH_SLH_DSA_SHA3_512`.
+pub const CKM_HASH_SLH_DSA_SHA3_512: u32 = 0x0000_0037;
+/// `CKM_HASH_SLH_DSA_SHAKE128`.
+pub const CKM_HASH_SLH_DSA_SHAKE128: u32 = 0x0000_0038;
+/// `CKM_HASH_SLH_DSA_SHAKE256`.
+pub const CKM_HASH_SLH_DSA_SHAKE256: u32 = 0x0000_0039;
 
 /// `CKK_ML_KEM` — ML-KEM key object type (PKCS#11 v3.2 §6.68.1).
 pub const CKK_ML_KEM: u32 = 0x0000_0049;
 /// `CKK_ML_DSA` — ML-DSA key object type (PKCS#11 v3.2 §6.67.1).
 pub const CKK_ML_DSA: u32 = 0x0000_004A;
+/// `CKK_SLH_DSA` — SLH-DSA private key class (PKCS#11 v3.2).
+pub const CKK_SLH_DSA: u32 = 0x0000_004B;
 
 /// `CKP_ML_DSA_44` — `CK_ML_DSA_PARAMETER_SET_TYPE` value selecting the
 /// ML-DSA-44 parameter set (PKCS#11 v3.2 §6.67.1).
@@ -232,6 +269,69 @@ impl MlDsaNamedHash {
     }
 }
 
+/// Named-hash HashSLH-DSA mechanism variants (PKCS#11 v3.2 section
+/// 6.69.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SlhDsaNamedHash {
+    /// `CKM_HASH_SLH_DSA_SHA224`.
+    Sha224,
+    /// `CKM_HASH_SLH_DSA_SHA256`.
+    Sha256,
+    /// `CKM_HASH_SLH_DSA_SHA384`.
+    Sha384,
+    /// `CKM_HASH_SLH_DSA_SHA512`.
+    Sha512,
+    /// `CKM_HASH_SLH_DSA_SHA3_224`.
+    Sha3_224,
+    /// `CKM_HASH_SLH_DSA_SHA3_256`.
+    Sha3_256,
+    /// `CKM_HASH_SLH_DSA_SHA3_384`.
+    Sha3_384,
+    /// `CKM_HASH_SLH_DSA_SHA3_512`.
+    Sha3_512,
+    /// `CKM_HASH_SLH_DSA_SHAKE128`.
+    Shake128,
+    /// `CKM_HASH_SLH_DSA_SHAKE256`.
+    Shake256,
+}
+
+impl SlhDsaNamedHash {
+    /// Parse the mechanism code of a named-hash HashSLH-DSA mechanism.
+    #[must_use]
+    pub fn from_code(code: u32) -> Option<Self> {
+        match code {
+            CKM_HASH_SLH_DSA_SHA224 => Some(Self::Sha224),
+            CKM_HASH_SLH_DSA_SHA256 => Some(Self::Sha256),
+            CKM_HASH_SLH_DSA_SHA384 => Some(Self::Sha384),
+            CKM_HASH_SLH_DSA_SHA512 => Some(Self::Sha512),
+            CKM_HASH_SLH_DSA_SHA3_224 => Some(Self::Sha3_224),
+            CKM_HASH_SLH_DSA_SHA3_256 => Some(Self::Sha3_256),
+            CKM_HASH_SLH_DSA_SHA3_384 => Some(Self::Sha3_384),
+            CKM_HASH_SLH_DSA_SHA3_512 => Some(Self::Sha3_512),
+            CKM_HASH_SLH_DSA_SHAKE128 => Some(Self::Shake128),
+            CKM_HASH_SLH_DSA_SHAKE256 => Some(Self::Shake256),
+            _ => None,
+        }
+    }
+
+    /// The PKCS#11 mechanism code.
+    #[must_use]
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Sha224 => CKM_HASH_SLH_DSA_SHA224,
+            Self::Sha256 => CKM_HASH_SLH_DSA_SHA256,
+            Self::Sha384 => CKM_HASH_SLH_DSA_SHA384,
+            Self::Sha512 => CKM_HASH_SLH_DSA_SHA512,
+            Self::Sha3_224 => CKM_HASH_SLH_DSA_SHA3_224,
+            Self::Sha3_256 => CKM_HASH_SLH_DSA_SHA3_256,
+            Self::Sha3_384 => CKM_HASH_SLH_DSA_SHA3_384,
+            Self::Sha3_512 => CKM_HASH_SLH_DSA_SHA3_512,
+            Self::Shake128 => CKM_HASH_SLH_DSA_SHAKE128,
+            Self::Shake256 => CKM_HASH_SLH_DSA_SHAKE256,
+        }
+    }
+}
+
 /// Algorithm family shared by a mechanism and a threshold key scheme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum KeyFamily {
@@ -241,6 +341,8 @@ pub enum KeyFamily {
     Ecdsa,
     /// ML-DSA — threshold ML-DSA (FIPS 204) shares.
     MlDsa,
+    /// SLH-DSA — threshold SLH-DSA (FIPS 205) shares (research-grade).
+    SlhDsa,
 }
 
 /// The PKCS#11 v3.0 signature mechanisms this layer knows.
@@ -276,6 +378,17 @@ pub enum MechanismKind {
     HashMlDsa,
     /// `CKM_HASH_ML_DSA_<hash>` — pre-hash ML-DSA with on-token hashing.
     HashMlDsaNamed(MlDsaNamedHash),
+    /// `CKM_SLH_DSA` — pure SLH-DSA over the raw message (the key's
+    /// `CKA_PARAMETER_SET` selects one of the twelve FIPS 205 sets).
+    SlhDsa,
+    /// `CKM_SLH_DSA_KEY_PAIR_GEN` — SLH-DSA key pair generation;
+    /// generation is quorum-driven in this layer.
+    SlhDsaKeyPairGen,
+    /// `CKM_HASH_SLH_DSA` — pre-hash SLH-DSA over caller-hashed input.
+    HashSlhDsa,
+    /// `CKM_HASH_SLH_DSA_<hash>` — pre-hash SLH-DSA with on-token
+    /// hashing.
+    HashSlhDsaNamed(SlhDsaNamedHash),
 }
 
 impl MechanismKind {
@@ -298,7 +411,12 @@ impl MechanismKind {
             CKM_ML_DSA => Some(Self::MlDsa),
             CKM_ML_DSA_KEY_PAIR_GEN => Some(Self::MlDsaKeyPairGen),
             CKM_HASH_ML_DSA => Some(Self::HashMlDsa),
-            _ => MlDsaNamedHash::from_code(code).map(Self::HashMlDsaNamed),
+            CKM_SLH_DSA => Some(Self::SlhDsa),
+            CKM_SLH_DSA_KEY_PAIR_GEN => Some(Self::SlhDsaKeyPairGen),
+            CKM_HASH_SLH_DSA => Some(Self::HashSlhDsa),
+            _ => MlDsaNamedHash::from_code(code)
+                .map(Self::HashMlDsaNamed)
+                .or_else(|| SlhDsaNamedHash::from_code(code).map(Self::HashSlhDsaNamed)),
         }
     }
 
@@ -320,6 +438,10 @@ impl MechanismKind {
             Self::MlDsaKeyPairGen => CKM_ML_DSA_KEY_PAIR_GEN,
             Self::HashMlDsa => CKM_HASH_ML_DSA,
             Self::HashMlDsaNamed(hash) => hash.code(),
+            Self::SlhDsa => CKM_SLH_DSA,
+            Self::SlhDsaKeyPairGen => CKM_SLH_DSA_KEY_PAIR_GEN,
+            Self::HashSlhDsa => CKM_HASH_SLH_DSA,
+            Self::HashSlhDsaNamed(hash) => hash.code(),
         }
     }
 
@@ -337,6 +459,9 @@ impl MechanismKind {
             Self::Ecdsa | Self::EcdsaSha256 | Self::EcdsaSha384 => KeyFamily::Ecdsa,
             Self::MlDsa | Self::MlDsaKeyPairGen | Self::HashMlDsa | Self::HashMlDsaNamed(_) => {
                 KeyFamily::MlDsa
+            }
+            Self::SlhDsa | Self::SlhDsaKeyPairGen | Self::HashSlhDsa | Self::HashSlhDsaNamed(_) => {
+                KeyFamily::SlhDsa
             }
         }
     }
@@ -372,13 +497,23 @@ impl MechanismKind {
                  scheme, which produces pure ML-DSA signatures; use CKM_ML_DSA over the raw \
                  message",
             ),
+            Self::SlhDsaKeyPairGen => Some(
+                "key-pair generation is quorum-driven in this dispatch layer (C_GenerateKeyPair \
+                 takes no mechanism); provision SLH-DSA keys via the quorum dealer ceremony",
+            ),
+            Self::HashSlhDsa | Self::HashSlhDsaNamed(_) => Some(
+                "pre-hash SLH-DSA (PKCS#11 v3.2 section 6.69.4) is not implemented by the \
+                 threshold scheme, which produces pure SLH-DSA signatures; use CKM_SLH_DSA \
+                 over the raw message",
+            ),
             Self::Sha256RsaPkcs
             | Self::Sha384RsaPkcs
             | Self::Sha512RsaPkcs
             | Self::Sha512RsaPkcsPss
             | Self::EcdsaSha256
             | Self::EcdsaSha384
-            | Self::MlDsa => None,
+            | Self::MlDsa
+            | Self::SlhDsa => None,
         }
     }
 
@@ -401,7 +536,11 @@ impl MechanismKind {
             | Self::MlDsa
             | Self::MlDsaKeyPairGen
             | Self::HashMlDsa
-            | Self::HashMlDsaNamed(_) => None,
+            | Self::HashMlDsaNamed(_)
+            | Self::SlhDsa
+            | Self::SlhDsaKeyPairGen
+            | Self::HashSlhDsa
+            | Self::HashSlhDsaNamed(_) => None,
         }
     }
 
@@ -428,13 +567,17 @@ impl MechanismKind {
                 scheme,
                 KeyScheme::MlDsa44 | KeyScheme::MlDsa65 | KeyScheme::MlDsa87
             ),
+            Self::SlhDsa => matches!(scheme, KeyScheme::SlhDsa(_)),
             Self::RsaPkcs
             | Self::RsaX509
             | Self::RsaPkcsPss
             | Self::Ecdsa
             | Self::MlDsaKeyPairGen
             | Self::HashMlDsa
-            | Self::HashMlDsaNamed(_) => false,
+            | Self::HashMlDsaNamed(_)
+            | Self::SlhDsaKeyPairGen
+            | Self::HashSlhDsa
+            | Self::HashSlhDsaNamed(_) => false,
         }
     }
 }
@@ -527,6 +670,9 @@ pub enum KeyScheme {
     MlDsa65,
     /// Threshold ML-DSA-87 (FIPS 204; `CKP_ML_DSA_87`).
     MlDsa87,
+    /// Threshold SLH-DSA (FIPS 205; `CKP_SLH_DSA_*` selects the set).
+    /// Research-grade — see `confium-tc-slh-dsa`'s SECURITY.md.
+    SlhDsa(SlhDsaSet),
 }
 
 impl KeyScheme {
@@ -554,7 +700,7 @@ impl KeyScheme {
             <MlDsa87 as SchemeSet>::SIGN_SCHEME | <MlDsa87 as SchemeSet>::DEALER_SCHEME => {
                 Some(Self::MlDsa87)
             }
-            _ => None,
+            other => SlhDsaSet::from_scheme_name(other).map(Self::SlhDsa),
         }
     }
 
@@ -571,6 +717,7 @@ impl KeyScheme {
             Self::MlDsa44 => <MlDsa44 as SchemeSet>::SIGN_SCHEME,
             Self::MlDsa65 => <MlDsa65 as SchemeSet>::SIGN_SCHEME,
             Self::MlDsa87 => <MlDsa87 as SchemeSet>::SIGN_SCHEME,
+            Self::SlhDsa(set) => set.scheme_name(),
         }
     }
 
@@ -582,9 +729,12 @@ impl KeyScheme {
             Self::MlDsa44 => Some(MlDsaParameterSet::MlDsa44),
             Self::MlDsa65 => Some(MlDsaParameterSet::MlDsa65),
             Self::MlDsa87 => Some(MlDsaParameterSet::MlDsa87),
-            Self::Rsa2048 | Self::Rsa3072 | Self::Rsa4096 | Self::EcdsaP256 | Self::EcdsaP384 => {
-                None
-            }
+            Self::Rsa2048
+            | Self::Rsa3072
+            | Self::Rsa4096
+            | Self::EcdsaP256
+            | Self::EcdsaP384
+            | Self::SlhDsa(_) => None,
         }
     }
 
@@ -595,6 +745,7 @@ impl KeyScheme {
             Self::Rsa2048 | Self::Rsa3072 | Self::Rsa4096 => KeyFamily::Rsa,
             Self::EcdsaP256 | Self::EcdsaP384 => KeyFamily::Ecdsa,
             Self::MlDsa44 | Self::MlDsa65 | Self::MlDsa87 => KeyFamily::MlDsa,
+            Self::SlhDsa(_) => KeyFamily::SlhDsa,
         }
     }
 }
@@ -745,7 +896,7 @@ pub fn wire_request(mechanism: MechanismKind, digest: &[u8]) -> Result<Vec<u8>, 
             }
             .to_bytes())
         }
-        KeyFamily::Ecdsa | KeyFamily::MlDsa => Ok(digest.to_vec()),
+        KeyFamily::Ecdsa | KeyFamily::MlDsa | KeyFamily::SlhDsa => Ok(digest.to_vec()),
     }
 }
 
@@ -1370,5 +1521,71 @@ mod tests {
                 other => panic!("expected UnsupportedMechanism, got {other:?}"),
             }
         }
+    }
+    #[test]
+    fn slh_dsa_mechanism_codes_round_trip() {
+        for kind in [
+            MechanismKind::SlhDsa,
+            MechanismKind::SlhDsaKeyPairGen,
+            MechanismKind::HashSlhDsa,
+            MechanismKind::HashSlhDsaNamed(SlhDsaNamedHash::Sha3_256),
+            MechanismKind::HashSlhDsaNamed(SlhDsaNamedHash::Shake256),
+        ] {
+            assert_eq!(
+                MechanismKind::from_code(kind.code()),
+                Some(kind),
+                "{kind:?} round trip"
+            );
+        }
+    }
+
+    #[test]
+    fn slh_dsa_family_and_compatibility() {
+        assert_eq!(MechanismKind::SlhDsa.family(), KeyFamily::SlhDsa);
+        assert_eq!(MechanismKind::SlhDsa.unsupported_reason(), None);
+        assert!(MechanismKind::SlhDsa.is_compatible_with(KeyScheme::SlhDsa(SlhDsaSet::Sha2_128s)));
+        assert!(!MechanismKind::SlhDsa.is_compatible_with(KeyScheme::MlDsa87));
+        assert!(!MechanismKind::SlhDsa.is_compatible_with(KeyScheme::Rsa2048));
+
+        assert_eq!(
+            MechanismKind::SlhDsaKeyPairGen.unsupported_reason(),
+            Some(
+                "key-pair generation is quorum-driven in this dispatch layer (C_GenerateKeyPair takes no mechanism); provision SLH-DSA keys via the quorum dealer ceremony"
+            )
+        );
+        assert!(MechanismKind::HashSlhDsa.unsupported_reason().is_some());
+        assert!(
+            MechanismKind::HashSlhDsaNamed(SlhDsaNamedHash::Sha256)
+                .unsupported_reason()
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn slh_dsa_key_scheme_names_round_trip() {
+        for set in SlhDsaSet::ALL {
+            let scheme = KeyScheme::SlhDsa(set);
+            assert_eq!(KeyScheme::from_name(set.scheme_name()), Some(scheme));
+            assert_eq!(
+                KeyScheme::from_name(set.dealer_scheme_name()),
+                Some(scheme),
+                "dealer alias recognized for {}",
+                set.scheme_name()
+            );
+            assert_eq!(scheme.family(), KeyFamily::SlhDsa);
+            assert_eq!(scheme.sign_name(), set.scheme_name());
+        }
+        assert_eq!(
+            KeyScheme::from_name("Threshold-SLH-DSA-SHA2-128s"),
+            Some(KeyScheme::SlhDsa(SlhDsaSet::Sha2_128s))
+        );
+        assert!(KeyScheme::from_name("Threshold-SLH-DSA-NOPE-9z").is_none());
+    }
+
+    #[test]
+    fn slh_dsa_wire_request_passes_message_through() {
+        let message = b"FIPS 205 signs the message itself";
+        let wire = wire_request(MechanismKind::SlhDsa, message).expect("wire");
+        assert_eq!(wire, message);
     }
 }

@@ -24,6 +24,8 @@ thiserror = { workspace = true }
 confium-tc = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
 confium-tc-ml-dsa = { workspace = true }
+# SLH-DSA mechanism mapping routes to the threshold research shares.
+confium-tc-slh-dsa = { workspace = true }
 confium-tc-ml-kem = { workspace = true }
 confium-tc-rsa = { workspace = true }
 getrandom = { workspace = true }
