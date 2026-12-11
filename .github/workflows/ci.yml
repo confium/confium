@@ -187,6 +187,15 @@ jobs:
           maturin develop --release
           python -m pytest tests/ -q
 
+      - name: Run the Python conformance runner
+        # The corpus needs the threshold-pqc surface (tc_pqc) and the
+        # full curve set; rebuild with it and replay every fixture.
+        working-directory: crates/confium-python
+        run: |
+          . .venv/bin/activate
+          maturin develop --release --features threshold-pqc
+          python -m pytest tests/conformance.py -q
+
   # ============================================================================
   # Publish Check (Dry Run)
   # ============================================================================
