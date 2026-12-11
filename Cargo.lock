@@ -1610,6 +1610,7 @@ dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
  "confium-tc-frost-p256",
+ "confium-tc-ml-kem",
  "confium-transparency",
  "ed25519-dalek",
  "getrandom 0.4.4",
@@ -1712,9 +1713,12 @@ dependencies = [
 name = "confium-net-noise"
 version = "0.10.6"
 dependencies = [
+ "aes-gcm",
  "confium-net",
+ "confium-tc-ml-kem",
  "inventory",
  "sha2 0.11.3",
+ "sha3 0.12.0",
  "snafu",
  "snow",
  "url",
@@ -2292,11 +2296,13 @@ dependencies = [
 name = "confium-tc-ml-kem"
 version = "0.10.6"
 dependencies = [
+ "aes-gcm",
  "confium-tc",
  "getrandom 0.4.4",
  "inventory",
  "ml-kem",
  "serde",
+ "sha3 0.12.0",
  "shake",
  "thiserror 2.0.21",
  "zeroize",

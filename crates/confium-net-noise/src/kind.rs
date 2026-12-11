@@ -30,3 +30,23 @@ impl TransportKind for NoiseTransportKind {
         NoiseListener::new(params).map(|l| Box::new(l) as Box<dyn Listener>)
     }
 }
+
+/// Owns the `hybrid` scheme: Noise_XX authentication with a
+/// post-quantum ML-KEM-768 outer confidentiality layer (issue #389).
+pub struct HybridTransportKind;
+
+impl TransportKind for HybridTransportKind {
+    fn schemes(&self) -> &'static [&'static str] {
+        &["hybrid"]
+    }
+
+    fn connect(&self, url: &Url) -> Result<Box<dyn Transport>> {
+        let params = crate::hybrid::parse_hybrid_url(url)?;
+        crate::hybrid::HybridTransport::connect(&params).map(|t| Box::new(t) as Box<dyn Transport>)
+    }
+
+    fn listen(&self, url: &Url) -> Result<Box<dyn Listener>> {
+        let params = crate::hybrid::parse_hybrid_url(url)?;
+        crate::hybrid::HybridListener::new(params).map(|l| Box::new(l) as Box<dyn Listener>)
+    }
+}

@@ -23,6 +23,7 @@ jiff = { workspace = true }
 confium-coordinator = { workspace = true }
 confium-net = { workspace = true }
 confium-net-noise = { workspace = true }
+confium-tc-ml-kem = { workspace = true }
 confium-api = { workspace = true }
 confium-core = { workspace = true } # exposes the lib under the name `confium`
 ed25519-dalek = { workspace = true }
