@@ -383,6 +383,21 @@ jobs:
       - name: Build wasm-pack — target=bundler (Webpack/Vite/Rollup)
         run: wasm-pack build crates/confium-wasm --target bundler --release --scope confium --no-default-features
 
+      - name: Replay the conformance corpus (ML-DSA through wasm)
+        # The corpus needs the ML-DSA verifier surface (threshold-pqc).
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Build the nodejs test package (threshold-pqc)
+        run: >-
+          wasm-pack build crates/confium-wasm --target nodejs --release
+          --scope confium --no-default-features --features threshold-pqc
+          --out-dir pkg-node-test
+
+      - name: Replay the conformance corpus
+        run: node --test crates/confium-wasm/test/
+
       - name: Run wasm-bindgen-test suite under Node
         run: wasm-pack test --node crates/confium-wasm --release
 
