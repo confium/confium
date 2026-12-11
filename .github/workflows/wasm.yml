@@ -133,7 +133,7 @@ jobs:
       - name: Skip when this version is already on npm
         working-directory: pkg/
         run: |
-          WS=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
+          WS=$(grep -m1 '^version = ' ../Cargo.toml | cut -d'"' -f2)
           PUBLISHED=$(npm view @confium/confium-wasm version 2>/dev/null || echo "none")
           echo "workspace=$WS npm=$PUBLISHED"
           if [ "$PUBLISHED" = "$WS" ]; then
@@ -145,7 +145,7 @@ jobs:
         if: env.SKIP != '1'
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
-          EXPECTED=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
+          EXPECTED=$(grep -m1 '^version = ' ../Cargo.toml | cut -d'"' -f2)
           echo "package=$PKG_VERSION workspace=$EXPECTED"
           test "$PKG_VERSION" = "$EXPECTED" || {
             echo "::error::npm version $PKG_VERSION does not match the workspace version $EXPECTED (version law: {enginesemver} with patch = runtime)";
