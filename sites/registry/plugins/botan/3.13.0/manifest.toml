@@ -11,9 +11,9 @@
 # [artifact] form is not used for this release.
 #
 # SIGNATURE PENDING: the detached publisher signature has not been added
-# yet (publisher-key step deferred by the owner, 2026-11-11). This
-# manifest MUST NOT be trusted until sigs/ contains the publisher
-# signature.
+# yet (publisher-key onboarding done 2026-12-11; the sig itself needs the
+# key holder's passphrase). This manifest MUST NOT be trusted until sigs/
+# contains the publisher signature.
 
 [plugin]
 name = "botan"

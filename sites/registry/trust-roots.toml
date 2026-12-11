@@ -18,13 +18,15 @@ min-signatures = 1
 # the key in publishers/<name>.asc. The fingerprint is the canonical
 # identifier; the .asc file is the key material.
 #
-# PLACEHOLDER fingerprints below. Real fingerprints will be filled in
-# during publisher onboarding after out-of-band verification.
+# ribose is onboarded: the fingerprint below is the publisher's long-term
+# key (verified against the long-standing Ribose key id 0x3CAE9E21325CA02C).
+# Remaining entries are PLACEHOLDER fingerprints to be filled in during
+# publisher onboarding.
 
 [[publisher]]
 name = "ribose"
-key-id = "0x0000000000000000"
-fingerprint = "0000 0000 0000 0000 0000  0000 0000 0000 0000 0000"
+key-id = "0x3CAE9E21325CA02C"
+fingerprint = "56AB EA87 6235 D250 D56F  97AE 3CAE 9E21 325C A02C"
 key-url = "/publishers/ribose.asc"
 
 [[publisher]]
