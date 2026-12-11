@@ -55,6 +55,8 @@ jiff = { version = "1.1", features = ["serde"] }
 hex = "0.4"
 ed25519-dalek = "3"
 p256 = { version = "0.14", features = ["ecdsa", "pem", "arithmetic"] }
+p384 = { version = "0.14", features = ["ecdsa"] }
+p521 = { version = "0.14", features = ["ecdsa"] }
 
 [package.metadata.maturin]
 python-source = "python"
