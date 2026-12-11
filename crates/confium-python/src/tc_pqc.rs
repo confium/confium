@@ -134,14 +134,16 @@ fn mldsa_verify<P: MlDsaParams>(
         ))
     })?;
     let vk = VerifyingKey::<P>::decode(&pk_enc);
-    let sig_enc: EncodedSignature<P> = signature.try_into().map_err(|_| {
-        pyo3::exceptions::PyValueError::new_err(format!(
-            "signature has the wrong length for this parameter set (got {})",
-            signature.len()
-        ))
-    })?;
-    let sig = Signature::<P>::decode(&sig_enc)
-        .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("signature failed to decode"))?;
+    // Malformed signature length is a REJECTION (the verify contract
+    // returns False for bad signatures), not a caller error.
+    let Ok(sig_enc): Result<EncodedSignature<P>, _> = signature.try_into() else {
+        return Ok(false);
+    };
+    // Undecodable signature bytes are a REJECTION per the verify
+    // contract (same as a wrong-length signature).
+    let Some(sig) = Signature::<P>::decode(&sig_enc) else {
+        return Ok(false);
+    };
     Ok(vk.verify_with_context(message, &[], &sig))
 }
 

@@ -3,6 +3,41 @@
 version = 4
 
 [[package]]
+name = "aead"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"
+dependencies = [
+ "crypto-common 0.2.2",
+ "inout",
+]
+
+[[package]]
+name = "aes"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8eb277bec05f56a0e0591f155a484cbd0f4f07ff2905051a48c72f004f7ed58"
+dependencies = [
+ "cipher",
+ "cpubits",
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
+name = "aes-gcm"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ctutils",
+ "ghash",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -45,6 +80,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 
 [[package]]
+name = "cipher"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
+dependencies = [
+ "block-buffer 0.12.1",
+ "crypto-common 0.2.2",
+ "inout",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -52,14 +98,14 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "confium-attributes"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "confium-composite"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "ed25519-dalek",
  "ed448-goldilocks",
@@ -77,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "confium-deployment"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "confium-signatif",
  "hex",
@@ -90,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pki"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "data-encoding",
  "der",
@@ -124,6 +170,8 @@ dependencies = [
  "jiff",
  "ml-dsa",
  "p256",
+ "p384",
+ "p521",
  "pyo3",
  "serde_json",
  "sha2 0.10.9",
@@ -133,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signatif"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "base64ct",
  "confium-composite",
@@ -151,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "confium-tc-core",
  "hmac",
@@ -171,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-cmp20"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "confium-tc",
  "ecdsa",
@@ -190,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-core"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "getrandom 0.4.3",
  "hex",
@@ -210,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-elgamal-p256"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "getrandom 0.4.3",
  "p256",
@@ -222,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-p256"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "elliptic-curve",
  "getrandom 0.4.3",
@@ -234,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-gg18"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "confium-tc",
  "crypto-bigint",
@@ -248,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-dsa"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.3",
@@ -262,13 +310,15 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-kem"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
+ "aes-gcm",
  "confium-tc",
  "getrandom 0.4.3",
  "inventory",
  "ml-kem",
  "serde",
+ "sha3",
  "shake",
  "thiserror",
  "zeroize",
@@ -276,10 +326,12 @@ dependencies = [
 
 [[package]]
 name = "confium-transparency"
-version = "0.10.4"
+version = "0.10.6"
 dependencies = [
+ "ed25519-dalek",
  "hex",
  "jiff",
+ "rand_core 0.6.4",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -352,6 +404,15 @@ dependencies = [
  "getrandom 0.4.3",
  "hybrid-array",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "ctr"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
+dependencies = [
+ "cipher",
 ]
 
 [[package]]
@@ -586,6 +647,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ghash"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
+dependencies = [
+ "polyval",
+]
+
+[[package]]
 name = "group"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -643,6 +713,15 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown",
+]
+
+[[package]]
+name = "inout"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
+dependencies = [
+ "hybrid-array",
 ]
 
 [[package]]
@@ -888,6 +967,17 @@ checksum = "451913da69c775a56034ea8d9003d27ee8948e12443eae7c038ba100a4f21cb7"
 dependencies = [
  "der",
  "spki",
+]
+
+[[package]]
+name = "polyval"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
+dependencies = [
+ "cpubits",
+ "cpufeatures 0.3.1",
+ "universal-hash",
 ]
 
 [[package]]
@@ -1393,6 +1483,16 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "universal-hash"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
+dependencies = [
+ "crypto-common 0.2.2",
+ "ctutils",
+]
 
 [[package]]
 name = "version_check"

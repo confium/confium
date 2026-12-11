@@ -315,6 +315,58 @@ impl PyCmp20 {
         })?;
         Ok(PyBytes::new(py, &sig))
     }
+
+    /// Verify a raw `(r, s)` threshold-ECDSA signature against the
+    /// SEC1-encoded joint public key. `curve` is `"P-256"`/`"P-384"`/
+    /// `"P-521"` (case-insensitive). Returns `False` — not an error —
+    /// on a bad signature.
+    #[staticmethod]
+    #[pyo3(signature = (public_key, message, signature, curve))]
+    fn verify(
+        public_key: &Bound<'_, PyAny>,
+        message: &Bound<'_, PyAny>,
+        signature: &Bound<'_, PyAny>,
+        curve: &str,
+    ) -> PyResult<bool> {
+        let pk = bytes_arg_to_vec(public_key)?;
+        let msg = bytes_arg_to_vec(message)?;
+        let sig = bytes_arg_to_vec(signature)?;
+        match curve.trim().to_ascii_uppercase().as_str() {
+            "P-256" | "P256" => {
+                let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(&pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = p256::ecdsa::Signature::from_slice(&sig) else {
+                    return Ok(false);
+                };
+                use p256::ecdsa::signature::Verifier as _;
+                Ok(vk.verify(&msg, &sig).is_ok())
+            }
+            "P-384" | "P384" => {
+                let Ok(vk) = p384::ecdsa::VerifyingKey::from_sec1_bytes(&pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = p384::ecdsa::Signature::from_slice(&sig) else {
+                    return Ok(false);
+                };
+                use p384::ecdsa::signature::Verifier as _;
+                Ok(vk.verify(&msg, &sig).is_ok())
+            }
+            "P-521" | "P521" => {
+                let Ok(vk) = p521::ecdsa::VerifyingKey::from_sec1_bytes(&pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = p521::ecdsa::Signature::from_slice(&sig) else {
+                    return Ok(false);
+                };
+                use p521::ecdsa::signature::Verifier as _;
+                Ok(vk.verify(&msg, &sig).is_ok())
+            }
+            other => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "unknown curve {other:?}: expected P-256, P-384, or P-521"
+            ))),
+        }
+    }
 }
 
 /// GG18 in-process threshold-ECDSA over P-256.
