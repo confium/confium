@@ -7,6 +7,10 @@ extend-exclude = [
     ".git/",
     "cpp-tests/",
     "cmake/",
+    # ASCII-armored PGP publisher keys and detached signatures: base64
+    # bodies are key material, not prose.
+    "sites/registry/publishers/",
+    "sites/registry/plugins/**/sigs/",
     # Local-only planning files — never committed, often contain
     # domain shorthand ("OT", "mis-issuance") that typos flags.
     "TODO.completion/",
