@@ -121,17 +121,14 @@ jobs:
 
       # Version law (owner, 2026-12-11): npm has 3 semver slots, so the
       # patch slot carries the runtime version — the workspace version
-      # verbatim.
-      - name: Enforce the version law
+      # verbatim. Derived from the workspace at publish time so the
+      # committed literal cannot rot between releases.
+      - name: Apply the version law
         working-directory: crates/confium-node
         run: |
-          PKG=$(node -p "require('./package.json').version")
           WS=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
-          echo "package=$PKG workspace=$WS"
-          test "$PKG" = "$WS" || {
-            echo "::error::npm version $PKG does not match the workspace version $WS";
-            exit 1;
-          }
+          npm version "$WS" --no-git-tag-version
+          echo "npm version set to $WS (workspace)" 
 
       - name: Smoke — load each binary shape
         working-directory: crates/confium-node
