@@ -523,17 +523,12 @@ mod tests {
 
         let server = std::thread::spawn(move || {
             let mut t = listener.accept().expect("accept");
-            let mut got = Vec::new();
-            let mut buf = [0u8; 65_536];
-            loop {
-                let n = t.recv(&mut buf).expect("recv");
-                got.extend_from_slice(&buf[..n]);
-                if got.len() >= expected.len() {
-                    break;
-                }
-            }
-            got.truncate(expected.len());
-            assert_eq!(got, expected);
+            // Transport contract: one send is one recv payload, so the
+            // buffer must hold the whole 200 KB message.
+            let mut buf = vec![0u8; expected.len() + 1];
+            let n = t.recv(&mut buf).expect("recv");
+            assert_eq!(n, expected.len());
+            assert_eq!(&buf[..n], &expected[..]);
         });
 
         let mut client =
