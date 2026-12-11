@@ -26,14 +26,14 @@
 
 pub mod dispatch;
 
-pub use dispatch::implemented_names;
-pub use dispatch::lookup;
-pub use dispatch::sign;
-pub use dispatch::verify;
 pub use dispatch::AlgorithmEntry;
 pub use dispatch::ProviderError;
 pub use dispatch::REGISTRY;
 pub use dispatch::ThresholdKey;
+pub use dispatch::implemented_names;
+pub use dispatch::lookup;
+pub use dispatch::sign;
+pub use dispatch::verify;
 
 use serde::{Deserialize, Serialize};
 
