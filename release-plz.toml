@@ -8,8 +8,11 @@
 # to crates.io only. Tag/release creation can be enabled later if desired.
 git_release_enable = false
 
-# Update dependencies with `cargo update` as part of release PRs
-dependencies_update = true
+# Dependency updates inside release PRs are disabled: the phase runs a
+# fresh `cargo update`, and with every published rnp-rs version yanked
+# on crates.io that resolution aborts the whole release (issue #449).
+# The committed lockfile remains the resolution releases build from.
+dependencies_update = false
 
 # Allow PRs to be created from the release-plz bot
 allow_dirty = false
