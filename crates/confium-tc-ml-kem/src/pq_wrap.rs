@@ -1,7 +1,7 @@
 //! ML-KEM-wrapped share envelopes — post-quantum confidentiality for
 //! threshold shares at rest and in transit (issue #389).
 //!
-//! A [`ShareEnvelope`](confium_tc::share_envelope::ShareEnvelope) carries
+//! A [`ShareEnvelope`] carries
 //! only an HMAC integrity tag: anyone holding the bytes can read the
 //! share. This module adds a wrap layer that encrypts the serialized
 //! envelope once per recipient under a fresh FIPS 203 ML-KEM
