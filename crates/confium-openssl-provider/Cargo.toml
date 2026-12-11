@@ -20,6 +20,26 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 serde = { workspace = true }
+thiserror = { workspace = true }
+# The safe dispatch layer behind the provider FFI: threshold signing
+# and standard verification for the implemented algorithm subset.
+confium-tc-cmp20 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+p256 = { workspace = true, features = ["ecdsa"] }
+p384 = { workspace = true, features = ["ecdsa"] }
+p521 = { workspace = true, features = ["ecdsa"] }
+
+[package.metadata.cargo-machete]
+# Scheme crates are exercised by dispatch.rs and the corpus test.
+ignored = ["confium-tc-cmp20", "confium-tc-ml-dsa", "ml-dsa", "p256", "p384", "p521"]
 
 [lib]
 crate-type = ["rlib"]
+
+[dev-dependencies]
+confium-conformance = { path = "../confium-conformance" }
+confium-tc-cmp20 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+hex = { workspace = true }
