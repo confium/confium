@@ -105,6 +105,7 @@ pub mod hash;
 pub mod inprocess;
 pub mod kem;
 pub mod params;
+pub mod pq_wrap;
 pub mod scheme;
 pub mod session;
 pub mod shamir;

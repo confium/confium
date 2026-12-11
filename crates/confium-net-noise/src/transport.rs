@@ -41,7 +41,8 @@ const MAX_HANDSHAKE_LEN: u32 = 65535;
 const MAX_CHUNK: usize = 60_000;
 
 /// Parsed `noise://` URL parameters.
-pub(crate) struct NoiseParams {
+#[derive(Clone)]
+pub struct NoiseParams {
     pub addr: SocketAddr,
     /// Provisioned local static key (`key=<hex>`); ephemeral if absent.
     pub local_key: Option<NoiseIdentity>,
@@ -127,13 +128,13 @@ pub(crate) fn parse_url(url: &Url) -> Result<NoiseParams> {
 
 // ---- framing ---------------------------------------------------------
 
-fn write_frame<W: Write>(w: &mut W, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_frame<W: Write>(w: &mut W, data: &[u8]) -> std::io::Result<()> {
     w.write_all(&(data.len() as u32).to_be_bytes())?;
     w.write_all(data)?;
     w.flush()
 }
 
-fn read_frame<R: Read>(r: &mut R, max: u32) -> std::io::Result<Option<Vec<u8>>> {
+pub(crate) fn read_frame<R: Read>(r: &mut R, max: u32) -> std::io::Result<Option<Vec<u8>>> {
     let mut prefix = [0u8; 4];
     if !fill(r, &mut prefix)? {
         return Ok(None);
@@ -183,7 +184,7 @@ fn eof() -> std::io::Error {
 
 /// Run the Noise_XX handshake over a connected byte stream. Returns
 /// the established session state and the remote static public key.
-fn handshake<S: Read + Write>(
+pub(crate) fn handshake<S: Read + Write>(
     stream: &mut S,
     identity: &NoiseIdentity,
     initiator: bool,

@@ -22,14 +22,20 @@
 //! # Schemes
 //!
 //! - `noise` — Noise_XX over TCP.
+//! - `hybrid` — Noise_XX authentication with a post-quantum ML-KEM-768
+//!   outer confidentiality layer (issue #389); see [`hybrid`].
 
 #![forbid(unsafe_code)]
 
+pub mod hybrid;
 pub mod keys;
 pub mod kind;
 pub mod transport;
 
+pub use hybrid::HybridListener;
+pub use hybrid::HybridTransport;
 pub use keys::NoiseIdentity;
+pub use kind::HybridTransportKind;
 pub use kind::NoiseTransportKind;
 pub use transport::NoiseListener;
 pub use transport::NoiseTransport;
@@ -37,3 +43,4 @@ pub use transport::NoiseTransport;
 use confium_net::register_transport;
 
 register_transport!(NoiseTransportKind);
+register_transport!(HybridTransportKind);
