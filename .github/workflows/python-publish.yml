@@ -13,6 +13,16 @@ name: python-publish
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+  # release-plz pushes tags with the Actions token, and token-pushed
+  # tag events never trigger workflows (GitHub's recursion rule) — the
+  # `v*` tag trigger never fired. Chain off the Release workflow's
+  # successful completion like the npm publishes; the guard in the
+  # publish job skips releases that did not change the binding.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -70,6 +80,9 @@ jobs:
     needs: [sdist, wheels]
     runs-on: ubuntu-latest
     environment: pypi
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
     permissions:
       # PyPI trusted publishing exchanges this repository's OIDC token
       # for an upload credential — no API token anywhere.
@@ -80,7 +93,19 @@ jobs:
           pattern: '{sdist,wheels-*}'
           path: dist
           merge-multiple: true
+      # Already-published guard: skip when PyPI already carries this
+      # binding version (releases that did not change crates/confium-python).
+      - name: Skip when this version is already on PyPI
+        run: |
+          VERSION=$(grep -m1 '^version = ' crates/confium-python/pyproject.toml | cut -d'"' -f2)
+          PUBLISHED=$(curl -fsSL "https://pypi.org/pypi/confium/json" | python3 -c "import sys,json; print(json.load(sys.stdin)['info']['version'])" 2>/dev/null || echo "none")
+          echo "binding=$VERSION pypi=$PUBLISHED"
+          if [ "$PUBLISHED" = "$VERSION" ]; then
+            echo "::notice::confium==$VERSION is already on PyPI; skipping."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
       - name: Publish
+        if: env.SKIP != '1'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist
