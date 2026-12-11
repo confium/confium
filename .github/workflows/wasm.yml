@@ -31,6 +31,12 @@ on:
       - "confium-wasm-v*.*.*"
       - "v*.*.*"
   workflow_dispatch:
+  # See node-publish.yml: token-pushed tags cannot trigger workflows,
+  # so the publish chains off the Release workflow's completion.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -118,7 +124,19 @@ jobs:
       # patch slot carries the runtime version — the workspace version
       # verbatim (`0.10.6`). wasm-pack stamps pkg/ from the crate
       # version, which IS the workspace version.
+      - name: Skip when this version is already on npm
+        working-directory: pkg/
+        run: |
+          WS=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
+          PUBLISHED=$(npm view @confium/confium-wasm version 2>/dev/null || echo "none")
+          echo "workspace=$WS npm=$PUBLISHED"
+          if [ "$PUBLISHED" = "$WS" ]; then
+            echo "::notice::@confium/confium-wasm@$WS is already on npm; skipping."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Publish to npm
+        if: env.SKIP != '1'
         run: |
           PKG_VERSION=$(node -p "require('./package.json').version")
           EXPECTED=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)

@@ -18,6 +18,15 @@ on:
     tags:
       - "confium-node-v*.*.*"
   workflow_dispatch:
+  # release-plz pushes tags with the Actions token, and token-pushed
+  # tags never trigger workflows (GitHub's recursion rule) — so the
+  # binding publishes chain off the Release workflow's completion
+  # instead. The version guards below skip releases that did not
+  # change this package.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -29,6 +38,9 @@ jobs:
   build:
     name: binary — ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +137,18 @@ jobs:
         working-directory: crates/confium-node
         run: node --test test/ 2>/dev/null || echo "no tests present; loader smoke only"
 
+      - name: Skip when this version is already on npm
+        working-directory: crates/confium-node
+        run: |
+          WS=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
+          PUBLISHED=$(npm view @confium/confium-node version 2>/dev/null || echo "none")
+          echo "workspace=$WS npm=$PUBLISHED"
+          if [ "$PUBLISHED" = "$WS" ]; then
+            echo "::notice::@confium/confium-node@$WS is already on npm; skipping (release did not change this package)."
+            echo "SKIP=1" >> "$GITHUB_ENV"
+          fi
+
       - name: Publish
+        if: env.SKIP != '1'
         working-directory: crates/confium-node
         run: npm publish --access public
