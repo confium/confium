@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "generator": "generate-conformance-fixtures 0.10.6",
+  "scheme": "CMP20-ECDSA-P384",
+  "public_key_hex": "02386e767ea5cb716c9cd620ff7342129c892a6fccefe612140c80bff59e943468019dda16e5079b0c1d9001d23a624b6d",
+  "cases": [
+    {
+      "name": "valid",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "b08c2c2c0565d0b1f8d41ba7657fb0e63ffa6216acf8899bce262a7db11c34eafef7632322bbb8cca90779bd4f01f36a119047c3d491128322e7aa37906b31a485ba41cec35792d78b9a1158173be59b34bca8e28c79a1be8f771ba7d69880d4",
+      "verdict": true
+    },
+    {
+      "name": "tampered-message",
+      "message_hex": "626f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "b08c2c2c0565d0b1f8d41ba7657fb0e63ffa6216acf8899bce262a7db11c34eafef7632322bbb8cca90779bd4f01f36a119047c3d491128322e7aa37906b31a485ba41cec35792d78b9a1158173be59b34bca8e28c79a1be8f771ba7d69880d4",
+      "verdict": false
+    },
+    {
+      "name": "tampered-signature",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "b08c2c2c0565d0b1f8d41ba7657fb0e63ffa6216acf8899bce262a7db11c34eafef7632322bbb8cca90779bd4f01f36a119047c3d491128322e7aa37906b31a485ba41cec35792d78b9a1158173be59b34bca8e28c79a1be8f771ba7d69880d5",
+      "verdict": false
+    },
+    {
+      "name": "truncated-signature",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "b08c2c2c0565d0b1f8d41ba7657fb0e63ffa6216acf8899bce262a7db11c34eafef7632322bbb8cca90779bd4f01f36a119047c3d491128322e7aa37906b31a485ba41cec35792d78b9a1158173be59b34bca8e28c79a1be8f771ba7d69880",
+      "verdict": false
+    }
+  ]
+}

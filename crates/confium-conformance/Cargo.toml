@@ -1,0 +1,32 @@
+[package]
+name = "confium-conformance"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+publish = false
+description = "Cross-language conformance corpus for Confium bindings — versioned fixtures every binding must replay"
+
+[dependencies]
+# The library itself is light; the generator binary and the Rust
+# runner exercise every scheme crate, so they are regular deps.
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+confium-tc-cmp20 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+p256 = { workspace = true, features = ["ecdsa"] }
+p384 = { workspace = true, features = ["ecdsa"] }
+p521 = { workspace = true, features = ["ecdsa"] }
+hex = { workspace = true }
+
+[package.metadata.cargo-machete]
+# Scheme crates are exercised by the generator bin and tests only.
+ignored = ["confium-tc-cmp20", "confium-tc-ml-dsa", "ml-dsa", "p256", "p384", "p521", "hex"]
+
+[[bin]]
+name = "generate-conformance-fixtures"
+path = "src/bin/generate.rs"
