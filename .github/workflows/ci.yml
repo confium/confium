@@ -74,13 +74,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Generate Cargo.lock
-        run: cargo generate-lockfile
+      # Audit the committed Cargo.lock directly. The previous
+      # `cargo generate-lockfile` step re-resolved every dependency
+      # against the crates.io index, and with every published rnp-rs
+      # version currently yanked that resolution fails before any
+      # advisory check runs. The committed lockfile is the artifact
+      # releases build from, so auditing it is both the fix and the
+      # more honest target. (The rustsec/audit-check action's
+      # code-scanning alert posting is dropped; the build gate
+      # semantics are unchanged.)
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
 
       - name: Run cargo-audit
-        uses: rustsec/audit-check@v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+        run: cargo audit
 
       - name: Install cargo-deny
         uses: taiki-e/install-action@v2
