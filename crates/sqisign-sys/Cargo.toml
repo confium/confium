@@ -1,11 +1,11 @@
 [package]
 name = "sqisign-sys"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-authors.workspace = true
-license.workspace = true
-homepage.workspace = true
+version = "0.10.6"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Ribose Open <open.source@ribose.com>"]
+license = "BSD-2-Clause"
+homepage = "https://www.confium.org/"
 publish = false
 links = "sqisign"
 description = "Verify-only FFI bindings to the SQIsign NIST Round 3 reference implementation"
@@ -15,7 +15,12 @@ build = "build.rs"
 crate-type = ["rlib"]
 
 [build-dependencies]
-cc = { workspace = true }
+cc = "1"
 
 [dependencies]
-thiserror = { workspace = true }
+thiserror = "2"
+
+# Standalone workspace root: excluded from the parent workspace (see
+# the root manifest exclude list); prevents ancestor-workspace
+# resolution errors for nested checkouts.
+[workspace]

@@ -24,6 +24,17 @@
 //! The `sqisign`/`mayo` crates found on crates.io are unmaintained
 //! (2022/2023, pre-on-ramp versions) and were not used.
 //!
+//! # Platform support
+//!
+//! The vendored reference C targets POSIX toolchains (the upstream
+//! submissions are Linux/GCC reference code and are not MSVC-clean),
+//! so the `sqisign` and `mayo` features require a GCC/Clang
+//! environment; `faest` is pure Rust and has no such restriction.
+//! The underlying `-sys` crates therefore live outside the workspace
+//! (excluded in the root manifest) and are compiled only when the
+//! `onramp` umbrella feature is requested. CI runs the
+//! `--features onramp` KAT suite on Linux and macOS runners.
+//!
 //! # Object identifiers (OIDs)
 //!
 //! NIST CSOR has **not** assigned algorithm OIDs to any on-ramp
