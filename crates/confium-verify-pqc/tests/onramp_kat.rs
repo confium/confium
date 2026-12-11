@@ -12,6 +12,11 @@
 //! format), while FAEST `sm` values are `message || signature` (the
 //! submission's KAT convention). Both are asserted against the `msg`
 //! field before verification.
+//!
+//! These tests drive the vendored reference C / `faest` backends and
+//! only run under `--features onramp` (the -sys crates live outside
+//! the workspace; their C is not MSVC-clean).
+#![cfg(feature = "onramp")]
 
 use std::fs;
 use std::path::Path;

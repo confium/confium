@@ -35,7 +35,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 hex = { workspace = true }
-# Self dev-dependency: exercises the full `onramp` surface in this
-# crate's own tests, so a plain `cargo test -p confium-verify-pqc`
-# compiles every scheme.
-confium-verify-pqc = { path = ".", features = ["onramp"] }
+# The onramp backends are exercised by tests/onramp_kat.rs under
+# `cargo test -p confium-verify-pqc --features onramp` (CI: POSIX
+# runners only). A plain test run stays on the default features so
+# the MSVC-incompatible reference C is never compiled by accident.

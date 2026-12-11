@@ -84,9 +84,16 @@ members = [
     "crates/confium-keyless",
     "crates/confium-verify",
     # NIST on-ramp Round 3 verify-only support (issue #419).
+    "crates/confium-verify-pqc",
+]
+exclude = [
+    # The vendored NIST reference C in these crates does not compile
+    # under MSVC (missing stdint.h includes, GCC-isms), which would
+    # fail the default `cargo build --workspace` on Windows CI. They
+    # stay reachable as path dependencies of confium-verify-pqc's
+    # `onramp` feature, exercised on POSIX toolchains in CI.
     "crates/sqisign-sys",
     "crates/mayo-sys",
-    "crates/confium-verify-pqc",
 ]
 
 [workspace.package]

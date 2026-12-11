@@ -254,6 +254,12 @@ jobs:
       - name: Run tests (post-quantum features)
         run: cargo test -p confium-composite --all-features --verbose && cargo test -p confium-composite --features pq --verbose && cargo test -p confium-composite --features pq-slh --verbose && cargo test -p confium-signatif --features barcode --verbose
 
+      - name: Run tests (NIST on-ramp KATs)
+        # The vendored MAYO/SQIsign reference C is not MSVC-clean, so
+        # the on-ramp backends are exercised on POSIX runners only.
+        if: runner.os != 'Windows'
+        run: cargo test -p confium-verify-pqc --features onramp --verbose
+
   # ============================================================================
   # C++ Binding Tests
   # ============================================================================
