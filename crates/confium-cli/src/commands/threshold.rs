@@ -6,7 +6,8 @@
 
 use crate::cli::{
     ThresholdCommand, ThresholdDkgArgs, ThresholdDoctorArgs, ThresholdMigrateSharesArgs,
-    ThresholdProfilesArgs, ThresholdRefreshArgs, ThresholdSignArgs,
+    ThresholdProfileKeygenArgs, ThresholdProfileSignArgs, ThresholdProfilesArgs,
+    ThresholdRefreshArgs, ThresholdSignArgs, ThresholdVerifyArgs,
 };
 use confium_threshold::profile::{self, Capabilities, Scheme};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,9 @@ pub fn run(cmd: ThresholdCommand) {
         ThresholdCommand::MigrateShares(args) => migrate_shares(args),
         ThresholdCommand::Profiles(args) => profiles(args),
         ThresholdCommand::Doctor(args) => doctor(args),
+        ThresholdCommand::Keygen(args) => profile_keygen(args),
+        ThresholdCommand::ProfileSign(args) => profile_sign(args),
+        ThresholdCommand::Verify(args) => profile_verify(args),
     };
     if let Err(e) = result {
         eprintln!("confium threshold: {e}");
@@ -277,6 +281,157 @@ fn doctor(args: ThresholdDoctorArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// Resolve the CMP20 curve parameters for a classical profile.
+fn cmp20_curve(profile_name: &str) -> Result<(), String> {
+    match profile_name {
+        "classical-128" | "classical-192" | "classical-256" => Ok(()),
+        "pqc-128" | "pqc-192" | "pqc-256" | "hybrid-128" | "hybrid-192" | "hybrid-256" => {
+            let p = profile::find(profile_name).expect("profile known");
+            Err(format!(
+                "profile {profile_name} selects {}: use `confium ceremony split --scheme {}` for dealer shares; threshold keygen/sign over this profile is not wired into the CLI yet",
+                p.scheme.label(),
+                p.scheme.label()
+            ))
+        }
+        "rnp-release" => Err(
+            "profile rnp-release is the RNP OpenPGP verify surface; use `confium verify` or the OpenPGP commands"
+                .into(),
+        ),
+        other => match profile::find(other) {
+            Some(_) => Err(format!(
+                "profile {other} has no CLI backend yet; supported for keygen/sign/verify: classical-128/192/256"
+            )),
+            None => Err(format!("unknown profile: {other}")),
+        },
+    }
+}
+
+fn cmp20_keygen(
+    profile_name: &str,
+    threshold: u32,
+    parties: usize,
+) -> Result<confium_tc_cmp20::inprocess::KeygenOutput, String> {
+    let out = match profile_name {
+        "classical-128" => confium_tc_cmp20::inprocess::keygen(threshold, parties),
+        "classical-192" => confium_tc_cmp20::inprocess::keygen_p384(threshold, parties),
+        "classical-256" => confium_tc_cmp20::inprocess::keygen_p521(threshold, parties),
+        _ => unreachable!("cmp20_curve checked"),
+    };
+    out.map_err(|e| format!("cmp20 keygen: {e}"))
+}
+
+fn cmp20_sign(
+    profile_name: &str,
+    shares: &[Vec<u8>],
+    threshold: u32,
+    message: &[u8],
+) -> Result<Vec<u8>, String> {
+    let out = match profile_name {
+        "classical-128" => confium_tc_cmp20::inprocess::sign(shares, threshold, message),
+        "classical-192" => confium_tc_cmp20::inprocess::sign_p384(shares, threshold, message),
+        "classical-256" => confium_tc_cmp20::inprocess::sign_p521(shares, threshold, message),
+        _ => unreachable!("cmp20_curve checked"),
+    };
+    out.map_err(|e| format!("cmp20 sign: {e}"))
+}
+
+fn write_out(out: &Option<std::path::PathBuf>, text: &str) -> Result<(), String> {
+    match out {
+        Some(path) => {
+            std::fs::write(path, text).map_err(|e| format!("write {}: {e}", path.display()))
+        }
+        None => {
+            println!("{text}");
+            Ok(())
+        }
+    }
+}
+
+fn read_message_hex(hex_str: &str) -> Result<Vec<u8>, String> {
+    hex::decode(hex_str.trim()).map_err(|e| format!("message hex: {e}"))
+}
+
+fn profile_keygen(args: ThresholdProfileKeygenArgs) -> Result<(), String> {
+    cmp20_curve(&args.profile)?;
+    if args.threshold == 0 || args.threshold as usize > args.parties {
+        return Err(format!(
+            "threshold must be in 1..={} (got {})",
+            args.parties, args.threshold
+        ));
+    }
+    let keygen = cmp20_keygen(&args.profile, args.threshold, args.parties)?;
+    let envelope = ShareEnvelope {
+        scheme: args.profile.clone(),
+        threshold: args.threshold,
+        party_count: args.parties as u32,
+        public_key: hex::encode(&keygen.public_key),
+        shares: keygen.shares.iter().map(hex::encode).collect(),
+    };
+    let json = serde_json::to_string_pretty(&envelope).map_err(|e| format!("serialize: {e}"))?;
+    write_out(&args.out, &json)
+}
+
+fn profile_sign(args: ThresholdProfileSignArgs) -> Result<(), String> {
+    cmp20_curve(&args.profile)?;
+    let envelope: ShareEnvelope = serde_json::from_str(
+        &std::fs::read_to_string(&args.shares)
+            .map_err(|e| format!("read {}: {e}", args.shares.display()))?,
+    )
+    .map_err(|e| format!("parse share envelope: {e}"))?;
+    if envelope.scheme != args.profile {
+        return Err(format!(
+            "share envelope was produced for profile {}, not {}",
+            envelope.scheme, args.profile
+        ));
+    }
+    let share_blobs: Vec<Vec<u8>> = envelope
+        .shares
+        .iter()
+        .map(|s| hex::decode(s).map_err(|e| format!("share hex: {e}")))
+        .collect::<Result<_, _>>()?;
+    let message = read_message_hex(&args.message)?;
+    let signature = cmp20_sign(&args.profile, &share_blobs, envelope.threshold, &message)?;
+    write_out(&args.out, &hex::encode(signature))
+}
+
+fn profile_verify(args: ThresholdVerifyArgs) -> Result<(), String> {
+    let public_key = hex::decode(&args.public_key).map_err(|e| format!("public key hex: {e}"))?;
+    let message = read_message_hex(&args.message)?;
+    let signature = hex::decode(&args.signature).map_err(|e| format!("signature hex: {e}"))?;
+    let ok = match args.profile.as_str() {
+        "classical-128" => {
+            let vk = p256::ecdsa::VerifyingKey::from_sec1_bytes(&public_key)
+                .map_err(|e| format!("public key: {e}"))?;
+            let sig = p256::ecdsa::Signature::from_slice(&signature)
+                .map_err(|e| format!("signature: {e}"))?;
+            use p256::ecdsa::signature::Verifier as _;
+            vk.verify(&message, &sig).is_ok()
+        }
+        "classical-192" => {
+            let vk = p384::ecdsa::VerifyingKey::from_sec1_bytes(&public_key)
+                .map_err(|e| format!("public key: {e}"))?;
+            let sig = p384::ecdsa::Signature::from_slice(&signature)
+                .map_err(|e| format!("signature: {e}"))?;
+            use p384::ecdsa::signature::Verifier as _;
+            vk.verify(&message, &sig).is_ok()
+        }
+        "classical-256" => {
+            let vk = p521::ecdsa::VerifyingKey::from_sec1_bytes(&public_key)
+                .map_err(|e| format!("public key: {e}"))?;
+            let sig = p521::ecdsa::Signature::from_slice(&signature)
+                .map_err(|e| format!("signature: {e}"))?;
+            use p521::ecdsa::signature::Verifier as _;
+            vk.verify(&message, &sig).is_ok()
+        }
+        other => return Err(cmp20_curve(other).unwrap_err()),
+    };
+    println!("{}", if ok { "valid" } else { "invalid" });
+    if !ok {
+        std::process::exit(2);
+    }
+    Ok(())
+}
+
 fn refresh(args: ThresholdRefreshArgs) -> Result<(), String> {
     let shares_json = std::fs::read_to_string(&args.shares)
         .map_err(|e| format!("read {}: {e}", args.shares.display()))?;
@@ -425,4 +580,63 @@ fn print_version() {
     println!("  docs:    https://www.confium.org/threshold/");
     println!("  specs:   https://www.confium.org/specs/PRODUCTS");
     println!("  quickstart: https://www.confium.org/threshold/quickstart/");
+}
+
+#[cfg(test)]
+mod profile_verb_tests {
+    use super::*;
+
+    fn round_trip(profile: &str) {
+        let keygen = cmp20_keygen(profile, 2, 3).expect("keygen");
+        let envelope = ShareEnvelope {
+            scheme: profile.to_string(),
+            threshold: 2,
+            party_count: 3,
+            public_key: hex::encode(&keygen.public_key),
+            shares: keygen.shares.iter().map(hex::encode).collect(),
+        };
+        let message = b"profile verb round trip";
+        let signature = cmp20_sign(profile, &keygen.shares[..2], 2, message).expect("sign");
+
+        let ok = match profile {
+            "classical-128" => {
+                let vk =
+                    p256::ecdsa::VerifyingKey::from_sec1_bytes(&keygen.public_key).expect("vk");
+                let sig = p256::ecdsa::Signature::from_slice(&signature).expect("sig");
+                use p256::ecdsa::signature::Verifier as _;
+                vk.verify(message, &sig).is_ok()
+            }
+            "classical-192" => {
+                let vk =
+                    p384::ecdsa::VerifyingKey::from_sec1_bytes(&keygen.public_key).expect("vk");
+                let sig = p384::ecdsa::Signature::from_slice(&signature).expect("sig");
+                use p384::ecdsa::signature::Verifier as _;
+                vk.verify(message, &sig).is_ok()
+            }
+            "classical-256" => {
+                let vk =
+                    p521::ecdsa::VerifyingKey::from_sec1_bytes(&keygen.public_key).expect("vk");
+                let sig = p521::ecdsa::Signature::from_slice(&signature).expect("sig");
+                use p521::ecdsa::signature::Verifier as _;
+                vk.verify(message, &sig).is_ok()
+            }
+            _ => unreachable!(),
+        };
+        assert!(ok, "{profile}: signature must verify");
+        assert_eq!(envelope.shares.len(), 3);
+    }
+
+    #[test]
+    fn classical_profiles_round_trip() {
+        for profile in ["classical-128", "classical-192", "classical-256"] {
+            round_trip(profile);
+        }
+    }
+
+    #[test]
+    fn pqc_profiles_name_the_working_path() {
+        let err = cmp20_curve("pqc-192").unwrap_err();
+        assert!(err.contains("confium ceremony split"), "{err}");
+        assert!(cmp20_curve("nope").unwrap_err().contains("unknown profile"));
+    }
 }
