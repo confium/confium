@@ -40,7 +40,7 @@ jobs:
           working-directory: crates/confium-python
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v8
+      - uses: actions/upload-artifact@v4
         with:
           name: sdist
           path: crates/confium-python/dist/*.tar.gz
@@ -70,7 +70,7 @@ jobs:
           target: ${{ matrix.target }}
           args: --release --out dist
           manylinux: auto
-      - uses: actions/upload-artifact@v8
+      - uses: actions/upload-artifact@v4
         with:
           name: wheels-${{ matrix.target }}
           path: crates/confium-python/dist/*.whl
@@ -88,7 +88,7 @@ jobs:
       # for an upload credential — no API token anywhere.
       id-token: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v4
         with:
           pattern: '{sdist,wheels-*}'
           path: dist
