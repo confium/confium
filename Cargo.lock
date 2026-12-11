@@ -1824,8 +1824,10 @@ dependencies = [
 name = "confium-openssl-provider"
 version = "0.10.6"
 dependencies = [
+ "confium-conformance",
  "confium-tc-cmp20",
  "confium-tc-ml-dsa",
+ "hex",
  "ml-dsa",
  "p256",
  "p384",
