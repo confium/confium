@@ -1,6 +1,6 @@
 [package]
 name = "confium-python"
-version = "0.5.0"
+version = "0.10.6"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Ribose Open <open.source@ribose.com>"]
@@ -31,19 +31,19 @@ threshold-pqc = [
 ]
 
 [dependencies]
-confium-composite = { path = "../confium-composite", version = "0.10.1" }
-confium-transparency = { path = "../confium-transparency", version = "0.10.1" }
-confium-pki = { path = "../confium-pki", version = "0.10.1", features = ["cms"] }
-confium-attributes = { path = "../confium-attributes", version = "0.10.1" }
-confium-deployment = { path = "../confium-deployment", version = "0.10.1" }
-confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.1" }
-confium-signatif = { path = "../confium-signatif", version = "0.10.1" }
-confium-tc-elgamal-p256 = { path = "../confium-tc-elgamal-p256", version = "0.10.1" }
-confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.1" }
-confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.1" }
+confium-composite = { path = "../confium-composite", version = "0.10.6" }
+confium-transparency = { path = "../confium-transparency", version = "0.10.6" }
+confium-pki = { path = "../confium-pki", version = "0.10.6", features = ["cms"] }
+confium-attributes = { path = "../confium-attributes", version = "0.10.6" }
+confium-deployment = { path = "../confium-deployment", version = "0.10.6" }
+confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.6" }
+confium-signatif = { path = "../confium-signatif", version = "0.10.6" }
+confium-tc-elgamal-p256 = { path = "../confium-tc-elgamal-p256", version = "0.10.6" }
+confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.6" }
+confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.6" }
 # Optional threshold-PQC surface (behind the `threshold-pqc` feature).
-confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.1", optional = true }
-confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.1", optional = true }
+confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.6", optional = true }
+confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.6", optional = true }
 ml-dsa = { version = "0.1", optional = true }
 getrandom = { version = "0.4", features = ["sys_rng"], optional = true }
 zeroize = { version = "1", optional = true }
