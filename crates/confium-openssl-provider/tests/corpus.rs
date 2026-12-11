@@ -2,10 +2,10 @@
 //! layer, using OpenSSL algorithm names ("ML-DSA-65", "ECDSA"+group).
 //! This is the fourth binding runner (issue #452).
 
-use confium_openssl_provider::verify;
-use confium_openssl_provider::ProviderError;
 use confium_conformance::corpus_dir;
 use confium_conformance::load_dir;
+use confium_openssl_provider::ProviderError;
+use confium_openssl_provider::verify;
 
 /// Map a canonical Confium scheme name to (openssl name, curve group).
 fn openssl_name_for(scheme: &str) -> (&'static str, Option<&'static str>) {
@@ -78,8 +78,8 @@ fn provider_sign_round_trips_through_verification() {
         threshold: 2,
         shares: out.shares[..2].to_vec(),
     };
-    let sig = confium_openssl_provider::sign("ML-DSA-65", &key, message, None)
-        .expect("provider sign");
+    let sig =
+        confium_openssl_provider::sign("ML-DSA-65", &key, message, None).expect("provider sign");
     assert!(
         verify("ML-DSA-65", &out.public_key, message, &sig, None).expect("verify"),
         "ML-DSA-65 provider signature must verify"

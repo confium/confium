@@ -158,8 +158,8 @@ pub fn sign(
     digest: &[u8],
     group: Option<&str>,
 ) -> Result<Vec<u8>, ProviderError> {
-    let entry = lookup(algorithm)
-        .ok_or_else(|| ProviderError::UnknownAlgorithm(algorithm.to_string()))?;
+    let entry =
+        lookup(algorithm).ok_or_else(|| ProviderError::UnknownAlgorithm(algorithm.to_string()))?;
     if !entry.implemented {
         return Err(ProviderError::NotImplemented(algorithm.to_string()));
     }
@@ -199,24 +199,18 @@ pub fn sign(
                 return Err(ProviderError::BadKey("ECDSA requires a known curve group"));
             }
             match group {
-                "P-256" | "prime256v1" | "secp256r1" => confium_tc_cmp20::inprocess::sign(
-                    &key.shares,
-                    key.threshold,
-                    digest,
-                )
-                .map_err(|e| ProviderError::Ceremony(e.to_string())),
-                "P-384" | "secp384r1" => confium_tc_cmp20::inprocess::sign_p384(
-                    &key.shares,
-                    key.threshold,
-                    digest,
-                )
-                .map_err(|e| ProviderError::Ceremony(e.to_string())),
-                "P-521" | "secp521r1" => confium_tc_cmp20::inprocess::sign_p521(
-                    &key.shares,
-                    key.threshold,
-                    digest,
-                )
-                .map_err(|e| ProviderError::Ceremony(e.to_string())),
+                "P-256" | "prime256v1" | "secp256r1" => {
+                    confium_tc_cmp20::inprocess::sign(&key.shares, key.threshold, digest)
+                        .map_err(|e| ProviderError::Ceremony(e.to_string()))
+                }
+                "P-384" | "secp384r1" => {
+                    confium_tc_cmp20::inprocess::sign_p384(&key.shares, key.threshold, digest)
+                        .map_err(|e| ProviderError::Ceremony(e.to_string()))
+                }
+                "P-521" | "secp521r1" => {
+                    confium_tc_cmp20::inprocess::sign_p521(&key.shares, key.threshold, digest)
+                        .map_err(|e| ProviderError::Ceremony(e.to_string()))
+                }
                 _ => Err(ProviderError::BadKey("ECDSA requires a known curve group")),
             }
         }
@@ -241,8 +235,8 @@ pub fn verify(
     signature: &[u8],
     group: Option<&str>,
 ) -> Result<bool, ProviderError> {
-    let entry = lookup(algorithm)
-        .ok_or_else(|| ProviderError::UnknownAlgorithm(algorithm.to_string()))?;
+    let entry =
+        lookup(algorithm).ok_or_else(|| ProviderError::UnknownAlgorithm(algorithm.to_string()))?;
     if !entry.implemented {
         return Err(ProviderError::NotImplemented(algorithm.to_string()));
     }
@@ -290,7 +284,11 @@ pub fn verify(
     }
 }
 
-fn ml_dsa_verify<P>(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, ProviderError>
+fn ml_dsa_verify<P>(
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<bool, ProviderError>
 where
     P: ml_dsa::MlDsaParams,
 {
@@ -359,7 +357,9 @@ mod tests {
         };
         assert!(matches!(
             sign("ML-DSA-65", &key, &[0u8; 8], None),
-            Err(ProviderError::BadKey("threshold must be within 1..=share count"))
+            Err(ProviderError::BadKey(
+                "threshold must be within 1..=share count"
+            ))
         ));
         let key = ThresholdKey {
             scheme: "Threshold-ML-DSA-65".into(),
