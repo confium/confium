@@ -1317,6 +1317,7 @@ dependencies = [
  "ml-dsa",
  "ml-kem",
  "serde_json",
+ "slh-dsa",
 ]
 
 [[package]]

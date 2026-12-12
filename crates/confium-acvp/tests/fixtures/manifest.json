@@ -8,8 +8,8 @@
   "ml-dsa-sigVer": 18,
   "ml-kem-keyGen": 6,
   "ml-kem-encapDecap": 12,
-  "slh-dsa-keyGen": 4,
-  "slh-dsa-sigGen": 8,
-  "slh-dsa-sigVer": 8
+  "slh-dsa-keyGen": 24,
+  "slh-dsa-sigGen": 48,
+  "slh-dsa-sigVer": 48
  }
 }

@@ -157,36 +157,45 @@ def main() -> None:
         groups.append({**group_meta(g), "tests": by_tc(g, eg)[:2]})
     counts["ml-kem-encapDecap"] = write(fixtures, "ml-kem-encapDecap", "ML-KEM", "encapDecap", groups)
 
-    # ---- SLH-DSA keyGen: SHA2-128s + SHAKE-128s only -----------------------
+    # ---- SLH-DSA keyGen: all twelve FIPS 205 parameter sets ----------------
     pr, ex = load(base, FILES["slh-dsa-keyGen"])
     groups = [
         {**group_meta(g), "tests": by_tc(g, eg)[:2]}
         for g, eg in zip(pr["testGroups"], ex["testGroups"])
-        if g["parameterSet"] in ("SLH-DSA-SHA2-128s", "SLH-DSA-SHAKE-128s")
     ]
     counts["slh-dsa-keyGen"] = write(fixtures, "slh-dsa-keyGen", "SLH-DSA", "keyGen", groups)
 
-    # ---- SLH-DSA sigGen: pure variants only, 128s parameter sets -----------
+    # ---- SLH-DSA sigGen: pure variants, all twelve sets ---------------------
+    # Every pure group is reachable through the crate API: external =
+    # context signing, internal = slh_sign_internal, deterministic =
+    # opt_rand = PK.seed, randomized = opt_rand = additionalRandomness.
     pr, ex = load(base, FILES["slh-dsa-sigGen"])
     groups = []
     for g, eg in zip(pr["testGroups"], ex["testGroups"]):
-        if g["parameterSet"] not in ("SLH-DSA-SHA2-128s", "SLH-DSA-SHAKE-128s"):
-            continue
         if g.get("preHash") not in (None, "pure"):
             continue
         groups.append({**group_meta(g), "tests": [smallest(by_tc(g, eg))]})
     counts["slh-dsa-sigGen"] = write(fixtures, "slh-dsa-sigGen", "SLH-DSA", "sigGen", groups)
 
-    # ---- SLH-DSA sigVer: pure variants, one pass + one fail each -----------
+    # ---- SLH-DSA sigVer: pure variants, smallest pass + smallest fail ------
     pr, ex = load(base, FILES["slh-dsa-sigVer"])
     groups = []
     for g, eg in zip(pr["testGroups"], ex["testGroups"]):
-        if g["parameterSet"] not in ("SLH-DSA-SHA2-128s", "SLH-DSA-SHAKE-128s"):
-            continue
         if g.get("preHash") not in (None, "pure"):
             continue
         cases = by_tc(g, eg)
-        groups.append({**group_meta(g), "tests": [first_bool(cases, True), first_bool(cases, False)]})
+
+        def lightest(cases: list[dict], want: bool) -> dict:
+            return min(
+                (c for c in cases if c["expected"]["testPassed"] is want),
+                key=lambda c: sum(
+                    len(v) for v in c["prompt"].values() if isinstance(v, str)
+                ),
+            )
+
+        groups.append(
+            {**group_meta(g), "tests": [lightest(cases, True), lightest(cases, False)]}
+        )
     counts["slh-dsa-sigVer"] = write(fixtures, "slh-dsa-sigVer", "SLH-DSA", "sigVer", groups)
 
     manifest = {
