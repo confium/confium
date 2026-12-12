@@ -111,11 +111,13 @@ fn key_gen_matches_expected_sk_and_pk_for_all_twelve_sets() {
     assert_eq!(checked, 24, "keyGen case count (2 per set, twelve sets)");
 }
 
-#[test]
-fn sig_gen_all_pure_groups_all_sets() {
+fn run_sig_gen_for_set(target_set: &str) {
     let mut executed = 0usize;
     for group in groups("slh-dsa-sigGen") {
-        let set = group["parameterSet"].as_str().expect("set").to_owned();
+        let set = group["parameterSet"].as_str().expect("set");
+        if set != target_set {
+            continue;
+        }
         let iface = group["signatureInterface"]
             .as_str()
             .expect("interface")
@@ -125,7 +127,7 @@ fn sig_gen_all_pure_groups_all_sets() {
             let msg = hx(&case["prompt"], "message");
             let ctx = hx_opt(&case["prompt"], "context").unwrap_or_default();
             let opt_rand = hx_opt(&case["prompt"], "additionalRandomness");
-            let sig_bytes = for_set!(set.as_str() => {
+            let sig_bytes = for_set!(set => {
                 let sk = SigningKey::<P>::try_from(sk_bytes.as_slice()).expect("sk decode");
                 let sig = if iface == "external" {
                     sk.try_sign_with_context(&msg, &ctx, opt_rand.as_deref())
@@ -144,7 +146,38 @@ fn sig_gen_all_pure_groups_all_sets() {
             executed += 1;
         }
     }
-    assert_eq!(executed, 48, "sigGen case count (one per pure group)");
+    assert_eq!(executed, 4, "{target_set} pure sigGen group count");
+}
+
+macro_rules! sig_gen_test {
+    ($fn_name:ident, $set:literal) => {
+        #[test]
+        fn $fn_name() {
+            run_sig_gen_for_set($set);
+        }
+    };
+}
+
+sig_gen_test!(sig_gen_sha2_128s, "SLH-DSA-SHA2-128s");
+sig_gen_test!(sig_gen_sha2_128f, "SLH-DSA-SHA2-128f");
+sig_gen_test!(sig_gen_sha2_192s, "SLH-DSA-SHA2-192s");
+sig_gen_test!(sig_gen_sha2_192f, "SLH-DSA-SHA2-192f");
+sig_gen_test!(sig_gen_sha2_256s, "SLH-DSA-SHA2-256s");
+sig_gen_test!(sig_gen_sha2_256f, "SLH-DSA-SHA2-256f");
+sig_gen_test!(sig_gen_shake_128s, "SLH-DSA-SHAKE-128s");
+sig_gen_test!(sig_gen_shake_128f, "SLH-DSA-SHAKE-128f");
+sig_gen_test!(sig_gen_shake_192s, "SLH-DSA-SHAKE-192s");
+sig_gen_test!(sig_gen_shake_192f, "SLH-DSA-SHAKE-192f");
+sig_gen_test!(sig_gen_shake_256s, "SLH-DSA-SHAKE-256s");
+sig_gen_test!(sig_gen_shake_256f, "SLH-DSA-SHAKE-256f");
+
+#[test]
+fn sig_gen_fixture_covers_all_48_pure_groups() {
+    let total: usize = groups("slh-dsa-sigGen")
+        .iter()
+        .map(|g| g["tests"].as_array().expect("tests").len())
+        .sum();
+    assert_eq!(total, 48, "sigGen case count across all twelve sets");
 }
 
 #[test]
