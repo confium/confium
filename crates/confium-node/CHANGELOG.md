@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Surface parity generator ([#457](https://github.com/confium/confium/pull/457)), shipped-audit corpus ([#453](https://github.com/confium/confium/pull/453)), Node Cmp20.verify by @[object]
+- JCE PQC registry, Node conformance runner, versions table by @[object]
+
+### Added
+
 - Shipping entry points, version law, and npm publish workflow by @[object]
 
 ### Added

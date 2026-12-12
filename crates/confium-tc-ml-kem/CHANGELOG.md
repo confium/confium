@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- TALUS one-round ML-DSA, Threshold MAYO, MPC-over-FO ML-KEM, SLH-DSA alignment by @[object]
+
+### Added
+
 - ML-KEM-wrapped share envelopes and hybrid PQ transport by @[object]
 
 ### Other
