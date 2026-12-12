@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Dealer-less DKG over hybrid:// with identifiable abort ([#483](https://github.com/confium/confium/pull/483)) by @[object]
+
+### Added
+
 - TALUS one-round ML-DSA, Threshold MAYO, MPC-over-FO ML-KEM, SLH-DSA alignment by @[object]
 
 ### Other

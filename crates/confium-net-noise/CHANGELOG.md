@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Selectable CFRG hybrid KEM combiners on hybrid:// ([#482](https://github.com/confium/confium/pull/482)) by @[object]
+
+### Fixed
+
+- Preserve UnwindSafe/RefUnwindSafe on HybridListener by @[object]
+
+### Added
+
 - ML-KEM-wrapped share envelopes and hybrid PQ transport by @[object]
 
 ### Other
