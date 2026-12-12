@@ -1,37 +1,43 @@
 //! `hybrid://` transport — Noise_XX authentication with a post-quantum
-//! outer confidentiality layer (issue #389).
+//! outer confidentiality layer (issues #389, #482).
 //!
 //! The session runs the same Noise_XX handshake as `noise://` (X25519
-//! authentication, peer pinning), then performs an in-band ML-KEM
-//! exchange over the authenticated channel: the initiator encapsulates
-//! a fresh FIPS 203 ML-KEM-768 secret to the responder's encapsulation
-//! key (`pkek=`), the responder decapsulates with its configured seed
+//! authentication, peer pinning), then performs an in-band hybrid KEM
+//! exchange over the authenticated channel using the selected
+//! [`crate::combiner::TransportCombiner`] (`combiner=` URL parameter,
+//! defaulting to `mlkem768` for wire compatibility). The initiator
+//! encapsulates a fresh secret to the responder's encapsulation key
+//! (`pkek=`), the responder decapsulates with its configured seed
 //! (`pqseed=`) and proves possession by AES-256-GCM sealing a known
 //! confirmation string. Every application frame is then sealed under a
-//! direction-separated ML-KEM-derived key before entering the Noise
-//! state machine, so breaking the classical key exchange alone does
-//! not expose traffic ("harvest now, decrypt later" resistance).
+//! direction-separated outer key before entering the Noise state
+//! machine, so breaking the classical key exchange alone does not
+//! expose traffic ("harvest now, decrypt later" resistance).
 //!
 //! URL parameters (in addition to the `noise://` `key=`/`pinned=`):
 //!
-//! - `pkek=<hex>` (initiator) — the responder's ML-KEM-768
-//!   encapsulation key, 1184 bytes of hex. Required.
-//! - `pqseed=<hex>` (responder) — the responder's ML-KEM-768
-//!   decapsulation seed, 64 bytes of hex. Required.
+//! - `combiner=<id>` (optional, default `mlkem768`) — selects the
+//!   registered [`crate::combiner::TransportCombiner`] profile:
+//!   `mlkem768`, `mlkem768-x25519` (alias `xwing`), `mlkem768-p256`,
+//!   `mlkem1024-p384`, or `mlkem1024-p521`. Unknown names fail URL
+//!   parsing; initiator/responder mismatches fail closed on frame 1.
+//! - `pkek=<hex>` (initiator) — responder encapsulation key for the
+//!   selected combiner. Required.
+//! - `pqseed=<hex>` (responder) — responder decapsulation seed for the
+//!   selected combiner (64 B for `mlkem768`, 32 B for CFRG CG profiles).
+//!   Required.
 //!
 //! Wire (post-handshake, over the Noise channel):
 //!
 //! ```text
-//! initiator -> responder: [0x01] || ML-KEM ciphertext (1088 bytes)
+//! initiator -> responder: [combiner.wire_tag()] || KEM ciphertext
 //! responder -> initiator: AES-256-GCM("confium-hybrid-confirm-v1")
 //! ```
 //!
-//! Outer keys: `k_c2s`/`k_s2c` =
-//! `SHA3-256("confium-hybrid-transport-v1" || pq_ss || remote_static || direction)`,
-//! each direction using increasing counter nonces
-//! (`4 zero bytes || 8-byte BE counter`). FIPS 203 implicit rejection
-//! means a wrong responder seed surfaces as a failed confirmation open
-//! during the handshake, never as silently garbled traffic.
+//! Outer keys are derived by [`crate::combiner::TransportCombiner::derive_outer_key`]
+//! with increasing counter nonces (`4 zero bytes || 8-byte BE counter`).
+//! Implicit rejection means a wrong responder seed surfaces as a failed
+//! confirmation open during the handshake, never as silently garbled traffic.
 
 use std::net::TcpStream;
 
@@ -45,31 +51,18 @@ use confium_net::Transport;
 use confium_net::error::ClosedSnafu;
 use confium_net::error::IoSnafu;
 use confium_net::error::MalformedUrlSnafu;
-use sha3::Digest as _;
-use sha3::Sha3_256;
 use snafu::IntoError as _;
 use snafu::ResultExt as _;
 use snow::TransportState;
 use url::Url;
 
-use confium_tc_ml_kem::ParameterSet;
-use confium_tc_ml_kem::SEED_SIZE;
-use confium_tc_ml_kem::kem::decapsulate;
-use confium_tc_ml_kem::kem::encapsulate;
-use confium_tc_ml_kem::kem::encapsulation_key_from_seed;
-
+use crate::combiner::{self, TransportCombiner};
 use crate::keys::NoiseIdentity;
 use crate::transport::NoiseParams;
 use crate::transport::handshake;
 use crate::transport::parse_url;
 use crate::transport::read_frame;
 use crate::transport::write_frame;
-
-/// ML-KEM parameter set backing the hybrid outer layer.
-const HYBRID_KEM: ParameterSet = ParameterSet::MlKem768;
-
-/// Domain string mixed into both directional outer keys.
-const KEY_DOMAIN: &[u8] = b"confium-hybrid-transport-v1";
 
 /// Plaintext the responder seals to prove it decapsulated correctly.
 const CONFIRM_PLAINTEXT: &[u8] = b"confium-hybrid-confirm-v1";
@@ -86,24 +79,37 @@ fn io_err(msg: String) -> std::io::Error {
 pub(crate) struct HybridParams {
     /// Common Noise fields (address, local key, pinning).
     pub noise: NoiseParams,
-    /// Responder ML-KEM encapsulation key (`pkek=`, initiator side).
+    /// Selected hybrid KEM combiner profile (`combiner=`, default `mlkem768`).
+    pub combiner: &'static dyn TransportCombiner,
+    /// Responder encapsulation key (`pkek=`, initiator side).
     pub pkek: Option<Vec<u8>>,
-    /// Responder ML-KEM decapsulation seed (`pqseed=`, responder side).
+    /// Responder decapsulation seed (`pqseed=`, responder side).
     pub pqseed: Option<Vec<u8>>,
 }
 
 pub(crate) fn parse_hybrid_url(url: &Url) -> Result<HybridParams> {
     let noise = parse_url(url)?;
+    let mut combiner = combiner::default_combiner();
     let mut pkek = None;
     let mut pqseed = None;
     for (k, v) in url.query_pairs() {
         match k.as_ref() {
+            "combiner" => {
+                combiner = combiner::find(&v).ok_or_else(|| {
+                    MalformedUrlSnafu {
+                        scheme: "hybrid",
+                        url: url.as_str(),
+                        reason: "unknown combiner=; expected mlkem768, mlkem768-x25519 (xwing), mlkem768-p256, mlkem1024-p384, or mlkem1024-p521",
+                    }
+                    .build()
+                })?;
+            }
             "pkek" => {
                 pkek = Some(crate::keys::unhex(&v).map_err(|_| {
                     MalformedUrlSnafu {
                         scheme: "hybrid",
                         url: url.as_str(),
-                        reason: "pkek= must be hex (ML-KEM-768 encapsulation key)",
+                        reason: "pkek= must be hex (responder encapsulation key)",
                     }
                     .build()
                 })?);
@@ -113,7 +119,7 @@ pub(crate) fn parse_hybrid_url(url: &Url) -> Result<HybridParams> {
                     MalformedUrlSnafu {
                         scheme: "hybrid",
                         url: url.as_str(),
-                        reason: "pqseed= must be hex (ML-KEM-768 decapsulation seed)",
+                        reason: "pqseed= must be hex (responder decapsulation seed)",
                     }
                     .build()
                 })?);
@@ -123,18 +129,10 @@ pub(crate) fn parse_hybrid_url(url: &Url) -> Result<HybridParams> {
     }
     Ok(HybridParams {
         noise,
+        combiner,
         pkek,
         pqseed,
     })
-}
-
-fn outer_key(pq_ss: &[u8], remote_static: &[u8; 32], direction: u8) -> [u8; 32] {
-    let mut hasher = Sha3_256::new();
-    hasher.update(KEY_DOMAIN);
-    hasher.update(pq_ss);
-    hasher.update(remote_static);
-    hasher.update([direction]);
-    hasher.finalize().into()
 }
 
 type SessionNonce = <Aes256Gcm as aes_gcm::aead::AeadCore>::NonceSize;
@@ -169,6 +167,7 @@ fn noise_read(noise: &mut TransportState, frame: &[u8]) -> Result<Vec<u8>> {
 /// handshake; the responder knows its own) — so both sides derive
 /// identical keys. Direction `0x00` is initiator→responder.
 fn outer_ciphers(
+    combiner: &dyn TransportCombiner,
     pq_ss: &[u8],
     responder_static: &[u8; 32],
     initiator: bool,
@@ -178,10 +177,12 @@ fn outer_ciphers(
     } else {
         (0x01u8, 0x00u8)
     };
-    let send = Aes256Gcm::new_from_slice(&outer_key(pq_ss, responder_static, send_dir))
-        .map_err(|e| IoSnafu.into_error(io_err(format!("hybrid cipher: {e}"))))?;
-    let recv = Aes256Gcm::new_from_slice(&outer_key(pq_ss, responder_static, recv_dir))
-        .map_err(|e| IoSnafu.into_error(io_err(format!("hybrid cipher: {e}"))))?;
+    let send =
+        Aes256Gcm::new_from_slice(&combiner.derive_outer_key(pq_ss, responder_static, send_dir))
+            .map_err(|e| IoSnafu.into_error(io_err(format!("hybrid cipher: {e}"))))?;
+    let recv =
+        Aes256Gcm::new_from_slice(&combiner.derive_outer_key(pq_ss, responder_static, recv_dir))
+            .map_err(|e| IoSnafu.into_error(io_err(format!("hybrid cipher: {e}"))))?;
     Ok((send, recv))
 }
 
@@ -204,15 +205,18 @@ impl HybridTransport {
     }
 
     pub(crate) fn connect(params: &HybridParams) -> Result<Self> {
+        let combiner = params.combiner;
         let pkek = params.pkek.as_ref().ok_or_else(|| {
-            IoSnafu.into_error(io_err(
-                "hybrid:// connect requires pkek= (responder ML-KEM encapsulation key)".into(),
-            ))
+            IoSnafu.into_error(io_err(format!(
+                "hybrid:// connect requires pkek= (responder {} encapsulation key)",
+                combiner.id()
+            )))
         })?;
-        if pkek.len() != HYBRID_KEM.encapsulation_key_size() {
+        if pkek.len() != combiner.encapsulation_key_size() {
             return Err(IoSnafu.into_error(io_err(format!(
-                "pkek= must be {} bytes, got {}",
-                HYBRID_KEM.encapsulation_key_size(),
+                "pkek= for combiner {} must be {} bytes, got {}",
+                combiner.id(),
+                combiner.encapsulation_key_size(),
                 pkek.len()
             ))));
         }
@@ -237,16 +241,17 @@ impl HybridTransport {
 
         // Encapsulate to the responder's pinned key over the Noise
         // channel.
-        let (kem_ct, pq_ss) = encapsulate(HYBRID_KEM, pkek)
-            .map_err(|e| IoSnafu.into_error(io_err(format!("ml-kem encapsulate: {e}"))))?;
+        let (kem_ct, pq_ss) = combiner.encapsulate(pkek).map_err(|e| {
+            IoSnafu.into_error(io_err(format!("{} encapsulate: {e}", combiner.id())))
+        })?;
         let mut msg = Vec::with_capacity(1 + kem_ct.len());
-        msg.push(0x01);
+        msg.push(combiner.wire_tag());
         msg.extend_from_slice(&kem_ct);
         let frame = noise_write(&mut noise, &msg)?;
         write_frame(&mut stream, &frame).context(IoSnafu)?;
 
         // `remote` is the responder's static key here.
-        let (send_cipher, recv_cipher) = outer_ciphers(&pq_ss, &remote, true)?;
+        let (send_cipher, recv_cipher) = outer_ciphers(combiner, &pq_ss, &remote, true)?;
 
         // The responder's confirmation is its counter-0 message under
         // k_s2c: opening it proves the responder holds the seed.
@@ -258,7 +263,8 @@ impl HybridTransport {
             .decrypt(&counter_nonce(0), confirm.as_slice())
             .map_err(|_| {
                 IoSnafu.into_error(io_err(
-                    "hybrid confirmation failed (wrong responder seed?)".into(),
+                    "hybrid confirmation failed (wrong responder seed or combiner mismatch?)"
+                        .into(),
                 ))
             })?;
 
@@ -274,15 +280,18 @@ impl HybridTransport {
     }
 
     pub(crate) fn accept(stream: TcpStream, params: &HybridParams) -> Result<Self> {
+        let combiner = params.combiner;
         let seed = params.pqseed.as_ref().ok_or_else(|| {
-            IoSnafu.into_error(io_err(
-                "hybrid:// listen requires pqseed= (ML-KEM decapsulation seed)".into(),
-            ))
+            IoSnafu.into_error(io_err(format!(
+                "hybrid:// listen requires pqseed= ({} decapsulation seed)",
+                combiner.id()
+            )))
         })?;
-        if seed.len() != SEED_SIZE {
+        if seed.len() != combiner.seed_size() {
             return Err(IoSnafu.into_error(io_err(format!(
-                "pqseed= must be {} bytes, got {}",
-                SEED_SIZE,
+                "pqseed= for combiner {} must be {} bytes, got {}",
+                combiner.id(),
+                combiner.seed_size(),
                 seed.len()
             ))));
         }
@@ -303,16 +312,25 @@ impl HybridTransport {
             .context(IoSnafu)?
             .ok_or(ClosedSnafu.build())?;
         let plain = noise_read(&mut noise, &pq_frame)?;
-        if plain.len() != 1 + HYBRID_KEM.ciphertext_size() || plain[0] != 0x01 {
+        if plain.is_empty() || plain[0] != combiner.wire_tag() {
+            return Err(IoSnafu.into_error(io_err(format!(
+                "hybrid combiner mismatch: expected {} (tag 0x{:02x}), got {:?}",
+                combiner.id(),
+                combiner.wire_tag(),
+                plain.first()
+            ))));
+        }
+        if plain.len() != 1 + combiner.ciphertext_size() {
             return Err(
                 IoSnafu.into_error(io_err("malformed hybrid PQ encapsulation frame".into()))
             );
         }
-        let pq_ss = decapsulate(HYBRID_KEM, seed, &plain[1..])
-            .map_err(|e| IoSnafu.into_error(io_err(format!("ml-kem decapsulate: {e}"))))?;
+        let pq_ss = combiner.decapsulate(seed, &plain[1..]).map_err(|e| {
+            IoSnafu.into_error(io_err(format!("{} decapsulate: {e}", combiner.id())))
+        })?;
         // The binding value must match the initiator's view: the
         // responder's own static key, not the peer's.
-        let (send_cipher, recv_cipher) = outer_ciphers(&pq_ss, identity.public(), false)?;
+        let (send_cipher, recv_cipher) = outer_ciphers(combiner, &pq_ss, identity.public(), false)?;
 
         // Counter-0 message under k_s2c: prove possession of the seed.
         let confirmation = send_cipher
@@ -419,18 +437,27 @@ impl HybridListener {
         self.inner.local_addr()
     }
 
-    /// The ML-KEM encapsulation key peers must pin as `pkek=`.
+    /// The encapsulation key peers must pin as `pkek=`.
     ///
-    /// Deterministically derived from the configured seed, so operator
-    /// provisioning only ever distributes the seed.
+    /// Deterministically derived from the configured seed using the
+    /// listener's selected combiner, so operator provisioning only ever
+    /// distributes the seed.
     pub fn encapsulation_key(&self) -> Result<Vec<u8>> {
         let seed = self.params.pqseed.as_ref().ok_or_else(|| {
             IoSnafu.into_error(io_err(
                 "hybrid:// listener requires pqseed= to derive pkek".into(),
             ))
         })?;
-        encapsulation_key_from_seed(HYBRID_KEM, seed)
-            .map_err(|e| IoSnafu.into_error(io_err(format!("ml-kem ek: {e}"))))
+        self.params
+            .combiner
+            .derive_encapsulation_key(seed)
+            .map_err(|e| IoSnafu.into_error(io_err(format!("hybrid ek: {e}"))))
+    }
+
+    /// Canonical identifier of the combiner profile selected for this listener.
+    #[must_use]
+    pub fn combiner_id(&self) -> &'static str {
+        self.params.combiner.id()
     }
 }
 
@@ -444,8 +471,11 @@ impl Listener for HybridListener {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use confium_tc_ml_kem::ParameterSet;
     use confium_tc_ml_kem::kem::keygen;
     use url::Url;
+
+    const HYBRID_KEM: ParameterSet = ParameterSet::MlKem768;
 
     struct TestPeer {
         seed: Vec<u8>,
@@ -458,6 +488,16 @@ mod tests {
         TestPeer {
             seed: kp.decapsulation_seed,
             pkek: kp.encapsulation_key,
+            key_hex: NoiseIdentity::generate().to_hex(),
+        }
+    }
+
+    fn peer_for(c: &dyn TransportCombiner, seed_byte: u8) -> TestPeer {
+        let seed = vec![seed_byte; c.seed_size()];
+        let pkek = c.derive_encapsulation_key(&seed).expect("derive ek");
+        TestPeer {
+            seed,
+            pkek,
             key_hex: NoiseIdentity::generate().to_hex(),
         }
     }
@@ -606,6 +646,132 @@ mod tests {
         let ek = listener.encapsulation_key().expect("ek");
         assert_eq!(ek.len(), HYBRID_KEM.encapsulation_key_size());
         assert_eq!(ek, p.pkek);
+        assert_eq!(listener.combiner_id(), "mlkem768");
+    }
+
+    #[test]
+    fn round_trip_every_registered_combiner_profile() {
+        for (idx, c) in combiner::all().into_iter().enumerate() {
+            let p = peer_for(c, 0x30 + idx as u8);
+            let l_url = Url::parse(&format!(
+                "hybrid://127.0.0.1:0?key={}&pqseed={}&combiner={}",
+                p.key_hex,
+                crate::keys::hex(&p.seed),
+                c.id(),
+            ))
+            .expect("listener url");
+            let mut listener =
+                HybridListener::new(parse_hybrid_url(&l_url).expect("params")).expect("listen");
+            assert_eq!(listener.combiner_id(), c.id());
+            assert_eq!(listener.encapsulation_key().expect("ek"), p.pkek);
+            let addr = listener.local_addr().expect("addr");
+
+            let expected_msg = format!("hello-{}", c.id());
+            let expected_ack = format!("ack-{}", c.id());
+            let expected_msg_srv = expected_msg.clone();
+            let expected_ack_srv = expected_ack.clone();
+
+            let server = std::thread::spawn(move || {
+                let mut t = listener.accept().expect("accept");
+                let mut buf = [0u8; 128];
+                let n = t.recv(&mut buf).expect("recv");
+                assert_eq!(&buf[..n], expected_msg_srv.as_bytes());
+                t.send(expected_ack_srv.as_bytes()).expect("send");
+            });
+
+            let c_url = Url::parse(&format!(
+                "hybrid://{addr}?key={}&pkek={}&combiner={}",
+                NoiseIdentity::generate().to_hex(),
+                crate::keys::hex(&p.pkek),
+                c.id(),
+            ))
+            .expect("client url");
+            let mut client = HybridTransport::connect(&parse_hybrid_url(&c_url).expect("params"))
+                .expect("connect");
+            client.send(expected_msg.as_bytes()).expect("send");
+            let mut buf = [0u8; 128];
+            let n = client.recv(&mut buf).expect("recv");
+            assert_eq!(&buf[..n], expected_ack.as_bytes());
+            server.join().expect("server thread");
+        }
+    }
+
+    #[test]
+    fn xwing_alias_interoperates_with_mlkem768_x25519() {
+        let c = combiner::find("mlkem768-x25519").expect("x25519");
+        let p = peer_for(c, 0x55);
+        let l_url = Url::parse(&format!(
+            "hybrid://127.0.0.1:0?key={}&pqseed={}&combiner=mlkem768-x25519",
+            p.key_hex,
+            crate::keys::hex(&p.seed),
+        ))
+        .expect("url");
+        let mut listener =
+            HybridListener::new(parse_hybrid_url(&l_url).expect("params")).expect("listen");
+        let addr = listener.local_addr().expect("addr");
+
+        let server = std::thread::spawn(move || {
+            let mut t = listener.accept().expect("accept");
+            let mut buf = [0u8; 32];
+            let n = t.recv(&mut buf).expect("recv");
+            assert_eq!(&buf[..n], b"xwing-ok");
+        });
+
+        let c_url = Url::parse(&format!(
+            "hybrid://{addr}?key={}&pkek={}&combiner=xwing",
+            NoiseIdentity::generate().to_hex(),
+            crate::keys::hex(&p.pkek),
+        ))
+        .expect("url");
+        let mut client =
+            HybridTransport::connect(&parse_hybrid_url(&c_url).expect("params")).expect("connect");
+        client.send(b"xwing-ok").expect("send");
+        server.join().expect("server thread");
+    }
+
+    #[test]
+    fn combiner_mismatch_fails_closed() {
+        let srv_c = combiner::find("mlkem768-x25519").expect("x25519");
+        let cli_c = combiner::find("mlkem768-p256").expect("p256");
+        let srv_p = peer_for(srv_c, 0x11);
+        let cli_p = peer_for(cli_c, 0x22);
+
+        let l_url = Url::parse(&format!(
+            "hybrid://127.0.0.1:0?key={}&pqseed={}&combiner={}",
+            srv_p.key_hex,
+            crate::keys::hex(&srv_p.seed),
+            srv_c.id(),
+        ))
+        .expect("url");
+        let mut listener =
+            HybridListener::new(parse_hybrid_url(&l_url).expect("params")).expect("listen");
+        let addr = listener.local_addr().expect("addr");
+
+        let server = std::thread::spawn(move || listener.accept().is_err());
+
+        let c_url = Url::parse(&format!(
+            "hybrid://{addr}?key={}&pkek={}&combiner={}",
+            NoiseIdentity::generate().to_hex(),
+            crate::keys::hex(&cli_p.pkek),
+            cli_c.id(),
+        ))
+        .expect("url");
+        let client_res = HybridTransport::connect(&parse_hybrid_url(&c_url).expect("params"));
+        assert!(client_res.is_err(), "client must fail on combiner mismatch");
+        assert!(
+            server.join().expect("server thread"),
+            "server must reject mismatched combiner tag"
+        );
+    }
+
+    #[test]
+    fn unknown_combiner_rejected_at_url_parse() {
+        let key_hex = NoiseIdentity::generate().to_hex();
+        let url = Url::parse(&format!(
+            "hybrid://127.0.0.1:1?key={key_hex}&combiner=does-not-exist"
+        ))
+        .expect("url");
+        assert!(parse_hybrid_url(&url).is_err());
     }
 
     /// The registry must resolve `hybrid://` to this kind.
