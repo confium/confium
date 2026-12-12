@@ -34,6 +34,8 @@ verify-signatif = ["dep:confium-signatif"]
 # verification only — browsers verify, servers sign. Off by default so
 # the default browser blob stays lean and tree-shakeable.
 threshold-pqc = ["dep:ml-dsa"]
+# Multi-curve threshold ECDSA verifier surface (P-256 / P-384 / P-521).
+verify-ecdsa = ["dep:p384", "dep:p521"]
 # The `sign` feature gates the signing surface. **Off by default** for
 # the browser build — browsers verify, servers sign. Enable this when
 # building for a WASI host (Cloudflare Workers, Fastly Compute@Edge,
@@ -65,6 +67,8 @@ confium-tc-elgamal-p256 = { workspace = true, optional = true }
 # feature. cargo-machete may flag it as unused; that's a false positive
 # (it's behind a feature gate).
 ml-dsa = { workspace = true, optional = true }
+p384 = { workspace = true, features = ["ecdsa"], optional = true }
+p521 = { workspace = true, features = ["ecdsa"], optional = true }
 
 wasm-bindgen = "0.2"
 serde = { workspace = true }
@@ -96,8 +100,11 @@ hex = { workspace = true }
 rand_core = { workspace = true }
 wasm-bindgen-test = "0.3"
 
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-O3"]
+
 [package.metadata.cargo-machete]
-# `confium-tc-frost-p256`, `confium-tc-elgamal-p256` (sign feature) and
-# `ml-dsa` (threshold-pqc feature) are behind feature gates (off by
-# default for the browser build). Machete doesn't see feature-gated deps.
-ignored = ["confium-tc-frost-p256", "confium-tc-elgamal-p256", "ml-dsa"]
+# `confium-tc-frost-p256`, `confium-tc-elgamal-p256` (sign feature),
+# `ml-dsa` (threshold-pqc feature), and `p384`/`p521` (verify-ecdsa feature)
+# are behind feature gates (off by default for the browser build).
+ignored = ["confium-tc-frost-p256", "confium-tc-elgamal-p256", "ml-dsa", "p384", "p521"]

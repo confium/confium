@@ -30,7 +30,7 @@ for (const scheme of schemes) {
   if (!existsSync(path)) continue;
   const corpus = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(corpus.schema, 1, `${file}: corpus schema`);
-  const vk = new confium.MlDsaVerifier(scheme.replace("Threshold-", "ML-DSA-"));
+  const vk = new confium.MlDsaVerifier(scheme.replace("Threshold-", ""));
   const pk = Buffer.from(corpus.public_key_hex, "hex");
   for (const c of corpus.cases) {
     const msg = Buffer.from(c.message_hex, "hex");

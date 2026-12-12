@@ -61,35 +61,26 @@ jobs:
           # --no-default-features. Pin the known-good release.
           version: v0.15.0
 
-      # Build the bundler target — produces ESM + CJS + .d.ts that npm
-      # consumers can use regardless of their bundler.
-      - name: Build WASM package
-        run: |
-          wasm-pack build crates/confium-wasm \
-            --target bundler \
-            --release \
-            --scope confium
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
 
-      # Provenance: make "which source produced this binary?" answerable
-      # offline (issue #454). Shipped inside the npm package.
-      - name: Write build provenance
-        run: |
-          WORKSPACE_VERSION=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          cat > crates/confium-wasm/pkg/BUILT_FROM.json <<JSON
-          {
-            "source_commit": "${{ github.sha }}",
-            "source_ref": "${{ github.ref }}",
-            "workspace_version": "${WORKSPACE_VERSION}",
-            "wasm_bindgen_version": "$(cargo tree -p confium-wasm --prefix none 2>/dev/null | grep -m1 '^wasm-bindgen v' | cut -d' ' -f2)",
-            "wasm_pack_version": "$(wasm-pack --version | cut -d' ' -f2)",
-            "target": "bundler",
-            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          }
-          JSON
-          cat crates/confium-wasm/pkg/BUILT_FROM.json
+      - name: Enforce per-subsystem WASM size budgets
+        run: node crates/confium-wasm/scripts/check-size-budgets.mjs
+
+      # Build multi-variant package (web + bundler + node, wasm-opt -O3) with
+      # thin TypeScript facade, per-subsystem exports, and BUILT_FROM.json.
+      - name: Build multi-variant WASM package
+        run: node crates/confium-wasm/scripts/build-package.mjs
+
+      - name: Verify facade entrypoints and conformance corpus (ESM + CJS)
+        run: node --test "crates/confium-wasm/test/facade.test.mjs"
 
       - name: Inspect package
-        run: ls -la crates/confium-wasm/pkg/
+        run: |
+          ls -la crates/confium-wasm/pkg/
+          cat crates/confium-wasm/pkg/BUILT_FROM.json
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
