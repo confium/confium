@@ -84,7 +84,11 @@ macro_rules! register_pair {
                 params: &confium_tc::SessionParams,
             ) -> confium_tc::Result<Box<dyn confium_tc::registry::SessionImpl>> {
                 let share = take_share::<$set>(params).map_err(Error::framework)?;
-                SignSession::<$set>::new(params, share)
+                // The in-process driver builds one session per supplied
+                // share, so the session roster size IS the participating
+                // subset |S| that the mask bound must divide by.
+                let session_parties = params.parties.len();
+                SignSession::<$set>::new(params, share, session_parties)
                     .map(|s| s as Box<dyn confium_tc::registry::SessionImpl>)
                     .map_err(Error::framework)
             }

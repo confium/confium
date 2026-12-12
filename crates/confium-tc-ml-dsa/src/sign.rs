@@ -155,6 +155,9 @@ pub(crate) struct SignSession<P: MlDsaParams> {
     params: Params,
     _set: PhantomData<fn() -> P>,
     party_id: String,
+    /// Number of sessions in this ceremony (= participating subset |S|).
+    /// The mask bound divides by this, not by the dealer threshold.
+    session_parties: usize,
     threshold: u32,
     secrets: PartySecrets,
     message: Vec<u8>,
@@ -213,7 +216,17 @@ impl<P: MlDsaParams> SignSession<P> {
 
 impl<P: MlDsaParams> SignSession<P> {
     /// Build the party's signing session from a parsed share blob.
-    pub(crate) fn new(params: &confium_tc::SessionParams, share: PartyShare) -> Result<Box<Self>> {
+    ///
+    /// `session_parties` is the number of sessions the driver built for
+    /// this ceremony (the participating subset size |S|). The mask bound
+    /// divides by |S| — not by the dealer threshold — because signing
+    /// with more than T supplied shares is legal and every supplied
+    /// share contributes a mask to the aggregate.
+    pub(crate) fn new(
+        params: &confium_tc::SessionParams,
+        share: PartyShare,
+        session_parties: usize,
+    ) -> Result<Box<Self>> {
         let threshold = params.threshold;
         let party_count = params.parties.len();
         let roster: Vec<String> = params
@@ -261,6 +274,7 @@ impl<P: MlDsaParams> SignSession<P> {
             params: share.params,
             _set: PhantomData,
             party_id,
+            session_parties,
             threshold,
             secrets: PartySecrets {
                 x: share.party_index(),
@@ -302,14 +316,18 @@ impl<P: MlDsaParams> SignSession<P> {
         Self::random_seed(&mut self.sigma_z)?;
         Self::random_seed(&mut self.sigma_2)?;
         Self::random_seed(&mut self.sigma_0)?;
-        // Each party samples a mask in (−B, B] with B = γ1/T, so the
-        // aggregate mask Σy_i stays inside the FIPS 204 range
-        // (−γ1, γ1]; a full-range per-party mask would make the sum
-        // exceed γ1 and every aggregate would be rejected.
+        // Each party samples a mask in (−B, B] with B = γ1/|S|, where |S|
+        // is the participating-session count, so the aggregate mask Σy_i
+        // stays inside the FIPS 204 range (−γ1, γ1]; a full-range
+        // per-party mask would make the sum exceed γ1 and every aggregate
+        // would be rejected. Dividing by the dealer threshold instead
+        // would under-bound whenever the ceremony runs with more than T
+        // supplied shares and make every aggregate reject.
         // Floor to a power of two so `ExpandMask`'s bit packing can
         // represent the full range [0, 2B) exactly; a non-power-of-two B
         // overflows the bit width and violates the range contract.
-        let max_bound = self.params.gamma1 / self.threshold.max(1);
+        let max_bound = self.params.gamma1 / u32::try_from(self.session_parties.max(1))
+            .map_err(|_| Error::RosterConfig("session party count overflow"))?;
         let mask_bound = 1u32 << (crate::poly::bit_len(max_bound.max(1)) - 1);
         let mask_bits = crate::poly::bit_len(2 * mask_bound - 1);
         self.y = expand_mask(&self.rho_y, 0, self.params.l, mask_bound, mask_bits);

@@ -10,6 +10,7 @@ use crate::cli::{
     ThresholdRefreshArgs, ThresholdSignArgs, ThresholdVerifyArgs,
 };
 use confium_threshold::profile::{self, Capabilities, Scheme};
+use confium_tc_ml_dsa::params::Params;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -281,11 +282,15 @@ fn doctor(args: ThresholdDoctorArgs) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolve the CMP20 curve parameters for a classical profile.
-fn cmp20_curve(profile_name: &str) -> Result<(), String> {
+/// Resolve the CMP20 curve parameters for a classical profile, or dispatch
+/// the PQC profiles to the threshold ML-DSA drivers (fail-closed otherwise).
+fn profile_backend(
+    profile_name: &str,
+) -> Result<ProfileBackend, String> {
     match profile_name {
-        "classical-128" | "classical-192" | "classical-256" => Ok(()),
-        "pqc-128" | "pqc-192" | "pqc-256" | "hybrid-128" | "hybrid-192" | "hybrid-256" => {
+        "classical-128" | "classical-192" | "classical-256" => Ok(ProfileBackend::Cmp20),
+        "pqc-128" | "pqc-192" | "pqc-256" => Ok(ProfileBackend::MlDsa),
+        "hybrid-128" | "hybrid-192" | "hybrid-256" => {
             let p = profile::find(profile_name).expect("profile known");
             Err(format!(
                 "profile {profile_name} selects {}: use `confium ceremony split --scheme {}` for dealer shares; threshold keygen/sign over this profile is not wired into the CLI yet",
@@ -299,10 +304,32 @@ fn cmp20_curve(profile_name: &str) -> Result<(), String> {
         ),
         other => match profile::find(other) {
             Some(_) => Err(format!(
-                "profile {other} has no CLI backend yet; supported for keygen/sign/verify: classical-128/192/256"
+                "profile {other} has no CLI backend yet; supported for keygen/sign/verify: classical-128/192/256, pqc-128/192/256"
             )),
             None => Err(format!("unknown profile: {other}")),
         },
+    }
+}
+
+enum ProfileBackend {
+    Cmp20,
+    MlDsa,
+}
+
+fn cmp20_curve(profile_name: &str) -> Result<(), String> {
+    match profile_backend(profile_name)? {
+        ProfileBackend::Cmp20 => Ok(()),
+        ProfileBackend::MlDsa => Err("internal dispatch error: ML-DSA profile reached the CMP20 path".into()),
+    }
+}
+
+/// The ML-DSA parameter-set tag for a PQC profile (44, 65, or 87).
+fn mldsa_profile_tag(profile_name: &str) -> Result<u8, String> {
+    match profile_name {
+        "pqc-128" => Ok(44),
+        "pqc-192" => Ok(65),
+        "pqc-256" => Ok(87),
+        other => Err(format!("profile {other} is not an ML-DSA profile")),
     }
 }
 
@@ -352,27 +379,80 @@ fn read_message_hex(hex_str: &str) -> Result<Vec<u8>, String> {
 }
 
 fn profile_keygen(args: ThresholdProfileKeygenArgs) -> Result<(), String> {
-    cmp20_curve(&args.profile)?;
     if args.threshold == 0 || args.threshold as usize > args.parties {
         return Err(format!(
             "threshold must be in 1..={} (got {})",
             args.parties, args.threshold
         ));
     }
-    let keygen = cmp20_keygen(&args.profile, args.threshold, args.parties)?;
+    let (public_key, share_hexes): (Vec<u8>, Vec<String>) = match profile_backend(&args.profile)? {
+        ProfileBackend::Cmp20 => {
+            let keygen = cmp20_keygen(&args.profile, args.threshold, args.parties)?;
+            (
+                keygen.public_key,
+                keygen.shares.iter().map(hex::encode).collect(),
+            )
+        }
+        ProfileBackend::MlDsa => {
+            let key = generate_mldsa_key(args.threshold, args.parties, &args.profile)?;
+            (key.public_key, key.shares.iter().map(hex::encode).collect())
+        }
+    };
     let envelope = ShareEnvelope {
         scheme: args.profile.clone(),
         threshold: args.threshold,
         party_count: args.parties as u32,
-        public_key: hex::encode(&keygen.public_key),
-        shares: keygen.shares.iter().map(hex::encode).collect(),
+        public_key: hex::encode(&public_key),
+        shares: share_hexes,
     };
     let json = serde_json::to_string_pretty(&envelope).map_err(|e| format!("serialize: {e}"))?;
     write_out(&args.out, &json)
 }
 
+/// Generate a fresh random ML-DSA key and dealer-share it (one-command DKG
+/// for the pqc-* profiles). Returns the standard encoded public key and
+/// per-party share blobs.
+fn generate_mldsa_key(
+    threshold: u32,
+    parties: usize,
+    profile: &str,
+) -> Result<MlDsaKeygenOutput, String> {
+    let tag = mldsa_profile_tag(profile)?;
+    fn gen_inner<P: ml_dsa::MlDsaParams>(
+        threshold: u32,
+        parties: usize,
+    ) -> Result<MlDsaKeygenOutput, String> {
+        let mut seed = [0u8; 32];
+        getrandom::fill(&mut seed).map_err(|e| format!("randomness: {e}"))?;
+        let ssk = ml_dsa::SigningKey::<P>::from_seed(&seed.into());
+        #[allow(deprecated)]
+        let mut expanded = ssk.expanded_key().to_expanded().to_vec();
+        use ml_dsa::Keypair as _;
+        let vk = ssk.verifying_key();
+        let output =
+            confium_tc_ml_dsa::inprocess::dealer_keygen::<P>(&expanded, threshold, parties as u32)
+                .map_err(|e| format!("ml-dsa dealer keygen: {e}"))?;
+        use zeroize::Zeroize as _;
+        expanded.zeroize();
+        Ok(MlDsaKeygenOutput {
+            public_key: vk.encode().to_vec(),
+            shares: output.shares,
+        })
+    }
+    match tag {
+        44 => gen_inner::<ml_dsa::MlDsa44>(threshold, parties),
+        65 => gen_inner::<ml_dsa::MlDsa65>(threshold, parties),
+        87 => gen_inner::<ml_dsa::MlDsa87>(threshold, parties),
+        other => Err(format!("unknown ML-DSA tag {other}")),
+    }
+}
+
+struct MlDsaKeygenOutput {
+    public_key: Vec<u8>,
+    shares: Vec<Vec<u8>>,
+}
+
 fn profile_sign(args: ThresholdProfileSignArgs) -> Result<(), String> {
-    cmp20_curve(&args.profile)?;
     let envelope: ShareEnvelope = serde_json::from_str(
         &std::fs::read_to_string(&args.shares)
             .map_err(|e| format!("read {}: {e}", args.shares.display()))?,
@@ -390,8 +470,37 @@ fn profile_sign(args: ThresholdProfileSignArgs) -> Result<(), String> {
         .map(|s| hex::decode(s).map_err(|e| format!("share hex: {e}")))
         .collect::<Result<_, _>>()?;
     let message = read_message_hex(&args.message)?;
-    let signature = cmp20_sign(&args.profile, &share_blobs, envelope.threshold, &message)?;
+    let signature = match profile_backend(&args.profile)? {
+        ProfileBackend::Cmp20 => cmp20_sign(&args.profile, &share_blobs, envelope.threshold, &message)?,
+        ProfileBackend::MlDsa => mldsa_threshold_sign(&share_blobs, envelope.threshold, &message, &args.profile)?,
+    };
     write_out(&args.out, &hex::encode(signature))
+}
+
+/// Threshold-sign through the registered ML-DSA signing scheme (the
+/// five-round masked aggregation protocol), producing a standard FIPS 204
+/// signature.
+fn mldsa_threshold_sign(
+    share_blobs: &[Vec<u8>],
+    threshold: u32,
+    message: &[u8],
+    profile: &str,
+) -> Result<Vec<u8>, String> {
+    let tag = mldsa_profile_tag(profile)?;
+    fn sign_with<P: confium_tc_ml_dsa::scheme::SchemeSet>(
+        share_blobs: &[Vec<u8>],
+        threshold: u32,
+        message: &[u8],
+    ) -> Result<Vec<u8>, String> {
+        confium_tc_ml_dsa::inprocess::threshold_sign::<P>(share_blobs, threshold, message)
+            .map_err(|e| format!("ml-dsa threshold sign: {e}"))
+    }
+    match tag {
+        44 => sign_with::<ml_dsa::MlDsa44>(share_blobs, threshold, message),
+        65 => sign_with::<ml_dsa::MlDsa65>(share_blobs, threshold, message),
+        87 => sign_with::<ml_dsa::MlDsa87>(share_blobs, threshold, message),
+        other => Err(format!("unknown ML-DSA tag {other}")),
+    }
 }
 
 fn profile_verify(args: ThresholdVerifyArgs) -> Result<(), String> {
@@ -423,6 +532,9 @@ fn profile_verify(args: ThresholdVerifyArgs) -> Result<(), String> {
             use p521::ecdsa::signature::Verifier as _;
             vk.verify(&message, &sig).is_ok()
         }
+        "pqc-128" | "pqc-192" | "pqc-256" => {
+            mldsa_verify_signature(&public_key, &message, &signature, &args.profile)?
+        }
         other => return Err(cmp20_curve(other).unwrap_err()),
     };
     println!("{}", if ok { "valid" } else { "invalid" });
@@ -430,6 +542,41 @@ fn profile_verify(args: ThresholdVerifyArgs) -> Result<(), String> {
         std::process::exit(2);
     }
     Ok(())
+}
+
+/// Verify a standard FIPS 204 ML-DSA signature under the profile's
+/// parameter set with the unmodified `ml-dsa` verifier.
+fn mldsa_verify_signature(
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+    profile: &str,
+) -> Result<bool, String> {
+    let tag = mldsa_profile_tag(profile)?;
+    fn verify_with<P: ml_dsa::MlDsaParams>(
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> Result<bool, String> {
+        let name = Params::of::<P>().name();
+        let pk_enc: ml_dsa::EncodedVerifyingKey<P> = public_key
+            .try_into()
+            .map_err(|_| format!("public key does not fit {name}"))?;
+        let vk = ml_dsa::VerifyingKey::<P>::decode(&pk_enc);
+        let sig_enc: ml_dsa::EncodedSignature<P> = signature
+            .try_into()
+            .map_err(|_| format!("signature does not fit {name}"))?;
+        let Some(sig) = ml_dsa::Signature::<P>::decode(&sig_enc) else {
+            return Ok(false);
+        };
+        Ok(vk.verify_with_context(message, &[], &sig))
+    }
+    match tag {
+        44 => verify_with::<ml_dsa::MlDsa44>(public_key, message, signature),
+        65 => verify_with::<ml_dsa::MlDsa65>(public_key, message, signature),
+        87 => verify_with::<ml_dsa::MlDsa87>(public_key, message, signature),
+        other => Err(format!("unknown ML-DSA tag {other}")),
+    }
 }
 
 fn refresh(args: ThresholdRefreshArgs) -> Result<(), String> {
