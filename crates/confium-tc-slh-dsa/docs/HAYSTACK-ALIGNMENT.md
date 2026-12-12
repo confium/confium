@@ -43,48 +43,52 @@ is within ~4% of the single-holder baseline.
   during a normal LMS or XMSS signature". Signatures are standard
   LMS/XMSS.
 - **Dealing Haystack** (ePrint 2026/1804) removes the trusted dealer in
-  the optimistic setting.
+  the optimistic setting — still for stateful LMS/XMSS, not SLH-DSA.
 - **PRAWNS** (ePrint 2026/2142) builds threshold signatures from
   threshold PRFs, citing Haystack as the combinatorial baseline.
+- **Aker** (ePrint 2026/2899) targets **stateless** FIPS 205 SLH-DSA
+  directly in the 2-party threshold setting, distributing the FORS and
+  hypertree seed derivations without stateful leaf-index tracking or a
+  GiB-scale CRS.
 
 ## Comparison against our construction
 
-| Property | confium-tc-slh-dsa (control-grade) | Haystack |
-|---|---|---|
-| Target scheme | SLH-DSA (stateless, FIPS 205) | LMS/XMSS (stateful, SP 800-208) |
-| Signature produced | standard SLH-DSA | standard LMS/XMSS |
-| Dealer | trusted dealer (ceremony #412 flow) | trusted dealer ( CRS setup); trustless variant published separately |
-| Trust during signing | combiner holds the whole seed transiently | trustees hold only a PRF key; the seed never exists in one place |
-| Signer computation | t × (full FIPS 205 sign) | ~1 normal-signature computation per party |
-| State | none (stateless) | per-signature state to prevent reuse |
-| CRS | none | 0.1–10 GiB |
+| Property | confium-tc-slh-dsa (control-grade) | Haystack / Dealing Haystack | Aker (2026/2899) |
+|---|---|---|---|
+| Target scheme | SLH-DSA (stateless, FIPS 205) | LMS/XMSS (stateful, SP 800-208) | SLH-DSA (stateless, FIPS 205) |
+| Party model | T-of-N | T-of-N | 2-of-2 |
+| Signature produced | standard SLH-DSA | standard LMS/XMSS | standard SLH-DSA |
+| Dealer | trusted dealer (ceremony #412 flow) | trusted dealer (CRS) / optimistic DKG (2026/1804) | distributed 2-party |
+| Trust during signing | combiner holds the whole seed transiently | trustees hold only a PRF key; seed never reconstructed | no single party holds `SK.seed` |
+| Signer computation | t × (full FIPS 205 sign) | ~1 normal-signature computation per party | distributed FORS + hypertree MPC |
+| State | none (stateless) | per-signature state to prevent reuse | none (stateless) |
+| CRS | none | 0.1–10 GiB | none |
 
-The decisive difference: Haystack distributes the **leaf computation**
-across trustees with only a PRF key each, so no party ever holds the
-master seed and per-party work stays at single-signature level. Our
-construction concentrates the seed in the combiner and therefore
-multiplies the sign cost by t. Haystack's trade-offs are the CRS (GiB
-scale) and the stateful-reuse discipline; SLH-DSA is stateless by design,
-so Haystack's own state machinery does not transfer directly.
+The decisive boundary correction for confium/confium#415: **Dealing
+Haystack is NOT an SLH-DSA protocol** — its state machine and GiB CRS
+belong to stateful LMS/XMSS (SP 800-208). For stateless FIPS 205
+SLH-DSA, **Aker (ePrint 2026/2899)** is the direct literature target
+for 2-party computation-grade threshold signing, while **PRAWNS
+(ePrint 2026/2142)** explores the general T-of-N threshold-PRF route.
+Our construction remains the honest control-grade T-of-N baseline
+(arbitrary T-of-N, zero CRS, stateless, standard FIPS 205 output) until
+a threshold-PRF / Aker-style distributed-seed layer replaces combiner
+reconstruction.
 
-## Upgrade path (design sketch for #415 implementation work)
+## Upgrade path (revised for #415)
 
-1. **FORS layer distribution**: SLH-DSA's FORS key pairs are independent
-   per leaf index; a coordinator can assign disjoint leaf sets per
-   trustee (each trustee derives only its assigned FORS private values
-   from a PRF over (SK.seed, leaf index)) so no trustee sees the whole
-   seed — the Haystack "PRF key + index state" pattern applied to
-   SLH-DSA's FORS layer.
-2. **Hypertree layer**: XMSS-style subtrees of the hypertree can likewise
-   be partitioned; signing a leaf's auth path touches only subtrees on
-   the leaf's chain, so a per-subtree share split mirrors Haystack's
-   Merkle-tree splitting.
-3. **Trustless dealing**: apply the Dealing-Haystack optimistic protocol
-   to replace our trusted dealer ceremony (issue #412's transcript flow
-   already records the dealing step the optimistic protocol would verify).
-4. **Verification unchanged**: every step above must keep the final
-   signature a standard FIPS 205 SLH-DSA signature, as both our current
-   construction and Haystack do.
+1. **2-party stateless path (Aker-aligned)**: evaluate distributed
+   SHAKE256/SHA-256 PRF evaluation (2PC/garbled circuits or MPC-friendly
+   PRF emulation) for `(SK.seed, SK.prf)` so neither party sees the seed
+   while emitting standard FIPS 205 SLH-DSA signatures.
+2. **T-of-N threshold-PRF path (PRAWNS-aligned)**: track PRAWNS
+   (2026/2142) for T-of-N distributed FORS + hypertree leaf generation
+   without stateful reuse constraints.
+3. **Stateful LMS/XMSS (separate scope)**: if Confium later adds SP
+   800-208 LMS/XMSS, Haystack + Dealing Haystack (2026/1804) apply
+   directly as a separate crate rather than inside `confium-tc-slh-dsa`.
+4. **Verification unchanged**: every path above must keep the final
+   signature a standard FIPS 205 SLH-DSA signature.
 
 ## Sources
 
@@ -92,5 +96,6 @@ so Haystack's own state machinery does not transfer directly.
   Call), fetched 2026-12-09 from
   csrc.nist.gov/csrc/media/Projects/threshold-cryptography/documents/TCall-1/Haystack-PW01.pdf
 - MPTS 2026 session 3a6 slides (same authors)
-- Dealing Haystack, ePrint 2026/1804
-- PRAWNS, ePrint 2026/2142
+- Dealing Haystack, ePrint 2026/1804 (LMS/XMSS, stateful)
+- PRAWNS, ePrint 2026/2142 (threshold PRFs)
+- Aker, ePrint 2026/2899 (2-party stateless SLH-DSA)

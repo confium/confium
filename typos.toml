@@ -62,10 +62,13 @@ gost = "gost"
 #   the typo "OT" (for "TO"). Both forms are correct here.
 # - "AIMD" — Additive Increase / Multiplicative Decrease (congestion
 #   control algorithm).
+# - "fo" / "FO" — Fujisaki-Okamoto transform (ML-KEM implicit rejection).
 mis = "mis"
 Mis = "Mis"
 ot = "ot"
 OT = "OT"
+fo = "fo"
+FO = "FO"
 AIMD = "AIMD"
 
 [default.extend-identifiers]

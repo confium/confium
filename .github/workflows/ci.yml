@@ -282,11 +282,13 @@ jobs:
       - name: Run tests (post-quantum features)
         run: cargo test -p confium-composite --all-features --verbose && cargo test -p confium-composite --features pq --verbose && cargo test -p confium-composite --features pq-slh --verbose && cargo test -p confium-signatif --features barcode --verbose
 
-      - name: Run tests (NIST on-ramp KATs)
+      - name: Run tests (NIST on-ramp KATs and Threshold MAYO interop)
         # The vendored MAYO/SQIsign reference C is not MSVC-clean, so
         # the on-ramp backends are exercised on POSIX runners only.
         if: runner.os != 'Windows'
-        run: cargo test -p confium-verify-pqc --features onramp --verbose
+        run: >-
+          cargo test -p confium-verify-pqc --features onramp --verbose &&
+          cargo test -p confium-it --features mayo-interop --test mayo_round3_interop --verbose
 
   # ============================================================================
   # C++ Binding Tests
@@ -393,6 +395,11 @@ jobs:
       - name: Build wasm-pack — target=bundler (Webpack/Vite/Rollup)
         run: wasm-pack build crates/confium-wasm --target bundler --release --scope confium --no-default-features
 
+      - name: Set up Node 24 for binding conformance runners
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: Build confium-node (threshold-pqc) and replay the corpus
         # The napi binding's conformance runner needs the native binary
         # built with the ML-DSA surface, then loads it from the crate
@@ -408,12 +415,6 @@ jobs:
           cp "$SRC/$FILE" crates/confium-node/index.node
           CONFIUM_CONFORMANCE_DIR="$PWD/crates/confium-conformance/fixtures" \
             node --test crates/confium-node/test/
-
-      - name: Replay the conformance corpus (ML-DSA through wasm)
-        # The corpus needs the ML-DSA verifier surface (threshold-pqc).
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
 
       - name: Build the nodejs test package (threshold-pqc)
         run: >-
