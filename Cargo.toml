@@ -272,6 +272,21 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 data-encoding = "2"
 thiserror = "2"
 
+[profile.dev.package.slh-dsa]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.sha3]
+opt-level = 3
+
+[profile.dev.package.shake]
+opt-level = 3
+
+[profile.dev.package.keccak]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = true
