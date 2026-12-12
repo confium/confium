@@ -315,6 +315,29 @@ mod tests {
         vk.verify(b"all-three", &s).expect("verify ok");
     }
 
+    /// Single-holder (threshold = 1, one party) is threshold = 1 through
+    /// the same API (#386). The DKG's peerless roster must assemble from
+    /// the self-evaluation + self-commitment alone — the framework never
+    /// delivers incoming messages when there are no peers to send them.
+    #[test]
+    fn single_holder_1_of_1_signs_and_verifies() {
+        let kg = keygen(1, 1).expect("1-of-1 dkg");
+        assert_eq!(kg.shares.len(), 1);
+        assert_eq!(kg.public_key.len(), 33);
+
+        let sig = sign(&kg.shares, 1, b"single holder").expect("1-of-1 sign");
+        assert_eq!(sig.len(), 64);
+
+        let pk = decode_public_key(&kg.public_key).expect("pk decode");
+        let vk = VerifyingKey::from_affine(pk).expect("vk");
+        let s = Signature::from_slice(&sig).expect("parse sig");
+        vk.verify(b"single holder", &s).expect("verify ok");
+        assert!(
+            vk.verify(b"tampered", &s).is_err(),
+            "tampered message must reject"
+        );
+    }
+
     #[test]
     fn keygen_rejects_corrupt_share_magic() {
         let kg = keygen(2, 3).expect("dkg");
