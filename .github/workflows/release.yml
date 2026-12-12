@@ -58,12 +58,13 @@ jobs:
           GIT_COMMITTER_NAME: "confium-ci"
           GIT_COMMITTER_EMAIL: "confium@ribose.com"
 
-      - name: Sync generated binding-versions table onto the release PR
-        # release-plz bumps every Cargo.toml to the new workspace
-        # version but knows nothing about docs/bindings/versions.md,
-        # whose CI freshness gate then fails the release PR. Check out
-        # the release PR branch, regenerate the table from the bumped
-        # manifests, and push it as confium-ci.
+      - name: Sync versions table and rewrite release PR authorship as confium-ci
+        # release-plz creates its release PR commit via GitHub's
+        # createCommitOnBranch API, which always stamps github-actions[bot]
+        # from GITHUB_TOKEN, and does not regenerate docs/bindings/versions.md.
+        # Check out the release branch, regenerate versions.md, squash all
+        # release-branch changes into one commit authored and committed by
+        # confium-ci <confium@ribose.com>, and force-push.
         if: steps.release-plz.outputs.prs_created == 'true'
         env:
           PR_JSON: ${{ steps.release-plz.outputs.pr }}
@@ -73,15 +74,14 @@ jobs:
           GIT_COMMITTER_EMAIL: "confium@ribose.com"
         run: |
           BRANCH=$(jq -r '.head_branch' <<< "$PR_JSON")
-          git fetch origin "$BRANCH"
+          BASE=$(jq -r '.base_branch' <<< "$PR_JSON")
+          git fetch origin "$BASE" "$BRANCH"
           git checkout -B "$BRANCH" "origin/$BRANCH"
           python3 scripts/gen-versions.py
-          if git diff --quiet docs/bindings/versions.md; then
-            echo "versions table already current"
-            exit 0
-          fi
+          git add docs/bindings/versions.md
+          MSG=$(git log --reverse --format=%B "origin/$BASE..HEAD" | head -n 1)
           git config --local user.name "confium-ci"
           git config --local user.email "confium@ribose.com"
-          git add docs/bindings/versions.md
-          git commit -m "chore: sync generated binding-versions table"
-          git push origin "HEAD:$BRANCH"
+          git reset --soft "origin/$BASE"
+          git commit --author="confium-ci <confium@ribose.com>" -m "$MSG"
+          git push --force-with-lease origin "HEAD:$BRANCH"
