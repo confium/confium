@@ -38,6 +38,13 @@ schemes (all twelve FIPS 205 parameter sets).
   `(SK.seed, SK.prf, PK.seed)`), signs the message with the standard
   deterministic FIPS 205 path, **self-verifies** the signature against
   the embedded verification key, and zeroizes the reconstructed seed.
+- **Joint-entropy dealer-less DKG (`dkg_dealerless`)**: removes
+  single-dealer entropy bias by having all `N` parties jointly commit
+  to `PK.seed` contributions and Shamir-share additive `(SK.seed_i,
+  SK.prf_i)` contributions over `hybrid://`, with identifiable abort on
+  equivocating or tampered shares. Deriving `PK.root` from the joint
+  seed (`seal_joint_shares_into_blobs`) remains control-grade until
+  full MPC XMSS keygen (Aker/PRAWNS; see `docs/HAYSTACK-ALIGNMENT.md`).
 - Zeroization of every secret buffer the crate itself creates: parsed
   share bytes, dealer polynomial coefficients, the reconstructed seed,
   and the `slh-dsa` signing key (the crate's own `zeroize` feature is

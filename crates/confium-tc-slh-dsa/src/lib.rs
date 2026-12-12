@@ -109,6 +109,7 @@
 
 pub mod dealer;
 pub mod dkg;
+pub mod dkg_dealerless;
 pub mod error;
 pub mod gf;
 pub mod hash;

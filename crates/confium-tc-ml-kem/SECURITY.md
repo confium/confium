@@ -48,6 +48,15 @@ registered schemes.
    ML-KEM-512/768/1024 so no party ever observes `(d, z)`, `s`, `m'`, `r'`,
    `c'`, `K'`, `K_perp`, or the equality bit `b` (see
    `docs/MPC-FO-ALIGNMENT.md`).
+3. **Dealer-less Module-LWE Feldman VSS DKG (`dkg_dealerless`)**: removes
+   the trusted dealer from key generation entirely — parties jointly
+   coin-flip `rho`, locally sample `(s_i, e_i, z_i)`, exchange Shamir
+   shares over `hybrid://` with algebraic Module-LWE Feldman commitments
+   and identifiable abort on Byzantine shares, and produce `MpcFoKeyShare`
+   shares ready for `mpc_fo_decapsulate` with standard FIPS 203 `ek`.
+   Share-distribution confidentiality rests on the pairwise `hybrid://`
+   transport; key-noise variance scales linearly with `N` (documented for
+   small threshold quorums `N <= 5`).
 
 | Property | Control layer (`dealer`/`session`) | MPC-over-FO layer (`mpc_fo_decaps`) |
 |---|---|---|

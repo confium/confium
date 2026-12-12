@@ -170,6 +170,30 @@ fn signing_key_for<P: slh_dsa::ParameterSet>(
     ))
 }
 
+/// Derive the standard FIPS 205 `2n`-byte verification key (`PK.seed ‖ PK.root`)
+/// deterministically from `(SK.seed ‖ SK.prf)` and `PK.seed`.
+pub(crate) fn derive_verification_key(
+    params: ParameterSet,
+    seed: &[u8],
+    pk_seed: &[u8],
+) -> Result<Vec<u8>> {
+    for_set!(params => |Set, n| {
+        validate_seed(seed, 2 * n)?;
+        if pk_seed.len() != n {
+            return Err(Error::InvalidVerificationKeyLength {
+                expected: 2 * n,
+                found: pk_seed.len(),
+            });
+        }
+        let signing = slh_dsa::SigningKey::<Set>::slh_keygen_internal(
+            &seed[..n],
+            &seed[n..],
+            pk_seed,
+        );
+        Ok(signing.verifying_key().to_vec())
+    })
+}
+
 /// Keygen path for one concrete `slh-dsa` parameter type.
 fn keygen_generic<P: slh_dsa::ParameterSet + 'static>(n: usize) -> Result<KeypairOutput> {
     use rand_core::RngCore as _;
