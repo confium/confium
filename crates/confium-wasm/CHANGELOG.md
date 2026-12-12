@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Node+browser variants, wasm-opt -O3 budgets, and TS facade by @[object]
+
+### Added
+
 - ML-DSA conformance runner and CI replay by @[object]
 
 ### Added

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- 1-of-1 DKG assembles from self-deal (#386 single-holder AC) by @[object]
+
 ### Added
 
 - Threshold ECDSA over P-521 by @[object]
