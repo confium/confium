@@ -1,0 +1,29 @@
+[package]
+name = "confium-tc-mayo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+publish = false
+readme = "README.md"
+description = "Threshold MAYO (NIST Round 3 multivariate signatures, ePrint 2026/710) — pure-Rust research prototype"
+documentation = "https://docs.rs/confium-tc-mayo"
+keywords = ["crypto", "threshold", "mayo", "pqc", "multivariate"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+aes = { workspace = true }
+getrandom = { workspace = true }
+shake = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]

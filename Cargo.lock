@@ -1629,8 +1629,10 @@ dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
  "confium-tc-frost-p256",
+ "confium-tc-mayo",
  "confium-tc-ml-kem",
  "confium-transparency",
+ "confium-verify-pqc",
  "ed25519-dalek",
  "getrandom 0.4.4",
  "jiff 1.1.1",
@@ -2308,6 +2310,17 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "confium-tc-mayo"
+version = "0.10.7"
+dependencies = [
+ "aes",
+ "getrandom 0.4.4",
+ "shake",
+ "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]

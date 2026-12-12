@@ -75,6 +75,7 @@ pub mod poly;
 pub mod sampling;
 pub mod scheme;
 pub mod sign;
+pub mod talus;
 
 pub use crate::dealer::{DealerOutput, PartyShare, SHARE_MAGIC, SHARE_VERSION};
 pub use crate::error::{Error, ML_DSA_ERROR_BASE, Result};

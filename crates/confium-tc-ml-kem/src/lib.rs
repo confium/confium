@@ -104,6 +104,7 @@ pub mod gf;
 pub mod hash;
 pub mod inprocess;
 pub mod kem;
+pub mod mpc_fo;
 pub mod params;
 pub mod pq_wrap;
 pub mod scheme;

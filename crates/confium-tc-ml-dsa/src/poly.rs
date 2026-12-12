@@ -331,6 +331,22 @@ pub fn make_hint<const TWO_GAMMA2: u32>(z: u32, r: u32) -> bool {
     make_hint_m(z, r, TWO_GAMMA2)
 }
 
+/// FIPS 204 Algorithm 40 UseHint for one coefficient (runtime modulus):
+/// recover the adjusted high bits of `r` using the single-bit hint `h`.
+#[must_use]
+pub fn use_hint_m(h: bool, r: u32, two_gamma2: u32) -> u32 {
+    let m = (Q - 1) / two_gamma2;
+    let (r1, r0) = decompose_m(r, two_gamma2);
+    if !h {
+        return r1;
+    }
+    if r0 > 0 && r0 <= (Q >> 1) {
+        (r1 + 1) % m
+    } else {
+        (r1 + m - 1) % m
+    }
+}
+
 /// FIPS 204 bit-length helper: number of bits needed for `x > 0`.
 #[must_use]
 #[inline]

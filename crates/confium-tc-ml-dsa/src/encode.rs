@@ -84,6 +84,24 @@ pub fn encode_t1(params: &Params, t1: &[Poly]) -> Vec<u8> {
     pack_bits(params.t1_bits, &flat)
 }
 
+/// Inverse of [`encode_t1`]: decode `k` polynomials of `t1_bits`-wide
+/// unsigned coefficients from the tail of a FIPS 204 public key.
+///
+/// # Errors
+///
+/// Returns [`Error::MalformedShare`] on truncated or out-of-range input.
+pub fn decode_t1(params: &Params, bytes: &[u8]) -> Result<Vec<Poly>> {
+    let max_value = (1u32 << params.t1_bits) - 1;
+    let values = unpack_bits(bytes, params.t1_bits, params.k * N, max_value)?;
+    let mut out = Vec::with_capacity(params.k);
+    for chunk in values.chunks(N) {
+        let mut p = [0u32; N];
+        p.copy_from_slice(chunk);
+        out.push(p);
+    }
+    Ok(out)
+}
+
 /// FIPS 204 `BitPack` with the range `[−lo, hi]`: each canonical
 /// coefficient is mapped to `(hi − w) mod q` and packed at
 /// `bitlen(lo + hi)` bits.
