@@ -19,6 +19,10 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+confium-tc-cmp20 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+p256 = { workspace = true, features = ["ecdsa"] }
 serde = { workspace = true }
 thiserror = { workspace = true }
 
