@@ -65,3 +65,69 @@ fn register_and_create_session_over_hybrid() {
     assert_eq!(signer_key.public().len(), 32);
     assert_eq!(pkek.len(), ParameterSet::MlKem768.encapsulation_key_size());
 }
+
+#[test]
+fn coordinator_ceremony_runs_over_every_cfrg_hybrid_combiner() {
+    for (idx, combiner) in confium_net_noise::combiner::all().into_iter().enumerate() {
+        let port = free_port();
+        let server_key = NoiseIdentity::generate();
+        let signer_key = NoiseIdentity::generate();
+        let seed = vec![0x40 + idx as u8; combiner.seed_size()];
+        let pkek = combiner.derive_encapsulation_key(&seed).expect("derive ek");
+
+        let server_url = format!(
+            "hybrid://127.0.0.1:{port}?key={}&pqseed={}&combiner={}",
+            server_key.to_hex(),
+            to_hex(&seed),
+            combiner.id(),
+        );
+        let server = CoordinatorServer::new(&server_url);
+        server.start_url(&server_url).expect("hybrid listen");
+
+        let client_url = format!(
+            "hybrid://127.0.0.1:{port}?key={}&pkek={}&combiner={}",
+            signer_key.to_hex(),
+            to_hex(&pkek),
+            combiner.id(),
+        );
+        let mut signer = SignerClient::connect_url(&client_url)
+            .unwrap_or_else(|e| panic!("connect failed for combiner {}: {e}", combiner.id()));
+        signer
+            .register(&format!("signer-{}", combiner.id()), "quorum-cfrg")
+            .expect("register");
+        let session = signer
+            .create_session("quorum-cfrg", "CMP20", b"cfrg combiner payload", 2, 3)
+            .expect("create session");
+        assert!(!session.is_empty(), "empty session for {}", combiner.id());
+    }
+}
+
+#[test]
+fn coordinator_rejects_mismatched_hybrid_combiner() {
+    let port = free_port();
+    let server_key = NoiseIdentity::generate();
+    let signer_key = NoiseIdentity::generate();
+    let srv_c = confium_net_noise::combiner::find("xwing").expect("xwing");
+    let cli_c = confium_net_noise::combiner::find("mlkem1024-p384").expect("p384");
+    let srv_seed = vec![0x71u8; srv_c.seed_size()];
+    let cli_seed = vec![0x72u8; cli_c.seed_size()];
+    let cli_pkek = cli_c.derive_encapsulation_key(&cli_seed).expect("ek");
+
+    let server_url = format!(
+        "hybrid://127.0.0.1:{port}?key={}&pqseed={}&combiner=xwing",
+        server_key.to_hex(),
+        to_hex(&srv_seed),
+    );
+    let server = CoordinatorServer::new(&server_url);
+    server.start_url(&server_url).expect("hybrid listen");
+
+    let client_url = format!(
+        "hybrid://127.0.0.1:{port}?key={}&pkek={}&combiner=mlkem1024-p384",
+        signer_key.to_hex(),
+        to_hex(&cli_pkek),
+    );
+    assert!(
+        SignerClient::connect_url(&client_url).is_err(),
+        "mismatched combiner must fail closed"
+    );
+}
