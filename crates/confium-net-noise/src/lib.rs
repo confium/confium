@@ -22,16 +22,21 @@
 //! # Schemes
 //!
 //! - `noise` — Noise_XX over TCP.
-//! - `hybrid` — Noise_XX authentication with a post-quantum ML-KEM-768
-//!   outer confidentiality layer (issue #389); see [`hybrid`].
+//! - `hybrid` — Noise_XX authentication with a post-quantum outer
+//!   confidentiality layer (issues #389, #482); supports selectable CFRG
+//!   hybrid KEM combiners via `combiner=` (`mlkem768` default,
+//!   `mlkem768-x25519` / `xwing`, `mlkem768-p256`, `mlkem1024-p384`,
+//!   `mlkem1024-p521`). See [`hybrid`] and [`combiner`].
 
 #![forbid(unsafe_code)]
 
+pub mod combiner;
 pub mod hybrid;
 pub mod keys;
 pub mod kind;
 pub mod transport;
 
+pub use combiner::TransportCombiner;
 pub use hybrid::HybridListener;
 pub use hybrid::HybridTransport;
 pub use keys::NoiseIdentity;
