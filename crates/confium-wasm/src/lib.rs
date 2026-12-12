@@ -18,6 +18,9 @@
 
 use wasm_bindgen::prelude::*;
 
+mod ecdsa;
+pub use ecdsa::EcdsaVerifier;
+
 #[cfg(feature = "verify-composite")]
 mod composite;
 
@@ -69,7 +72,7 @@ pub fn version() -> String {
 /// Confium-core crate version this WASM blob was built against.
 #[wasm_bindgen]
 pub fn core_version() -> String {
-    "0.2.0".to_string()
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 /// Canonicalize XML per RFC 3076 (Canonical XML 1.0).

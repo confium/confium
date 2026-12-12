@@ -392,11 +392,19 @@ jobs:
       - name: Build the nodejs test package (threshold-pqc)
         run: >-
           wasm-pack build crates/confium-wasm --target nodejs --release
-          --scope confium --no-default-features --features threshold-pqc
-          --out-dir pkg-node-test
+          --scope confium --out-dir pkg-node-test -- --no-default-features
+          --features threshold-pqc
 
       - name: Replay the conformance corpus
-        run: node --test crates/confium-wasm/test/
+        run: node --test "crates/confium-wasm/test/conformance.test.mjs"
+
+      - name: Enforce per-subsystem WASM size budgets (wasm-opt -O3)
+        run: node crates/confium-wasm/scripts/check-size-budgets.mjs
+
+      - name: Build multi-variant WASM package and verify TS facade (24/24 corpus)
+        run: |
+          node crates/confium-wasm/scripts/build-package.mjs
+          node --test "crates/confium-wasm/test/facade.test.mjs"
 
       - name: Run wasm-bindgen-test suite under Node
         run: wasm-pack test --node crates/confium-wasm --release

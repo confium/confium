@@ -2506,6 +2506,8 @@ dependencies = [
  "js-sys",
  "ml-dsa",
  "p256",
+ "p384",
+ "p521",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
