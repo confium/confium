@@ -14,3 +14,4 @@ ml-dsa = { workspace = true }
 ml-kem = { workspace = true }
 serde_json = { workspace = true }
 hex = { workspace = true }
+slh-dsa = { workspace = true }
