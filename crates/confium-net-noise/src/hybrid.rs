@@ -75,34 +75,45 @@ fn io_err(msg: String) -> std::io::Error {
 }
 
 /// Hybrid PQ parameters parsed from a `hybrid://` URL.
+///
+/// Stores the canonical combiner ID (`&'static str`) rather than a trait object
+/// so `HybridListener` preserves its `UnwindSafe` and `RefUnwindSafe` auto-traits.
 #[derive(Clone)]
 pub(crate) struct HybridParams {
     /// Common Noise fields (address, local key, pinning).
     pub noise: NoiseParams,
-    /// Selected hybrid KEM combiner profile (`combiner=`, default `mlkem768`).
-    pub combiner: &'static dyn TransportCombiner,
+    /// Canonical ID of a registered [`TransportCombiner`] (`combiner=`, default `mlkem768`).
+    pub combiner_id: &'static str,
     /// Responder encapsulation key (`pkek=`, initiator side).
     pub pkek: Option<Vec<u8>>,
     /// Responder decapsulation seed (`pqseed=`, responder side).
     pub pqseed: Option<Vec<u8>>,
 }
 
+impl HybridParams {
+    pub(crate) fn combiner(&self) -> &'static dyn TransportCombiner {
+        combiner::find(self.combiner_id).unwrap_or_else(combiner::default_combiner)
+    }
+}
+
 pub(crate) fn parse_hybrid_url(url: &Url) -> Result<HybridParams> {
     let noise = parse_url(url)?;
-    let mut combiner = combiner::default_combiner();
+    let mut combiner_id = combiner::default_combiner().id();
     let mut pkek = None;
     let mut pqseed = None;
     for (k, v) in url.query_pairs() {
         match k.as_ref() {
             "combiner" => {
-                combiner = combiner::find(&v).ok_or_else(|| {
-                    MalformedUrlSnafu {
-                        scheme: "hybrid",
-                        url: url.as_str(),
-                        reason: "unknown combiner=; expected mlkem768, mlkem768-x25519 (xwing), mlkem768-p256, mlkem1024-p384, or mlkem1024-p521",
-                    }
-                    .build()
-                })?;
+                combiner_id = combiner::find(&v)
+                    .ok_or_else(|| {
+                        MalformedUrlSnafu {
+                            scheme: "hybrid",
+                            url: url.as_str(),
+                            reason: "unknown combiner=; expected mlkem768, mlkem768-x25519 (xwing), mlkem768-p256, mlkem1024-p384, or mlkem1024-p521",
+                        }
+                        .build()
+                    })?
+                    .id();
             }
             "pkek" => {
                 pkek = Some(crate::keys::unhex(&v).map_err(|_| {
@@ -129,7 +140,7 @@ pub(crate) fn parse_hybrid_url(url: &Url) -> Result<HybridParams> {
     }
     Ok(HybridParams {
         noise,
-        combiner,
+        combiner_id,
         pkek,
         pqseed,
     })
@@ -205,7 +216,7 @@ impl HybridTransport {
     }
 
     pub(crate) fn connect(params: &HybridParams) -> Result<Self> {
-        let combiner = params.combiner;
+        let combiner = params.combiner();
         let pkek = params.pkek.as_ref().ok_or_else(|| {
             IoSnafu.into_error(io_err(format!(
                 "hybrid:// connect requires pkek= (responder {} encapsulation key)",
@@ -280,7 +291,7 @@ impl HybridTransport {
     }
 
     pub(crate) fn accept(stream: TcpStream, params: &HybridParams) -> Result<Self> {
-        let combiner = params.combiner;
+        let combiner = params.combiner();
         let seed = params.pqseed.as_ref().ok_or_else(|| {
             IoSnafu.into_error(io_err(format!(
                 "hybrid:// listen requires pqseed= ({} decapsulation seed)",
@@ -449,7 +460,7 @@ impl HybridListener {
             ))
         })?;
         self.params
-            .combiner
+            .combiner()
             .derive_encapsulation_key(seed)
             .map_err(|e| IoSnafu.into_error(io_err(format!("hybrid ek: {e}"))))
     }
@@ -457,7 +468,7 @@ impl HybridListener {
     /// Canonical identifier of the combiner profile selected for this listener.
     #[must_use]
     pub fn combiner_id(&self) -> &'static str {
-        self.params.combiner.id()
+        self.params.combiner_id
     }
 }
 
@@ -772,6 +783,12 @@ mod tests {
         ))
         .expect("url");
         assert!(parse_hybrid_url(&url).is_err());
+    }
+
+    #[test]
+    fn hybrid_listener_preserves_unwind_safe_auto_traits() {
+        fn assert_unwind_safe<T: std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
+        assert_unwind_safe::<HybridListener>();
     }
 
     /// The registry must resolve `hybrid://` to this kind.
