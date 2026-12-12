@@ -1634,6 +1634,7 @@ dependencies = [
  "confium-tc-frost-p256",
  "confium-tc-mayo",
  "confium-tc-ml-kem",
+ "confium-tc-slh-dsa",
  "confium-transparency",
  "confium-verify-pqc",
  "ed25519-dalek",

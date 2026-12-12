@@ -51,16 +51,16 @@ use crate::shamir;
 
 /// FIPS 203 internal parameters per [`ParameterSet`].
 #[derive(Debug, Clone, Copy)]
-struct Fips203Dims {
-    k: usize,
-    eta1: usize,
-    eta2: usize,
-    du: usize,
-    dv: usize,
+pub(crate) struct Fips203Dims {
+    pub(crate) k: usize,
+    pub(crate) eta1: usize,
+    pub(crate) eta2: usize,
+    pub(crate) du: usize,
+    pub(crate) dv: usize,
 }
 
 impl Fips203Dims {
-    const fn of(set: ParameterSet) -> Self {
+    pub(crate) const fn of(set: ParameterSet) -> Self {
         match set {
             ParameterSet::MlKem512 => Self {
                 k: 2,
@@ -171,7 +171,7 @@ pub fn mul_ntts(f: &KemPoly, g: &KemPoly) -> KemPoly {
 
 /// FIPS 203 Algorithm 7: `SampleNTT(rho || b1 || b2)`.
 #[must_use]
-fn sample_ntt(rho: &[u8; 32], b1: u8, b2: u8) -> KemPoly {
+pub(crate) fn sample_ntt(rho: &[u8; 32], b1: u8, b2: u8) -> KemPoly {
     let mut xof = shake::Shake128::default();
     xof.update(rho);
     xof.update(&[b1, b2]);
@@ -196,7 +196,7 @@ fn sample_ntt(rho: &[u8; 32], b1: u8, b2: u8) -> KemPoly {
 }
 
 /// FIPS 203 Algorithm 8: `SamplePolyCBD_eta` (used only by dealer key expansion).
-fn sample_poly_cbd(bytes: &[u8], eta: usize) -> KemPoly {
+pub(crate) fn sample_poly_cbd(bytes: &[u8], eta: usize) -> KemPoly {
     let mut out = [0u16; ML_KEM_N];
     for (i, coeff) in out.iter_mut().enumerate() {
         let base = 2 * i * eta;
@@ -211,7 +211,7 @@ fn sample_poly_cbd(bytes: &[u8], eta: usize) -> KemPoly {
     out
 }
 
-fn prf_plain(seed: &[u8; 32], nonce: u8, out_len: usize) -> Vec<u8> {
+pub(crate) fn prf_plain(seed: &[u8; 32], nonce: u8, out_len: usize) -> Vec<u8> {
     let mut xof = shake::Shake256::default();
     xof.update(seed);
     xof.update(&[nonce]);
@@ -220,7 +220,7 @@ fn prf_plain(seed: &[u8; 32], nonce: u8, out_len: usize) -> Vec<u8> {
     out
 }
 
-fn byte_encode_12(poly: &KemPoly) -> [u8; 384] {
+pub(crate) fn byte_encode_12(poly: &KemPoly) -> [u8; 384] {
     let mut out = [0u8; 384];
     for i in 0..128 {
         let a = poly[2 * i];
