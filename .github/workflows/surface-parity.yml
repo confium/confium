@@ -1,0 +1,35 @@
+# Surface parity (issue #457): per-language API stubs (Python .pyi, Node
+# .d.ts, WASM .d.ts, Ruby .rbs) and the cross-language API surface matrix
+# (docs/bindings/api-surface.md) are generated from the Rust binding sources.
+# CI diffs the generated output against the committed files and rejects any
+# un-allowlisted canonical surface gap.
+
+name: Binding Surface Parity
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  surface-parity:
+    name: Generated stubs match committed surfaces
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout confium-ruby native sources
+        uses: actions/checkout@v7
+        with:
+          repository: confium/confium-ruby
+          sparse-checkout: ext/confium_native/src
+          path: .ruby-src
+
+      - name: Verify generated stubs and API surface parity
+        env:
+          CONFIUM_RUBY_DIR: ${{ github.workspace }}/.ruby-src
+        run: python3 scripts/gen-binding-stubs.py --check

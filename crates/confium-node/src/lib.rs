@@ -91,6 +91,57 @@ impl Cmp20 {
             .map_err(map_err)?;
         Ok(sigs.into_iter().map(Into::into).collect())
     }
+
+    /// Verify a raw `(r || s)` ECDSA signature against a SEC1 public key
+    /// on P-256 (default), P-384, or P-521. Malformed keys or signatures
+    /// return `false`; unknown curve names throw.
+    #[napi]
+    pub fn verify(
+        public_key: Buffer,
+        message: Buffer,
+        signature: Buffer,
+        curve: Option<String>,
+    ) -> NapiResult<bool> {
+        let curve = curve.unwrap_or_else(|| "P-256".to_string());
+        let pk = public_key.as_ref();
+        let msg = message.as_ref();
+        let sig = signature.as_ref();
+        match curve.trim().to_ascii_uppercase().as_str() {
+            "P-256" | "P256" | "CMP20-ECDSA-P256" => {
+                use p256::ecdsa::signature::Verifier as _;
+                let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = p256::ecdsa::Signature::from_slice(sig) else {
+                    return Ok(false);
+                };
+                Ok(vk.verify(msg, &sig).is_ok())
+            }
+            "P-384" | "P384" | "CMP20-ECDSA-P384" => {
+                use p384::ecdsa::signature::Verifier as _;
+                let Ok(vk) = p384::ecdsa::VerifyingKey::from_sec1_bytes(pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = p384::ecdsa::Signature::from_slice(sig) else {
+                    return Ok(false);
+                };
+                Ok(vk.verify(msg, &sig).is_ok())
+            }
+            "P-521" | "P521" | "CMP20-ECDSA-P521" => {
+                use p521::ecdsa::signature::Verifier as _;
+                let Ok(vk) = p521::ecdsa::VerifyingKey::from_sec1_bytes(pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = p521::ecdsa::Signature::from_slice(sig) else {
+                    return Ok(false);
+                };
+                Ok(vk.verify(msg, &sig).is_ok())
+            }
+            other => Err(napi::Error::from_reason(format!(
+                "unknown curve {other:?}: expected P-256, P-384, or P-521"
+            ))),
+        }
+    }
 }
 
 /// Outcome of a CMP20 / GG18 DKG.

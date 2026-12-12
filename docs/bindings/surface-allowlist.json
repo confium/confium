@@ -1,0 +1,8 @@
+{
+  "wasm": {
+    "Cmp20.keygen": "verifier-only browser build; servers sign",
+    "Cmp20.sign": "verifier-only browser build; servers sign",
+    "Gg18.keygen": "verifier-only browser build; servers sign",
+    "Gg18.sign": "verifier-only browser build; servers sign"
+  }
+}
