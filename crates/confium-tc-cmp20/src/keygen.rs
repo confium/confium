@@ -155,8 +155,10 @@ where
         // `incoming` is empty (no peer has broadcast yet) — we emit our
         // deal and stay incomplete so the framework re-enters with the
         // peer messages. When peer messages are present we verify and
-        // assemble.
-        if incoming.is_empty() {
+        // assemble. A 1-of-1 roster has no peers, so no incoming message
+        // ever arrives: the self-evaluation + self-commitment fold below
+        // is the whole ceremony, so we assemble immediately.
+        if incoming.is_empty() && self.n > 1 {
             return Ok(RoundResult::new(outgoing, false));
         }
 
