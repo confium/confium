@@ -1,27 +1,19 @@
 # Shipped-artifact audit (issue #453).
 #
-# Installs what consumers actually get from the registries, asserts the
-# installed versions, and runs a smoke of each binding's public surface.
-# This is the workflow that catches the failure mode found on
-# 2026-12-11: the npm package silently stuck at an old version and the
-# Node package never published, with nothing noticing.
+# Installs what consumers actually get from crates.io, PyPI, RubyGems, and
+# npm, asserts versions against the workspace, verifies registry provenance
+# (`npm audit signatures`), and replays the shared conformance corpus
+# (`crates/confium-conformance/fixtures`, issue #452) against the installed
+# artifacts.
 #
-# Once the per-binding conformance runners land (issue #452), each job
-# gains the corpus replay step (`CONFIUM_CONFORMANCE_DIR`).
-#
-# The version assertions FAIL on drift by design: the audit's job is to
-# make registry lag loud. Until the binding version scheme converges on
-# the workspace version, this workflow stays red — that is the signal,
-# not a bug.
+# Runs on Release workflow completion and weekly on Monday 06:00 UTC.
 
 name: Shipped Artifact Audit
 
 on:
   schedule:
-    # Weekly, Monday 06:00 UTC.
     - cron: "0 6 * * 1"
   workflow_dispatch:
-  # After the release workflow completes, audit what it published.
   workflow_run:
     workflows: ["Release"]
     types: [completed]
@@ -50,7 +42,7 @@ jobs:
           INSTALLED=$(confium --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
           echo "workspace=${{ steps.workspace.outputs.version }} installed=$INSTALLED"
           test "$INSTALLED" = "${{ steps.workspace.outputs.version }}" || {
-            echo "::error::confium-cli on crates.io is $INSTALLED, workspace is ${{ steps.workspace.outputs.version }}";
+            echo "::error::confium-cli on crates.io is $INSTALLED, workspace is ${{ steps.workspace.outputs.version }} (https://crates.io/crates/confium-cli)";
             exit 1;
           }
 
@@ -67,6 +59,10 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: crates/confium-conformance/fixtures
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -74,14 +70,37 @@ jobs:
       - name: Install the published wheel
         run: pip install confium
 
-      - name: Assert import + version
+      - name: Assert import, version, and conformance corpus replay
+        env:
+          CONFIUM_CONFORMANCE_DIR: ${{ github.workspace }}/crates/confium-conformance/fixtures
         run: |
           python3 - <<'PY'
-          import importlib.metadata
+          import importlib.metadata, json, os
+          from pathlib import Path
           import confium
+
           version = importlib.metadata.version("confium")
           print(f"confium {version} imported from {confium.__file__}")
-          assert version, "distribution version empty"
+          assert version, "distribution version empty (https://pypi.org/project/confium/)"
+
+          corpus_dir = Path(os.environ["CONFIUM_CONFORMANCE_DIR"])
+          checked = 0
+          for p in sorted(corpus_dir.glob("*.json")):
+              c = json.loads(p.read_text())
+              pk = bytes.fromhex(c["public_key_hex"])
+              scheme = c["scheme"]
+              for case in c["cases"]:
+                  msg = bytes.fromhex(case["message_hex"])
+                  sig = bytes.fromhex(case["signature_hex"])
+                  if scheme.startswith("CMP20-ECDSA-"):
+                      curve = scheme.replace("CMP20-ECDSA-", "").replace("P", "P-")
+                      got = confium.tc.Cmp20.verify(pk, msg, sig, curve)
+                  else:
+                      got = confium.tc_pqc.MlDsa.verify(pk, msg, sig, scheme.replace("Threshold-", ""))
+                  assert got == case["verdict"], f"{scheme}/{case['name']}: got {got}, want {case['verdict']}"
+                  checked += 1
+          assert checked >= 24, f"expected >=24 corpus cases, ran {checked}"
+          print(f"PyPI conformance replay OK: {checked} cases")
           PY
 
   rubygems:
@@ -89,6 +108,10 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: crates/confium-conformance/fixtures
+
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.3"
@@ -96,45 +119,100 @@ jobs:
       - name: Install the published gem
         run: gem install confium
 
-      - name: Assert load + version
+      - name: Assert load, version, and conformance corpus replay
+        env:
+          CONFIUM_CONFORMANCE_DIR: ${{ github.workspace }}/crates/confium-conformance/fixtures
         run: |
-          ruby -e 'require "confium"; v = Confium::VERSION; abort "empty version" if v.to_s.empty?; puts "confium #{v}"'
+          ruby -rjson -e '
+            require "confium"
+            v = Confium::VERSION
+            abort "empty version (https://rubygems.org/gems/confium)" if v.to_s.empty?
+            puts "confium #{v}"
+            if defined?(Confium::TC::MlDsa)
+              dir = ENV.fetch("CONFIUM_CONFORMANCE_DIR")
+              checked = 0
+              Dir.children(dir).select { |f| f.end_with?(".json") }.sort.each do |file|
+                c = JSON.parse(File.read(File.join(dir, file)))
+                pk = [c["public_key_hex"]].pack("H*")
+                c["cases"].each do |tc|
+                  msg = [tc["message_hex"]].pack("H*")
+                  sig = [tc["signature_hex"]].pack("H*")
+                  got = case c["scheme"]
+                        when "CMP20-ECDSA-P256" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-256")
+                        when "CMP20-ECDSA-P384" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-384")
+                        when "CMP20-ECDSA-P521" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-521")
+                        else Confium::TC::MlDsa.verify(pk, msg, sig, c["scheme"].delete_prefix("Threshold-"))
+                        end
+                  abort "#{c["scheme"]}/#{tc["name"]}: got #{got}, want #{tc["verdict"]}" unless got == tc["verdict"]
+                  checked += 1
+                end
+              end
+              abort "expected >=24 cases, ran #{checked}" if checked < 24
+              puts "RubyGems conformance replay OK: #{checked} cases"
+            else
+              puts "::notice::installed gem #{v} predates Confium::TC::MlDsa; tag the next gem release to audit corpus replay"
+            end
+          '
 
   npm:
     name: npm (@confium/confium-wasm)
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            Cargo.toml
+            crates/confium-conformance/fixtures
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
 
-      - name: Install the published package
+      - name: Install the published package and audit provenance signatures
         run: |
           mkdir audit && cd audit
           npm init -y >/dev/null
           npm install @confium/confium-wasm
+          npm audit signatures
 
-      - name: Assert package version is not older than the workspace
+      - name: Assert exact workspace version and replay conformance corpus
         working-directory: audit
+        env:
+          CONFIUM_CONFORMANCE_DIR: ${{ github.workspace }}/crates/confium-conformance/fixtures
+          WORKSPACE_TOML: ${{ github.workspace }}/Cargo.toml
         run: |
           node - <<'JS'
+          const fs = require("node:fs");
+          const path = require("node:path");
           const pkg = require("@confium/confium-wasm/package.json");
-          console.log(`@confium/confium-wasm ${pkg.version}`);
-          const [maj, min] = pkg.version.split(".").map(Number);
-          if (maj === 0 && min < 10) {
-            console.error(`::error::npm package is ${pkg.version}; the workspace shipped 0.10.x — republish`);
+          const ws = fs.readFileSync(process.env.WORKSPACE_TOML, "utf8").match(/^version\s*=\s*"([^"]+)"/m)[1];
+          console.log(`@confium/confium-wasm=${pkg.version} workspace=${ws}`);
+          if (pkg.version !== ws) {
+            console.error(`::error::@confium/confium-wasm on npm is ${pkg.version}, workspace is ${ws} (https://www.npmjs.com/package/@confium/confium-wasm)`);
             process.exit(1);
           }
-          JS
 
-      - name: Smoke — load the wasm module
-        working-directory: audit
-        run: |
-          node - <<'JS'
           const wasm = require("@confium/confium-wasm");
-          if (typeof wasm !== "object" && typeof wasm !== "function") {
-            throw new Error("package did not load");
+          if (typeof wasm.verify === "function") {
+            const dir = process.env.CONFIUM_CONFORMANCE_DIR;
+            let checked = 0;
+            for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+              const c = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+              const pk = Buffer.from(c.public_key_hex, "hex");
+              for (const tc of c.cases) {
+                const msg = Buffer.from(tc.message_hex, "hex");
+                const sig = Buffer.from(tc.signature_hex, "hex");
+                const got = wasm.verify(c.scheme, pk, msg, sig);
+                if (got !== tc.verdict) {
+                  throw new Error(`${c.scheme}/${tc.name}: got ${got}, want ${tc.verdict}`);
+                }
+                checked += 1;
+              }
+            }
+            if (checked < 24) throw new Error(`expected >=24 corpus cases, ran ${checked}`);
+            console.log(`npm conformance replay OK: ${checked} cases`);
+          } else {
+            console.log("wasm package loaded; exports:", Object.keys(wasm).slice(0, 8).join(", "));
           }
-          console.log("wasm package loaded; exports:", Object.keys(wasm).slice(0, 8).join(", "));
           JS
