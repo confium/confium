@@ -40,6 +40,29 @@ impl JceProviderInfo {
     }
 }
 
+/// Java algorithm names this provider handles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JavaAlgorithm {
+    /// Ed25519 signature.
+    Ed25519,
+    /// ECDSA P-256 signature.
+    EcdsaP256,
+    /// ML-DSA-65 (post-quantum).
+    MlDsa65,
+}
+
+impl JavaAlgorithm {
+    /// Java standard algorithm name.
+    pub fn java_name(&self) -> &'static str {
+        match self {
+            JavaAlgorithm::Ed25519 => "Ed25519",
+            JavaAlgorithm::EcdsaP256 => "SHA256withECDSA",
+            JavaAlgorithm::MlDsa65 => "ML-DSA-65",
+        }
+    }
+}
+
 /// A Java algorithm name this provider knows, and whether the
 /// threshold layer actually implements it (fail-closed: a JCE
 /// application must never see a metadata-only claim — issue #381).
@@ -115,13 +138,13 @@ pub fn implemented_names() -> Vec<&'static str> {
 
 /// Verify `digest` under a JCA algorithm name with the raw joint
 /// public key. Returns `false` — not an error — for a rejected
-/// signature; errors only for unknown/unimplemented names or
-/// undecodable keys.
+/// signature or undecodable key/signature bytes; errors only for
+/// unknown or unimplemented algorithm names.
 ///
 /// # Errors
 ///
 /// [`JceError::UnsupportedAlgorithm`] for names outside the
-/// implemented subset, [`JceError::BadInput`] for an undecodable key.
+/// implemented subset.
 pub fn verify(
     java_name: &str,
     public_key: &[u8],
@@ -134,12 +157,12 @@ pub fn verify(
         return Err(JceError::UnsupportedAlgorithm(java_name.to_string()));
     }
     match java_name {
-        "ML-DSA-44" => ml_dsa_verify::<MlDsa44>(public_key, digest, signature),
-        "ML-DSA-65" => ml_dsa_verify::<MlDsa65>(public_key, digest, signature),
-        "ML-DSA-87" => ml_dsa_verify::<MlDsa87>(public_key, digest, signature),
+        "ML-DSA-44" => Ok(ml_dsa_verify::<MlDsa44>(public_key, digest, signature)),
+        "ML-DSA-65" => Ok(ml_dsa_verify::<MlDsa65>(public_key, digest, signature)),
+        "ML-DSA-87" => Ok(ml_dsa_verify::<MlDsa87>(public_key, digest, signature)),
         "SHA256withECDSA" => {
             let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(public_key) else {
-                return Err(JceError::BadInput("SEC1 public key"));
+                return Ok(false);
             };
             let Ok(sig) = p256::ecdsa::Signature::from_slice(signature) else {
                 return Ok(false);
@@ -151,21 +174,21 @@ pub fn verify(
     }
 }
 
-fn ml_dsa_verify<P>(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, JceError>
+fn ml_dsa_verify<P>(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool
 where
     P: ml_dsa::MlDsaParams,
 {
     let Ok(pk): Result<ml_dsa::EncodedVerifyingKey<P>, _> = public_key.try_into() else {
-        return Err(JceError::BadInput("ML-DSA public key length"));
+        return false;
     };
     let vk = ml_dsa::VerifyingKey::<P>::decode(&pk);
     let Ok(sig): Result<ml_dsa::EncodedSignature<P>, _> = signature.try_into() else {
-        return Ok(false);
+        return false;
     };
     let Some(sig) = ml_dsa::Signature::<P>::decode(&sig) else {
-        return Ok(false);
+        return false;
     };
-    Ok(vk.verify_with_context(message, &[], &sig))
+    vk.verify_with_context(message, &[], &sig)
 }
 
 /// Errors during JCE operations.
@@ -180,10 +203,6 @@ pub enum JceError {
     /// Key not found in store.
     #[error("key not found: {0}")]
     KeyNotFound(String),
-    /// A key or signature byte string could not be decoded under the
-    /// named algorithm.
-    #[error("input rejected: {0}")]
-    BadInput(&'static str),
 }
 
 #[cfg(test)]
