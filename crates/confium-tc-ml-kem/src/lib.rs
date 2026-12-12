@@ -19,25 +19,22 @@
 //! this crate covers the ML-KEM component (hybrid composition is out of
 //! scope).
 //!
-//! # What this crate is — and is not
+//! # Two decapsulation layers
 //!
-//! **It provides T-of-N control, not T-of-N computation.** The dealer
-//! Shamir-splits the decapsulation seed so that no coalition below the
-//! threshold can decapsulate: any T verified shares reconstruct the
-//! seed in memory, the standard `ml-kem` decapsulation runs, and the
-//! seed is zeroized. Custody of the key is distributed, availability is
-//! quorum-gated, and below-threshold decapsulation is impossible.
+//! 1. **T-of-N control (`dealer`, `session`, `inprocess`)**: registered under
+//!    `Threshold-ML-KEM-*`. The dealer Shamir-splits the decapsulation seed so
+//!    that no coalition below the threshold can decapsulate; a combiner
+//!    reconstructs the seed in memory, runs standard `ml-kem` decapsulation,
+//!    and zeroizes.
+//! 2. **T-of-N computation (`mpc_fo_decaps`, `mpc_fo`, `mpc_keccak`,
+//!    `mpc_circuits`)**: full end-to-end MPC-over-FO FIPS 203 decapsulation
+//!    (ePrint 2026/2220) across ML-KEM-512/768/1024 where no party ever
+//!    observes `(d, z)`, `s`, `m'`, `r'`, `c'`, `K'`, `K_perp`, or `b`
+//!    (trusted offline Beaver/`daBit` preprocessing, semi-honest online
+//!    security).
 //!
-//! **It is not an MPC threshold KEM.** The combiner — and, in the
-//! all-to-all driver model, every participant of a decapsulation
-//! ceremony — transiently holds the full reconstructed seed in memory.
-//! A construction where no party ever sees the secret would require
-//! running the Fujisaki–Okamoto transform (the hashing of `m ‖ h`, the
-//! re-encryption equality check, the implicit-rejection select) under
-//! a masking/MPC protocol over secret-shared values. That is
-//! substantially larger protocol work, is tracked as future research
-//! (see `TODO.roadmap/26`), and is explicitly **not** claimed here.
-//! [`crate::SECURITY`] is the authoritative statement of this boundary.
+//! [`crate::SECURITY`] is the authoritative statement of trust assumptions
+//! and research caveats for both layers.
 //!
 //! # Layout
 //!
@@ -58,6 +55,10 @@
 //!   [`encapsulate`](inprocess::encapsulate), and
 //!   [`threshold_decapsulate`](inprocess::threshold_decapsulate)
 //!   convenience drivers.
+//! - [`mpc_fo`], [`mpc_keccak`], [`mpc_circuits`], [`mpc_fo_decaps`] —
+//!   computation-grade MPC-over-FO building blocks and end-to-end FIPS 203
+//!   threshold decapsulation (`A2B`, exact Barrett `Compress_d`, word-parallel
+//!   Boolean `Keccak-f[1600]`, `daBit` `B2A`/`CBD`, oblivious FO mux).
 //!
 //! # Example
 //!
@@ -104,7 +105,10 @@ pub mod gf;
 pub mod hash;
 pub mod inprocess;
 pub mod kem;
+pub mod mpc_circuits;
 pub mod mpc_fo;
+pub mod mpc_fo_decaps;
+pub mod mpc_keccak;
 pub mod params;
 pub mod pq_wrap;
 pub mod scheme;

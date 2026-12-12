@@ -38,32 +38,26 @@ registered schemes.
   share bytes, dealer polynomial coefficients and parsed seed, the
   reconstructed seed, and intermediate shared secrets.
 
-## The central boundary: control, not computation
+## The central boundary: control vs computation layers
 
-**This crate provides T-of-N *control* over decapsulation. It does not
-provide T-of-N *computation*.**
+1. **Registered schemes (`Threshold-ML-KEM-*`, `dealer`, `session`, `inprocess`)**:
+   provide T-of-N *control* over decapsulation (the combiner transiently
+   reconstructs `(d, z)` in memory and zeroizes it).
+2. **Computation-grade MPC-over-FO (`mpc_fo_decaps`, `mpc_fo`, `mpc_keccak`,
+   `mpc_circuits`)**: implements the full ePrint 2026/2220 pipeline across
+   ML-KEM-512/768/1024 so no party ever observes `(d, z)`, `s`, `m'`, `r'`,
+   `c'`, `K'`, `K_perp`, or the equality bit `b` (see
+   `docs/MPC-FO-ALIGNMENT.md`).
 
-What that means concretely:
+| Property | Control layer (`dealer`/`session`) | MPC-over-FO layer (`mpc_fo_decaps`) |
+|---|---|---|
+| No coalition below T can decapsulate | yes — T−1 shares reveal nothing | yes — T−1 shares reveal nothing |
+| Decapsulation output matches FIPS 203 bit-for-bit | yes | yes (valid and tampered implicit rejection) |
+| No party ever reconstructs `dk`, `s`, `m'`, `r'`, `c'`, `b` | **no** (combiner holds seed) | **yes** (semi-honest online MPC) |
+| Offline preprocessing / active security | trusted dealer | trusted Beaver/`daBit` preprocessor; semi-honest (no SPDZ MACs) |
 
-| Property | Status |
-|---|---|
-| No coalition below T can decapsulate | yes — T−1 shares reveal nothing (information-theoretic) |
-| Key custody distributed; quorum-gated availability | yes |
-| Decapsulation output is a standard FIPS 203 shared secret | yes — any standards-conformant encryptor interoperates |
-| No party ever sees the decapsulation key | **no** — the combiner and every ceremony participant transiently hold the reconstructed seed in memory |
-| Decapsulation observable only as the final secret | **no** — the combiner's memory, swap, and side channels see the seed |
-
-A threshold KEM in the cryptographic sense requires the Fujisaki–Okamoto
-transform to run over secret-shared values: the derivation
-`K = H(m ‖ H(ek))`, the re-encryption equality `c == Enc(ek, m, r)`,
-and the implicit-rejection select `Kbar = J(z ‖ c)` must execute under a
-masking/MPC protocol so no party ever reconstructs `m` or the seed.
-Published threshold-Kyber/ML-KEM constructions follow this route. It is
-substantial protocol engineering, is tracked as future research
-(`TODO.roadmap/26`), and is explicitly **not** claimed by this crate.
-Deployments where the combiner is a trusted, hardened component (an HSM
-host, a ceremony coordinator with memory hygiene) are the intended use
-of what is implemented here.
+Both layers remain **research prototypes** (not constant-time, not
+formally audited, no malicious-security MACs yet).
 
 ## Trust model and assumptions
 
@@ -114,9 +108,12 @@ gap.
 
 ## Differences from published threshold PQC KEM constructions
 
-1. **No MPC over the Fujisaki-Okamoto transform.** The published route keeps `m`,
-   the re-encryption check, and the rejection select secret-shared. Here
-   the seed is reconstructed in the clear inside the combiner.
+1. **Trusted offline preprocessing and semi-honest online security in
+   `mpc_fo_decaps`.** The `mpc_fo_decaps` layer keeps `s`, `m'`, `r'`,
+   `c'`, `K'`, `K_perp`, and `b` secret-shared through the full FO
+   transform, while the registered `Threshold-ML-KEM-*` control-layer
+   schemes still reconstruct `(d, z)` in the combiner. The MPC layer
+   uses a trusted Beaver/`daBit` preprocessor and has no SPDZ MACs yet.
 2. **Dealer-based only, no distributed key generation.** ML-KEM keygen
    from `(d, z)` is deterministic, so a future DKG over the seed pair is
    possible, but there is no VSS/Feldman layer over GF(2^8) beyond hash

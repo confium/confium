@@ -1,61 +1,76 @@
 # MPC-over-FO alignment analysis for `confium-tc-ml-kem`
 
-Status: design & prototype alignment for confium/confium#417. Research
-context only — this crate remains a research prototype (see
-`SECURITY.md`).
+Status: **computation-grade MPC-over-FO implemented end-to-end** for
+confium/confium#417. Research context only — this crate remains a
+research prototype (see `SECURITY.md`).
 
 ## What we ship today
 
-`confium-tc-ml-kem` ships two layers:
+`confium-tc-ml-kem` ships three layers:
 
 1. **Control-grade threshold decapsulation** (`dealer`, `session`,
    `inprocess`): dealer Shamir-shares the FIPS 203 64-byte seed `(d, z)`
    over `GF(2^8)` with domain-separated SHAKE256 commitments; a combiner
    reconstructs `(d, z)` in memory, runs standard `ml-kem` decapsulation,
    and zeroizes.
-2. **MPC-over-FO primitives (`mpc_fo`)**: executable building blocks
-   aligned with ePrint 2026/2220 for moving from control-grade to
-   computation-grade threshold ML-KEM without revealing the decapsulation
-   key `s`, the candidate message `m`, or the implicit-rejection bit `b`:
-   - T-of-N Shamir-shared K-PKE linear decryption `w = v - s^T u` in the
-     exact FIPS 203 ring `R_q = Z_3329[X] / (X^256 + 1)` (0 online
-     rounds; `s` is never reconstructed).
-   - Logarithmic-depth Beaver-triple oblivious equality `[b] = [c' == c]`
-     over `GF(2)` over arbitrary ciphertext lengths (768 / 1088 / 1568 B
-     for ML-KEM-512 / 768 / 1024).
-   - Concurrent `K_perp` + 1-round Beaver-triple oblivious FO mux
-     `[K] = [K_perp] XOR ([b] AND ([K_real] XOR [K_perp]))` so `b` is
-     never revealed to any party.
+2. **MPC-over-FO building blocks (`mpc_fo`)** aligned with
+   ePrint 2026/2220: Shamir-shared K-PKE linear decryption
+   (`w = v - s^T u`, 0 online rounds), logarithmic-depth Beaver-triple
+   oblivious ciphertext equality `[b] = [c' == c]`, and 1-round Beaver
+   oblivious FO mux `[K] = [K_perp] ^ ([b] & ([K'] ^ [K_perp]))` so `b`
+   is never revealed to any party.
+3. **Full computation-grade MPC-over-FO FIPS 203 decapsulation**
+   (`mpc_fo_decaps`) — the complete ePrint 2026/2220 pipeline over any
+   `T`-of-`N` subset of key shares, with **no party ever observing**
+   `(d, z)`, `s`, `m'`, `r'`, `c'`, `K'`, `K_perp`, or `b`:
 
-## Alignment with ePrint 2026/2220 (MPC-over-FO ML-KEM)
+| Stage of FIPS 203 `ML-KEM.Decaps` | MPC construction shipped | Module |
+|---|---|---|
+| Dealer keygen: share `s_hat` in `R_3329` + `z` in `GF(2)^256`, derive `ek` + `H(ek)` | FIPS 203 Algorithms 7/8/9/11/12/13 re-derived; `ek` matches `ml-kem` byte-for-byte | `mpc_fo_decaps::mpc_fo_dealer_keygen` |
+| Step 1: `w = v - s^T u` | Zero-round local over Lagrange-weighted `[s]` shares | `mpc_fo::kpke_partial_decrypt` |
+| Step 2: `m' = Compress_1(w)` | Bit-sliced (64-way `u64` SIMD-in-software) `A2B` via mod-3329 ripple-carry adder + oblivious subtract mux | `mpc_circuits::mpc_poly_compress_1` |
+| Step 3: `(K', r') = G(m' \|\| h)` | Word-parallel Boolean-MPC `Keccak-f[1600]` (`SHA3-512`, 600 lane-triples / permutation, 24 online rounds), only `chi` consumes ANDs | `mpc_keccak::mpc_sha3_512` |
+| Step 4a: `(y, e1, e2) = CBD(PRF(r', N))` | Boolean-MPC `SHAKE256` + 1-round `daBit` `B2A` (`[b]_A = e + (1-2e)[d]_A`) | `mpc_keccak::mpc_shake256` + `mpc_circuits::mpc_sample_poly_cbd` |
+| Step 4b: `c' = K-PKE.Enc(ek, m', r')` | Local linear NTT re-encryption + `Decompress_1(m')` via `daBits`, then `A2B` + exact Barrett `Compress_{d_u, d_v}` (`M = ceil(2^35/3329)`, verified bit-exact for all `x` and `d`) | `mpc_circuits::mpc_poly_compress_and_encode` |
+| Step 5: `K_perp = J(z \|\| c)` | Concurrent Boolean-MPC `Keccak-f[1600]` (`SHAKE256`, 9 absorb blocks for ML-KEM-768) over XOR-converted `[z]` | `mpc_keccak::mpc_shake256` |
+| Step 6: `b = (c == c')` | Logarithmic-depth Beaver AND tree over `GF(2)` (`b` never opened) | `mpc_fo::oblivious_ct_equal` |
+| Step 7: `K = b ? K' : K_perp` | 1-round Beaver mux (opens only the final 32 B shared secret) | `mpc_fo::fo_oblivious_select` |
 
-| Stage of FIPS 203 `ML-KEM.Decaps` | Standard single-party | Control-grade (`inprocess`) | ePrint 2026/2220 MPC-over-FO | Status in `confium-tc-ml-kem` |
-|---|---|---|---|---|
-| Key generation | `(ek, dk=(s, ek, h, z))` | Trusted dealer shares `(d, z)` | Trusted dealer shares `s` in `R_3329` and `z` in `GF(2)^256` | `mpc_fo::share_kpke_secret` implemented |
-| Step 1: `w = v - s^T u` | Local over `R_3329` | After reconstructing `(d, z)` | Local over additive/Shamir `[s]` (0 online rounds) | `mpc_fo::kpke_partial_decrypt` implemented |
-| Step 2: `m' = Compress_1(w)` | Local rounding | After reconstructing `(d, z)` | Arithmetic-to-Boolean (`A2B`) conversion over `Z_3329` -> `GF(2)` | Pending (needs garbled/daBit A2B circuit) |
-| Step 3: `(K', r') = G(m' || h)` | Local SHA3-512 | After reconstructing `(d, z)` | Boolean-MPC Keccak-f[1600] over `[m']` (24 rounds of Chi ANDs) | Pending (needs Boolean Keccak-f circuit) |
-| Step 4: `c' = K-PKE.Enc(ek, m', r')` | Local CBD + NTT + compress | After reconstructing `(d, z)` | Boolean-to-Arithmetic (`B2A`) + linear NTT over `[r']` + A2B compress | Pending (follows Step 2/3 circuits) |
-| Step 5: `K_perp = J(z || c)` | Local SHAKE256 | After reconstructing `(d, z)` | Concurrent Boolean-MPC Keccak-f[1600] over `[z]` + public `c` | Concurrent interface ready (`mpc_fo::fo_oblivious_select`) |
-| Step 6: `b = (c == c')` | Constant-time byte compare | Constant-time byte compare | Logarithmic-depth Beaver AND tree over `GF(2)` (`b` never opened) | `mpc_fo::oblivious_ct_equal` implemented |
-| Step 7: `K = b ? K' : K_perp` | Constant-time cmov | Constant-time cmov | 1-round Beaver mux `[K] = [K_perp] ^ ([b] & ([K'] ^ [K_perp]))` | `mpc_fo::fo_oblivious_select` implemented |
+## Test evidence (bit-for-bit vs the unmodified `ml-kem` crate)
 
-## Remaining gap to full computation-grade MPC-over-FO
+- `dealer_keygen_ek_matches_ml_kem_crate_byte_for_byte_all_sets`: derived
+  `ek` equals the `ml-kem` crate's key byte-for-byte for
+  ML-KEM-512/768/1024.
+- `full_mpc_fo_decapsulate_*`: MPC-over-FO decapsulation across 2-of-3
+  (ML-KEM-512, ML-KEM-1024) and 3-of-5 non-prefix (ML-KEM-768) subsets
+  reproduces **both** the encapsulator's shared secret on valid
+  ciphertexts **and** the `ml-kem` implicit-rejection secret
+  `J(z || c_tampered)` on 1-bit-flipped ciphertexts, bit-for-bit.
+- `ntt_matches_schoolbook_poly_mul`: FIPS 203 NTT/intt/mul_ntts verified
+  against schoolbook multiplication in `R_3329`.
+- `mpc_sha3_512_matches_sha3_crate_bit_for_bit` and
+  `mpc_shake256_matches_shake_crate_multi_block_absorb_and_squeeze`:
+  Boolean-MPC Keccak bit-exact against the `sha3`/`shake` crates for
+  2/3/5-party sharings, multi-block absorb and multi-block squeeze.
+- `barrett_multiplier_is_bit_exact_for_all_fips203_compress_parameters`:
+  exhaustive over all `x ∈ [0, 3329)` for `d ∈ {1, 4, 5, 10, 11}`.
+- `dabit_b2a_and_cbd_match_plaintext`: `daBit` `B2A` + `SamplePolyCBD`
+  exact for `eta ∈ {2, 3}`.
 
-Two general Boolean-MPC circuits bridge `mpc_fo`'s algebraic/FO-mux
-layer to a full end-to-end computation-grade FIPS 203 `Decaps`:
+## Remaining documented caveats (research prototype)
 
-1. **Boolean Keccak-f[1600] over Beaver triples** (`24 * 1600 = 38,400`
-   AND gates per permutation; 24 online rounds, batched across `G`, `J`,
-   and CBD XOF calls in parallel).
-2. **`A2B` / `B2A` over `q = 3329`** via edaBits / daBits to convert
-   between `R_3329` polynomial shares and `GF(2)` Keccak input/output
-   wires (`Compress_1`, `Compress_{d_u}`, `Compress_{d_v}`, and CBD
-   noise sampling).
-
-Once those two circuits connect `kpke_partial_decrypt` to
-`oblivious_ct_equal` + `fo_oblivious_select`, the combiner will never
-observe `(d, z)`, `s`, `m'`, `c'`, or `b` at any point in decapsulation.
+1. **Trusted offline preprocessing.** `LaneBeaverPool`, `DaBitPool`, and
+   the `BitBeaverShare` triples are generated by a trusted dealer that
+   zeroizes plaintext randomness; replacing this with SPDZ/MASCOT-style
+   distributed triple generation over `GF(2)^64` / `Z_3329` is future
+   work.
+2. **Semi-honest online security.** No MACs or consistency proofs on
+   opened values; a malicious party can force failure (detected by the
+   final bit-for-bit secret mismatch) or probe opened mask values.
+3. **Not constant-time.** Clarity over side-channel hardening.
+4. **Performance.** The generic bit-sliced circuits prioritize
+   correctness proof over speed; production deployments would batch
+   triples and use the AVX2/NEON Montgomery tricks from the literature.
 
 ## Sources
 
@@ -63,3 +78,5 @@ observe `(d, z)`, `s`, `m'`, `c'`, or `b` at any point in decapsulation.
   Beaver-triple preprocessing, concurrent `K_perp` computation with
   oblivious FO mux preserving implicit rejection (`b` never revealed).
 - NIST FIPS 203 (ML-KEM standard, August 2024).
+- FIPS 202 (SHA-3 / Keccak standard, August 2015) for the sponge and
+  `Keccak-f[1600]` round structure.
