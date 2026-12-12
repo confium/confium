@@ -212,6 +212,23 @@ pub fn dealer_share(
         });
     }
     let mut shares = shamir::share(signing_seed, threshold, party_count)?;
+    let out = pack_share_blobs(params, threshold, party_count, verification_key, &shares);
+    for share_row in &mut shares {
+        share_row.zeroize();
+    }
+    Ok(out)
+}
+
+/// Pack already-computed per-party share vectors (`len == party_count`, each
+/// `len == params.seed_size()`) into standard `CMSLH` wire blobs with
+/// domain-separated commitments and list digest.
+pub(crate) fn pack_share_blobs(
+    params: ParameterSet,
+    threshold: u32,
+    party_count: u32,
+    verification_key: &[u8],
+    shares: &[Vec<u8>],
+) -> DealerOutput {
     let parties = usize::try_from(party_count).expect("roster validated");
     let tag = params.tag();
     let blob_len = HEADER_LEN + params.verification_key_size() + params.seed_size();
@@ -246,12 +263,6 @@ pub fn dealer_share(
         blobs.push(blob);
     }
 
-    // Zeroize the in-memory share vectors now that the encoded blobs
-    // exist.
-    for share_row in &mut shares {
-        share_row.zeroize();
-    }
-
     let mut parts: Vec<&[u8]> = Vec::with_capacity(commitments.len() + 1);
     parts.push(DOMAIN_DIGEST);
     for commitment in &commitments {
@@ -264,12 +275,12 @@ pub fn dealer_share(
         blob[digest_offset..digest_offset + 32].copy_from_slice(&digest);
     }
 
-    Ok(DealerOutput {
+    DealerOutput {
         verification_key: verification_key.to_vec(),
         shares: blobs,
         commitments,
         commitment_digest: digest,
-    })
+    }
 }
 
 /// Parse and validate a share blob: magic, version, parameter tag,
