@@ -73,14 +73,17 @@ fn mldsa_verify<P: ml_dsa::MlDsaParams>(
         ))
     })?;
     let vk = ml_dsa::VerifyingKey::<P>::decode(&pk_enc);
-    let sig_enc: ml_dsa::EncodedSignature<P> = signature.try_into().map_err(|_| {
-        map_err(format!(
-            "signature has the wrong length for this parameter set (got {})",
-            signature.len()
-        ))
-    })?;
-    let sig = ml_dsa::Signature::<P>::decode(&sig_enc)
-        .ok_or_else(|| map_err("signature failed to decode"))?;
+    // Malformed signature length is a REJECTION (the verify contract
+    // returns false for bad signatures), not a caller error — the
+    // conformance corpus's truncated-signature case enforces this.
+    let Ok(sig_enc): Result<ml_dsa::EncodedSignature<P>, _> = signature.try_into() else {
+        return Ok(false);
+    };
+    // Undecodable signature bytes are a REJECTION per the verify
+    // contract (same as a wrong-length signature).
+    let Some(sig) = ml_dsa::Signature::<P>::decode(&sig_enc) else {
+        return Ok(false);
+    };
     Ok(vk.verify_with_context(message, &[], &sig))
 }
 

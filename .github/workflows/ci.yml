@@ -187,6 +187,16 @@ jobs:
           maturin develop --release
           python -m pytest tests/ -q
 
+      - name: Binding versions table is current
+        # docs/bindings/versions.md is generated; a stale table means a
+        # version moved without the doc following (issue #454).
+        run: |
+          python3 scripts/gen-versions.py
+          git diff --exit-code docs/bindings/versions.md || {
+            echo "::error::docs/bindings/versions.md is stale; run scripts/gen-versions.py and commit";
+            exit 1;
+          }
+
       - name: Run the Python conformance runner
         # The corpus needs the threshold-pqc surface (tc_pqc) and the
         # full curve set; rebuild with it and replay every fixture.
@@ -382,6 +392,22 @@ jobs:
 
       - name: Build wasm-pack — target=bundler (Webpack/Vite/Rollup)
         run: wasm-pack build crates/confium-wasm --target bundler --release --scope confium --no-default-features
+
+      - name: Build confium-node (threshold-pqc) and replay the corpus
+        # The napi binding's conformance runner needs the native binary
+        # built with the ML-DSA surface, then loads it from the crate
+        # directory (index.node fallback in the loader).
+        run: |
+          cargo build -p confium-node --release --features threshold-pqc
+          SRC=target/release
+          case "$(uname -s)" in
+            Darwin) FILE=libconfium_node.dylib ;;
+            Linux) FILE=libconfium_node.so ;;
+            *) FILE=confium_node.dll ;;
+          esac
+          cp "$SRC/$FILE" crates/confium-node/index.node
+          CONFIUM_CONFORMANCE_DIR="$PWD/crates/confium-conformance/fixtures" \
+            node --test crates/confium-node/test/
 
       - name: Replay the conformance corpus (ML-DSA through wasm)
         # The corpus needs the ML-DSA verifier surface (threshold-pqc).

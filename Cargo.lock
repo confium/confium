@@ -1646,6 +1646,10 @@ dependencies = [
 name = "confium-jce-provider"
 version = "0.10.7"
 dependencies = [
+ "confium-tc-cmp20",
+ "confium-tc-ml-dsa",
+ "ml-dsa",
+ "p256",
  "serde",
  "thiserror 2.0.21",
 ]
