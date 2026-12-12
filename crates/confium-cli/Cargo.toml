@@ -29,6 +29,9 @@ confium-ceremony = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
 confium-threshold = { workspace = true }
 confium-tc-gg18 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
+ml-dsa = { workspace = true }
+getrandom = { workspace = true }
 confium-transparency = { workspace = true }
 confium-pki = { workspace = true }
 confium-composite = { workspace = true }
