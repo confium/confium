@@ -403,7 +403,9 @@ jobs:
       - name: Build confium-node (threshold-pqc) and replay the corpus
         # The napi binding's conformance runner needs the native binary
         # built with the ML-DSA surface, then loads it from the crate
-        # directory (index.node fallback in the loader).
+        # directory (index.node fallback in the loader). `node --test`
+        # needs an explicit glob: a bare directory is treated as a CJS
+        # module entry on Node >= 21 and fails with MODULE_NOT_FOUND.
         run: |
           cargo build -p confium-node --release --features threshold-pqc
           SRC=target/release
@@ -414,7 +416,7 @@ jobs:
           esac
           cp "$SRC/$FILE" crates/confium-node/index.node
           CONFIUM_CONFORMANCE_DIR="$PWD/crates/confium-conformance/fixtures" \
-            node --test crates/confium-node/test/
+            node --test "crates/confium-node/test/*.test.mjs"
 
       - name: Build the nodejs test package (threshold-pqc)
         run: >-
