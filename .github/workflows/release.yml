@@ -34,7 +34,25 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Configure repo-local confium-ci git identity
+        # Local config takes precedence over the global config that
+        # release-plz/git-config writes from GITHUB_TOKEN.
+        run: |
+          git config --local user.name "confium-ci"
+          git config --local user.email "confium@ribose.com"
+
       - name: Run release-plz
         uses: MarcoIeni/release-plz-action@v0.5.149
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Commit authorship (owner law, 2026-12-12): all release-plz
+          # commits are authored by the confium-ci user — never
+          # github-actions[bot]. The action's own git-config step sets
+          # the identity from GITHUB_TOKEN, so these env overrides are
+          # re-applied here (git2 reads GIT_AUTHOR_* / GIT_COMMITTER_*
+          # in preference to git config, and the action invokes cargo /
+          # git with this environment).
+          GIT_AUTHOR_NAME: "confium-ci"
+          GIT_AUTHOR_EMAIL: "confium@ribose.com"
+          GIT_COMMITTER_NAME: "confium-ci"
+          GIT_COMMITTER_EMAIL: "confium@ribose.com"

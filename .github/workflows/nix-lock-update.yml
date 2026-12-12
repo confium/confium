@@ -27,6 +27,10 @@ jobs:
       # (GITHUB_TOKEN-created pull requests do not trigger workflows).
       - uses: peter-evans/create-pull-request@v8
         with:
+          # All automation commits carry the confium-ci authorship
+          # (owner law, 2026-12-12) — never github-actions[bot].
+          author: "confium-ci <confium@ribose.com>"
+          committer: "confium-ci <confium@ribose.com>"
           branch: nix/flake-lock-update
           title: "chore(nix): update flake.lock"
           commit-message: "chore(nix): update flake.lock"

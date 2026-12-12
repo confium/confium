@@ -36,7 +36,7 @@ body = """
 {% for commit in commits %}
 - {{ commit.message | upper_first }}\
 {% if commit.breaking %} (BREAKING){% endif %}\
-{% if commit.author != "github-actions[bot]" %} by @{{ commit.author }}{% endif %}\
+{% if commit.author != "github-actions[bot]" and commit.author != "confium-ci" %} by @{{ commit.author }}{% endif %}\
 {% endfor %}
 {% endfor %}
 """
