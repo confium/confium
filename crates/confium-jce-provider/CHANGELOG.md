@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- JCE PQC registry, Node conformance runner, versions table by @[object]
+
+### Fixed
+
+- Preserve JavaAlgorithm enum and exhaustive JceError for semver by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]
