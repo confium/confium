@@ -326,8 +326,9 @@ impl<P: MlDsaParams> SignSession<P> {
         // Floor to a power of two so `ExpandMask`'s bit packing can
         // represent the full range [0, 2B) exactly; a non-power-of-two B
         // overflows the bit width and violates the range contract.
-        let max_bound = self.params.gamma1 / u32::try_from(self.session_parties.max(1))
-            .map_err(|_| Error::RosterConfig("session party count overflow"))?;
+        let max_bound = self.params.gamma1
+            / u32::try_from(self.session_parties.max(1))
+                .map_err(|_| Error::RosterConfig("session party count overflow"))?;
         let mask_bound = 1u32 << (crate::poly::bit_len(max_bound.max(1)) - 1);
         let mask_bits = crate::poly::bit_len(2 * mask_bound - 1);
         self.y = expand_mask(&self.rho_y, 0, self.params.l, mask_bound, mask_bits);

@@ -9,8 +9,8 @@ use crate::cli::{
     ThresholdProfileKeygenArgs, ThresholdProfileSignArgs, ThresholdProfilesArgs,
     ThresholdRefreshArgs, ThresholdSignArgs, ThresholdVerifyArgs,
 };
-use confium_threshold::profile::{self, Capabilities, Scheme};
 use confium_tc_ml_dsa::params::Params;
+use confium_threshold::profile::{self, Capabilities, Scheme};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -284,9 +284,7 @@ fn doctor(args: ThresholdDoctorArgs) -> Result<(), String> {
 
 /// Resolve the CMP20 curve parameters for a classical profile, or dispatch
 /// the PQC profiles to the threshold ML-DSA drivers (fail-closed otherwise).
-fn profile_backend(
-    profile_name: &str,
-) -> Result<ProfileBackend, String> {
+fn profile_backend(profile_name: &str) -> Result<ProfileBackend, String> {
     match profile_name {
         "classical-128" | "classical-192" | "classical-256" => Ok(ProfileBackend::Cmp20),
         "pqc-128" | "pqc-192" | "pqc-256" => Ok(ProfileBackend::MlDsa),
@@ -319,7 +317,9 @@ enum ProfileBackend {
 fn cmp20_curve(profile_name: &str) -> Result<(), String> {
     match profile_backend(profile_name)? {
         ProfileBackend::Cmp20 => Ok(()),
-        ProfileBackend::MlDsa => Err("internal dispatch error: ML-DSA profile reached the CMP20 path".into()),
+        ProfileBackend::MlDsa => {
+            Err("internal dispatch error: ML-DSA profile reached the CMP20 path".into())
+        }
     }
 }
 
@@ -471,8 +471,12 @@ fn profile_sign(args: ThresholdProfileSignArgs) -> Result<(), String> {
         .collect::<Result<_, _>>()?;
     let message = read_message_hex(&args.message)?;
     let signature = match profile_backend(&args.profile)? {
-        ProfileBackend::Cmp20 => cmp20_sign(&args.profile, &share_blobs, envelope.threshold, &message)?,
-        ProfileBackend::MlDsa => mldsa_threshold_sign(&share_blobs, envelope.threshold, &message, &args.profile)?,
+        ProfileBackend::Cmp20 => {
+            cmp20_sign(&args.profile, &share_blobs, envelope.threshold, &message)?
+        }
+        ProfileBackend::MlDsa => {
+            mldsa_threshold_sign(&share_blobs, envelope.threshold, &message, &args.profile)?
+        }
     };
     write_out(&args.out, &hex::encode(signature))
 }
