@@ -785,9 +785,38 @@ mod profile_verb_tests {
     }
 
     #[test]
-    fn pqc_profiles_name_the_working_path() {
-        let err = cmp20_curve("pqc-192").unwrap_err();
-        assert!(err.contains("confium ceremony split"), "{err}");
+    fn pqc_profiles_drive_the_mldsa_backend() {
+        // pqc profiles now dispatch to the ML-DSA backend end to end.
+        assert!(matches!(
+            profile_backend("pqc-128"),
+            Ok(ProfileBackend::MlDsa)
+        ));
+        assert!(matches!(
+            profile_backend("pqc-192"),
+            Ok(ProfileBackend::MlDsa)
+        ));
+        assert!(matches!(
+            profile_backend("pqc-256"),
+            Ok(ProfileBackend::MlDsa)
+        ));
+        // The CMP20 path still rejects them (no silent cross-dispatch).
+        assert!(cmp20_curve("pqc-192").is_err());
+        // Keygen -> sign -> verify round trip through the new backend.
+        let key = generate_mldsa_key(2, 3, "pqc-256").expect("mldsa keygen");
+        let message = b"pqc profile round trip";
+        let signature =
+            mldsa_threshold_sign(&key.shares[..2], 2, message, "pqc-256").expect("sign");
+        assert_eq!(signature.len(), 4627, "ML-DSA-87 signature length");
+        assert!(
+            mldsa_verify_signature(&key.public_key, message, &signature, "pqc-256")
+                .expect("verify"),
+            "pqc-256 signature must verify"
+        );
+        assert!(
+            !mldsa_verify_signature(&key.public_key, b"tampered", &signature, "pqc-256")
+                .expect("verify"),
+            "tampered message must reject"
+        );
         assert!(cmp20_curve("nope").unwrap_err().contains("unknown profile"));
     }
 }
