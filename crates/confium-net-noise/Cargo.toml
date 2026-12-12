@@ -19,6 +19,7 @@ x25519-dalek = { version = "3", features = ["static_secrets"] }
 aes-gcm = { workspace = true }
 sha2 = { workspace = true }
 sha3 = { workspace = true }
+confium-hybrid-kem = { workspace = true }
 confium-tc-ml-kem = { workspace = true }
 url = { workspace = true }
 

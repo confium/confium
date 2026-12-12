@@ -1742,6 +1742,7 @@ name = "confium-net-noise"
 version = "0.10.8"
 dependencies = [
  "aes-gcm",
+ "confium-hybrid-kem",
  "confium-net",
  "confium-tc-ml-kem",
  "inventory",
