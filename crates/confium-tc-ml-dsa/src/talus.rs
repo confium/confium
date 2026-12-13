@@ -101,6 +101,28 @@ impl TalusKeyShare {
         Ok(Self::from_party_share(&parsed))
     }
 
+    /// Construct a TALUS key share directly from dealer-less DKG outputs.
+    #[must_use]
+    pub(crate) fn from_parts(
+        params: Params,
+        threshold: u32,
+        party_count: u32,
+        party_index: u16,
+        public_key: Vec<u8>,
+        s1: Vec<Poly>,
+    ) -> Self {
+        let tr = shake256_64(&[&public_key]);
+        Self {
+            params,
+            threshold,
+            party_count,
+            party_index,
+            public_key,
+            tr,
+            s1,
+        }
+    }
+
     /// 1-based Shamir party index.
     #[must_use]
     pub fn party_index(&self) -> u16 {

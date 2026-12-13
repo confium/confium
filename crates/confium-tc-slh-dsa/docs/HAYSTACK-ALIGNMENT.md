@@ -90,6 +90,23 @@ reconstruction.
 4. **Verification unchanged**: every path above must keep the final
    signature a standard FIPS 205 SLH-DSA signature.
 
+## Upgrade shipped in #488: computation-grade `mpc_prf` (PRAWNS/Aker-aligned)
+
+`confium_tc_slh_dsa::mpc_prf` implements computation-grade T-of-N
+threshold-PRF signing over Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
+for all six `SLH-DSA-SHAKE-*` parameter sets:
+
+- Zero-round `GF(2^8)` Lagrange conversion from Shamir shares to
+  XOR-additive `(SK.seed, SK.prf)` shares (`shamir_to_xor_seed_shares`).
+- Boolean-MPC `PRF_msg([SK.prf], opt_rand, M)` -> opens only `R`.
+- Boolean-MPC `PRF(PK.seed, [SK.seed], ADRS)` + `F`-chain evaluation ->
+  non-signed FORS sibling leaves and sibling XMSS WOTS+ chains stay
+  secret-shared inside MPC and open only their public leaf/chain digests.
+- Verified bit-for-bit against unmodified `slh-dsa` for full 17,088-byte
+  `SLH-DSA-SHAKE-128f` signatures (non-prefix 2-of-3 subset).
+- Honest research caveats: trusted streaming Beaver preprocessor,
+  semi-honest online security (no SPDZ MACs yet), SHAKE sets only.
+
 ## Sources
 
 - Haystack preview writeup v0.1 (Kelsey, Lucks, Lang; NIST Threshold

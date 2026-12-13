@@ -65,6 +65,7 @@
 
 pub mod dealer;
 pub mod dkg;
+pub mod dkg_dealerless;
 pub mod encode;
 pub mod error;
 pub mod hash;

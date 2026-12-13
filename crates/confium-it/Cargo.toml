@@ -11,7 +11,7 @@ description = "Cross-crate integration tests for Confium — unpublished by desi
 publish = false
 
 [features]
-mayo-interop = ["dep:confium-tc-mayo", "dep:confium-verify-pqc", "confium-verify-pqc?/mayo"]
+mayo-interop = ["dep:confium-verify-pqc", "confium-verify-pqc?/mayo"]
 
 [dependencies]
 confium-composite = { workspace = true }
@@ -19,7 +19,7 @@ confium-mock-plugin = { workspace = true }
 confium-tc = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
 confium-tc-frost-p256 = { workspace = true }
-confium-tc-mayo = { workspace = true, optional = true }
+confium-tc-mayo = { workspace = true }
 confium-transparency = { workspace = true }
 confium-verify-pqc = { workspace = true, optional = true }
 
@@ -28,8 +28,11 @@ jiff = { workspace = true }
 confium-coordinator = { workspace = true }
 confium-net = { workspace = true }
 confium-net-noise = { workspace = true }
+confium-tc-frost-ed448 = { workspace = true }
+confium-tc-ml-dsa = { workspace = true }
 confium-tc-ml-kem = { workspace = true }
 confium-tc-slh-dsa = { workspace = true }
+ml-dsa = { workspace = true }
 confium-api = { workspace = true }
 confium-core = { workspace = true } # exposes the lib under the name `confium`
 ed25519-dalek = { workspace = true }

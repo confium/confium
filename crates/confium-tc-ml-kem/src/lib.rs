@@ -110,6 +110,7 @@ pub mod mpc_circuits;
 pub mod mpc_fo;
 pub mod mpc_fo_decaps;
 pub mod mpc_keccak;
+pub mod mpc_spdz;
 pub mod params;
 pub mod pq_wrap;
 pub mod scheme;

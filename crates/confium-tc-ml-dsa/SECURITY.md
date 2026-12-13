@@ -23,6 +23,16 @@ registered schemes.
 - Restart-on-rejection with fresh masks, and an in-session
   self-verification against the aggregate public key before the result
   is emitted.
+- **TALUS one-round-online signing (`talus`)**: offline BCC-filtered
+  presignatures (`||LowBits(A·y)||_∞ < γ₂ − β`), single-use non-`Clone`
+  `PresignatureShare`, single online signing round `z_i = y_i + c·s1_i`,
+  public hint derivation, verified under unmodified `ml_dsa`.
+- **Dealer-less Module-LWE Feldman VSS DKG (`dkg_dealerless`)**: removes
+  the trusted dealer from ML-DSA-44/65/87 key generation via commit-reveal
+  `rho`, local small `(s1_i, s2_i)` sampling in `[-1, 1]`, NTT-domain
+  Feldman commitments `C_{i, m} = A·a_{i, m} + b_{i, m}` with identifiable
+  abort on Byzantine shares, outputting `TalusKeyShare`s directly
+  consumable by `talus::sign_one_round`.
 - Zeroization of secret state on drop and on `SessionImpl::destroy`.
 
 ## Trust model and assumptions
