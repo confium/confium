@@ -64,6 +64,8 @@ pub(crate) fn commitment_len(curve: Curve) -> usize {
         Curve::P256 => 33,
         #[cfg(feature = "p384")]
         Curve::P384 => 49,
+        #[cfg(feature = "bp512")]
+        Curve::Bp512 => 65,
     }
 }
 
@@ -371,6 +373,12 @@ fn verify_commitments(share: &ParsedShare) -> Result<()> {
             crate::weier::P384Family::bind_digest,
             share,
         ),
+        #[cfg(feature = "bp512")]
+        Curve::Bp512 => crate::weier::weier_verify_share_for::<confium_bp512::BrainpoolP512r1>(
+            crate::weier::Bp512Family::TAG,
+            crate::weier::Bp512Family::bind_digest,
+            share,
+        ),
     }
 }
 
@@ -450,6 +458,24 @@ pub fn dealer_share(
                 crate::weier::P384Family::TAG,
                 crate::weier::P384Family::list_digest,
                 crate::weier::P384Family::bind_digest,
+                &public_key,
+                threshold,
+                party_count,
+            )
+        }
+        #[cfg(feature = "bp512")]
+        Curve::Bp512 => {
+            let secret: confium_bp512::Scalar =
+                <confium_bp512::Scalar as FieldScalar>::from_canonical(&normalized)
+                    .filter(|s| *s != <confium_bp512::Scalar as FieldScalar>::zero())
+                    .ok_or(Error::InvalidSecretKey)?;
+            let public_key =
+                crate::weier::weier_public_key_for::<confium_bp512::BrainpoolP512r1>(&secret)?;
+            crate::weier::weier_deal_for::<confium_bp512::BrainpoolP512r1>(
+                secret,
+                crate::weier::Bp512Family::TAG,
+                crate::weier::Bp512Family::list_digest,
+                crate::weier::Bp512Family::bind_digest,
                 &public_key,
                 threshold,
                 party_count,

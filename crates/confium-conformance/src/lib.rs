@@ -12,6 +12,7 @@
 //!   cmp20_p256.json     CMP20-ECDSA-P256   verdict vectors
 //!   cmp20_p384.json     CMP20-ECDSA-P384
 //!   cmp20_p521.json     CMP20-ECDSA-P521
+//!   cmp20_bp512.json     CMP20-ECDSA-BP512 (brainpoolP512r1)
 //!   ml_dsa_44.json      Threshold-ML-DSA-44
 //!   ml_dsa_65.json      Threshold-ML-DSA-65
 //!   ml_dsa_87.json      Threshold-ML-DSA-87

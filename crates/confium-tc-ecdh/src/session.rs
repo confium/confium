@@ -100,6 +100,8 @@ impl AgreementSession {
             Curve::P256 => self.round1_weier_for::<p256::NistP256>(),
             #[cfg(feature = "p384")]
             Curve::P384 => self.round1_weier_for::<p384::NistP384>(),
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => self.round1_weier_for::<confium_bp512::BrainpoolP512r1>(),
         }
     }
 
@@ -144,6 +146,8 @@ impl AgreementSession {
             Curve::P256 => self.round2_weier_for::<p256::NistP256>(incoming),
             #[cfg(feature = "p384")]
             Curve::P384 => self.round2_weier_for::<p384::NistP384>(incoming),
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => self.round2_weier_for::<confium_bp512::BrainpoolP512r1>(incoming),
         }
     }
 
@@ -299,6 +303,11 @@ pub(crate) fn check_peer_for(curve: Curve, peer: &[u8]) -> Result<()> {
         #[cfg(feature = "p384")]
         Curve::P384 => {
             let _ = crate::weier::peer_affine::<p384::NistP384>(peer)?;
+            Ok(())
+        }
+        #[cfg(feature = "bp512")]
+        Curve::Bp512 => {
+            let _ = crate::weier::peer_affine::<confium_bp512::BrainpoolP512r1>(peer)?;
             Ok(())
         }
     }

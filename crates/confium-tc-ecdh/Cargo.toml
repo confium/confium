@@ -14,17 +14,19 @@ documentation = "https://docs.rs/confium-tc-ecdh"
 keywords = ["crypto", "threshold", "ecdh", "key-agreement", "x25519"]
 
 [features]
-default = ["x25519", "x448", "p256", "p384"]
+default = ["x25519", "x448", "p256", "p384", "bp512"]
 x25519 = ["dep:x25519-dalek", "dep:curve25519-dalek"]
 x448 = ["dep:x448", "dep:num-bigint"]
 p256 = ["dep:p256", "dep:elliptic-curve"]
 p384 = ["dep:p384", "dep:elliptic-curve"]
+bp512 = ["dep:confium-bp512", "dep:elliptic-curve"]
 
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+confium-bp512 = { workspace = true, optional = true }
 confium-tc = { workspace = true }
 getrandom = { workspace = true }
 inventory = { workspace = true }

@@ -1,0 +1,47 @@
+[package]
+name = "confium-bp512"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+categories = ["cryptography", "no-std"]
+readme = "README.md"
+repository.workspace = true
+keywords = ["crypto", "ecc", "brainpool", "bp512", "bsi"]
+description = "brainpoolP512r1 (RFC 5639) prime-order elliptic curve for Confium"
+documentation = "https://docs.rs/confium-bp512"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = ["arithmetic", "ecdsa"]
+# Curve arithmetic (points, field and scalar elements).
+arithmetic = ["dep:primefield", "dep:primeorder"]
+# ECDSA signing/verification via the RustCrypto `ecdsa` crate.
+ecdsa = ["dep:ecdsa-core", "sha2"]
+# SHA-512 digest binding for ECDSA (brainpoolP512r1 is specified with SHA-512).
+sha2 = ["dep:sha2"]
+# PKCS#8 / SEC1 key encoding with the brainpoolP512r1 OID.
+pkcs8 = ["arithmetic", "elliptic-curve/pkcs8", "elliptic-curve/alloc"]
+
+[dependencies]
+elliptic-curve = { workspace = true, features = ["sec1"] }
+primefield = { version = "0.14", optional = true }
+primeorder = { version = "0.14", optional = true }
+# Aliased to `ecdsa-core` (as upstream `p256` does) so the crate's own
+# `ecdsa` module can re-export the full `ecdsa` surface without shadowing.
+ecdsa-core = { version = "0.17", package = "ecdsa", optional = true, features = [
+        "der", "algorithm",
+    ] }
+sha2 = { workspace = true, optional = true }
+
+[dev-dependencies]
+rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
+hex = { workspace = true }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

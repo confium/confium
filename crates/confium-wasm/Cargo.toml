@@ -35,7 +35,7 @@ verify-signatif = ["dep:confium-signatif"]
 # the default browser blob stays lean and tree-shakeable.
 threshold-pqc = ["dep:ml-dsa"]
 # Multi-curve threshold ECDSA verifier surface (P-256 / P-384 / P-521).
-verify-ecdsa = ["dep:p384", "dep:p521"]
+verify-ecdsa = ["dep:p384", "dep:p521", "dep:confium-bp512"]
 # The `sign` feature gates the signing surface. **Off by default** for
 # the browser build — browsers verify, servers sign. Enable this when
 # building for a WASI host (Cloudflare Workers, Fastly Compute@Edge,
@@ -69,6 +69,7 @@ confium-tc-elgamal-p256 = { workspace = true, optional = true }
 ml-dsa = { workspace = true, optional = true }
 p384 = { workspace = true, features = ["ecdsa"], optional = true }
 p521 = { workspace = true, features = ["ecdsa"], optional = true }
+confium-bp512 = { workspace = true, features = ["ecdsa"], optional = true }
 
 wasm-bindgen = "0.2"
 serde = { workspace = true }
@@ -107,4 +108,11 @@ wasm-opt = ["-O3"]
 # `confium-tc-frost-p256`, `confium-tc-elgamal-p256` (sign feature),
 # `ml-dsa` (threshold-pqc feature), and `p384`/`p521` (verify-ecdsa feature)
 # are behind feature gates (off by default for the browser build).
-ignored = ["confium-tc-frost-p256", "confium-tc-elgamal-p256", "ml-dsa", "p384", "p521"]
+ignored = [
+    "confium-tc-frost-p256",
+    "confium-tc-elgamal-p256",
+    "ml-dsa",
+    "p384",
+    "p521",
+    "confium-bp512",
+]

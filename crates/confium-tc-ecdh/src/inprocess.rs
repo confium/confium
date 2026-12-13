@@ -105,6 +105,22 @@ pub fn keygen(curve: Curve) -> Result<Keypair> {
                 .ok_or(Error::InvalidSecretKey)?;
             crate::weier::weier_public_key_for::<p384::NistP384>(&scalar)?
         }
+        #[cfg(feature = "bp512")]
+        Curve::Bp512 => {
+            // brainpoolP512r1's order q starts 0xAADD…, so a uniform
+            // 64-byte sample is ≥ q about a third of the time. SEC1
+            // rejection sampling: redraw until the sample is a valid
+            // non-zero scalar (expected 1.5 iterations).
+            let scalar = loop {
+                if let Some(s) = crate::field::FieldScalar::from_canonical(&secret)
+                    .filter(|s| *s != crate::field::FieldScalar::zero())
+                {
+                    break s;
+                }
+                random_bytes(&mut secret)?;
+            };
+            crate::weier::weier_public_key_for::<confium_bp512::BrainpoolP512r1>(&scalar)?
+        }
     };
     Ok(Keypair {
         secret: ZeroizingSecret(secret),
@@ -148,6 +164,8 @@ pub fn dh(curve: Curve, secret_key: &[u8], peer: &[u8]) -> Result<Vec<u8>> {
         Curve::P256 => dh_weier::<p256::NistP256>(&key, peer),
         #[cfg(feature = "p384")]
         Curve::P384 => dh_weier::<p384::NistP384>(&key, peer),
+        #[cfg(feature = "bp512")]
+        Curve::Bp512 => dh_weier::<confium_bp512::BrainpoolP512r1>(&key, peer),
     };
     key.zeroize();
     out

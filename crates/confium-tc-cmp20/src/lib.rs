@@ -45,7 +45,9 @@
 //!   standard 64-byte `(r, s)` ECDSA signature verifiable with the
 //!   `p256` crate.
 //! - the `P384_*` / `P521_*` scheme names below repeat the triple for
-//!   P-384 and P-521 (96- and 132-byte signatures respectively).
+//!   P-384 and P-521 (96- and 132-byte signatures respectively), and the
+//!   `BP512_*` names repeat it for brainpoolP512r1 (RFC 5639, 128-byte
+//!   signatures, BSI TR-03111 ecosystems; issue #461).
 //!
 //! See the module-level docs of [`keygen`], [`sign`], [`mta`] for what
 //! is implemented and what is omitted. In short: the Feldman VSS,
@@ -77,14 +79,15 @@ pub mod vss;
 mod props;
 
 pub use curve::Cmp20Curve;
-pub use dealer::{DealerDkg, DealerDkgP256, DealerDkgP384, DealerDkgP521};
-pub use keygen::{Cmp20Dkg, Cmp20DkgP256, Cmp20DkgP384, Cmp20DkgP521};
+pub use dealer::{DealerDkg, DealerDkgBp512, DealerDkgP256, DealerDkgP384, DealerDkgP521};
+pub use keygen::{Cmp20Dkg, Cmp20DkgBp512, Cmp20DkgP256, Cmp20DkgP384, Cmp20DkgP521};
 pub use scheme::{
-    Cmp20DealerP256, Cmp20DealerP384, Cmp20DealerP521, Cmp20EcdsaP256, Cmp20EcdsaP256Sign,
-    Cmp20EcdsaP384, Cmp20EcdsaP384Sign, Cmp20EcdsaP521, Cmp20EcdsaP521Sign,
+    Cmp20DealerBp512, Cmp20DealerP256, Cmp20DealerP384, Cmp20DealerP521, Cmp20EcdsaBp512,
+    Cmp20EcdsaBp512Sign, Cmp20EcdsaP256, Cmp20EcdsaP256Sign, Cmp20EcdsaP384, Cmp20EcdsaP384Sign,
+    Cmp20EcdsaP521, Cmp20EcdsaP521Sign,
 };
 pub use share::Cmp20Share;
-pub use sign::{Cmp20Sign, Cmp20SignP256, Cmp20SignP384, Cmp20SignP521};
+pub use sign::{Cmp20Sign, Cmp20SignBp512, Cmp20SignP256, Cmp20SignP384, Cmp20SignP521};
 
 /// Canonical scheme name for CMP20 DKG over P-256.
 pub const DKG_SCHEME_NAME: &str = "CMP20-ECDSA-P256";
@@ -112,3 +115,12 @@ pub const P521_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-P521-SIGN";
 
 /// Canonical scheme name for dealer-based sharing of a P-521 scalar.
 pub const P521_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-P521-Dealer";
+
+/// Canonical scheme name for CMP20 DKG over brainpoolP512r1.
+pub const BP512_DKG_SCHEME_NAME: &str = "CMP20-ECDSA-BP512";
+
+/// Canonical scheme name for CMP20 signing over brainpoolP512r1.
+pub const BP512_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-BP512-SIGN";
+
+/// Canonical scheme name for dealer-based sharing of a brainpoolP512r1 scalar.
+pub const BP512_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-BP512-Dealer";

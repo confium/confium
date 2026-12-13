@@ -20,12 +20,35 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def _ruby_repo_root() -> Path:
+    """Locate the sibling `confium-ruby` checkout.
+
+    A plain checkout keeps it beside this repository; a git worktree
+    does not, so fall back to the git common directory's parent.
+    """
+    env = os.environ.get("CONFIUM_RUBY_DIR")
+    if env:
+        return Path(env)
+    common = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if common.returncode == 0:
+        sibling = Path(common.stdout.strip()).parent.parent / "confium-ruby"
+        if (sibling / "ext" / "confium_native" / "src").is_dir():
+            return sibling
+    return ROOT.parent / "confium-ruby"
 CRATES = ROOT / "crates"
 OUT_DIR = ROOT / "docs" / "bindings" / "surface"
 MATRIX_PATH = ROOT / "docs" / "bindings" / "api-surface.md"
@@ -273,7 +296,7 @@ def main() -> int:
         "wasm": scan_wasm(CRATES / "confium-wasm" / "src"),
     }
 
-    ruby_root = Path(os.environ.get("CONFIUM_RUBY_DIR", str(ROOT.parent / "confium-ruby")))
+    ruby_root = _ruby_repo_root()
     ruby_src = ruby_root / "ext" / "confium_native" / "src"
     if ruby_src.exists():
         all_surfaces["ruby"] = scan_ruby(ruby_src)

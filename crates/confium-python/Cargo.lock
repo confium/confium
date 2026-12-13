@@ -98,14 +98,25 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "confium-attributes"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
+name = "confium-bp512"
+version = "0.10.10"
+dependencies = [
+ "ecdsa",
+ "elliptic-curve",
+ "primefield",
+ "primeorder",
+ "sha2 0.11.0",
+]
+
+[[package]]
 name = "confium-composite"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "ed25519-dalek",
  "ed448-goldilocks",
@@ -123,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "confium-deployment"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "confium-signatif",
  "hex",
@@ -136,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pki"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "data-encoding",
  "der",
@@ -153,6 +164,7 @@ name = "confium-python"
 version = "0.10.6"
 dependencies = [
  "confium-attributes",
+ "confium-bp512",
  "confium-composite",
  "confium-deployment",
  "confium-pki",
@@ -181,7 +193,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signatif"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "base64ct",
  "confium-composite",
@@ -199,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "confium-tc-core",
  "hmac",
@@ -219,8 +231,9 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-cmp20"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
+ "confium-bp512",
  "confium-tc",
  "ecdsa",
  "elliptic-curve",
@@ -238,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-core"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -258,7 +271,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-elgamal-p256"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "getrandom 0.4.4",
  "p256",
@@ -270,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-p256"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
@@ -282,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-gg18"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "confium-tc",
  "crypto-bigint",
@@ -296,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-dsa"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -310,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-kem"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "aes-gcm",
  "confium-tc",
@@ -326,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "confium-transparency"
-version = "0.10.6"
+version = "0.10.10"
 dependencies = [
  "ed25519-dalek",
  "hex",

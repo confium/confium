@@ -333,7 +333,7 @@ pub(crate) use x448_scalar::L448Scalar;
 // NIST P-curve scalars (p256 / p384), big-endian canonical encoding.
 // ---------------------------------------------------------------------------
 
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(feature = "p256", feature = "p384", feature = "bp512"))]
 macro_rules! impl_weier_field_scalar {
     ($scalar:ty, $hash:ty, $len:expr) => {
         impl FieldScalar for $scalar {
@@ -422,6 +422,8 @@ impl_weier_field_scalar!(p256::Scalar, sha2::Sha256, 32);
 
 #[cfg(feature = "p384")]
 impl_weier_field_scalar!(p384::Scalar, sha2::Sha384, 48);
+#[cfg(feature = "bp512")]
+impl_weier_field_scalar!(confium_bp512::Scalar, sha2::Sha512, 64);
 
 #[cfg(test)]
 mod tests {

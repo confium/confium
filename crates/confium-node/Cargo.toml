@@ -36,6 +36,7 @@ confium-tc-frost-p256 = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa"] }
 p384 = { workspace = true, features = ["ecdsa"] }
 p521 = { workspace = true, features = ["ecdsa"] }
+confium-bp512 = { workspace = true, features = ["ecdsa"] }
 # Optional threshold-PQC surface — behind the `threshold-pqc` feature.
 # cargo-machete may flag these as unused; that's a false positive.
 confium-tc-ml-dsa = { workspace = true, optional = true }

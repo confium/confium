@@ -50,6 +50,10 @@ pub type Cmp20DkgP384 = Cmp20Dkg<p384::NistP384>;
 /// CMP20 DKG scheme over P-521. Registered as `CMP20-ECDSA-P521`.
 pub type Cmp20DkgP521 = Cmp20Dkg<p521::NistP521>;
 
+/// CMP20 DKG scheme over brainpoolP512r1. Registered as
+/// `CMP20-ECDSA-BP512`.
+pub type Cmp20DkgBp512 = Cmp20Dkg<confium_bp512::BrainpoolP512r1>;
+
 /// CMP20 non-interactive DKG scheme over curve `C`.
 pub struct Cmp20Dkg<C: Cmp20Curve = p256::NistP256> {
     _curve: std::marker::PhantomData<C>,

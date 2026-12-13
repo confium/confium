@@ -110,3 +110,68 @@ fn standalone_rnp_smoke_test_for_comparison() {
     let result = rnp::verify(&ctx, &signed).expect("verify must succeed");
     assert!(result.any_valid().unwrap());
 }
+
+/// RFC 9980 (OpenPGP PQC) key generation + signing via librnp 0.19:
+/// the ML-DSA-65+Ed25519 composite and the standalone SLH-DSA-SHAKE-128f
+/// variant, both generated through the card backend and verified by
+/// librnp itself.
+#[cfg(feature = "rnp-pqc")]
+mod rfc9980 {
+    use super::*;
+
+    #[test]
+    fn pqc_composite_sign_verify_round_trip() {
+        assert!(
+            confium_store_openpgp_card::rnp_supports_pqc(),
+            "librnp was built without ENABLE_PQC"
+        );
+        let mut card = RnpOpenpgpCardBackend::new("YubiKey-Test-RFC9980", PIN).unwrap();
+        card.verify_admin_pin_session(PIN).unwrap();
+        let pub_key = card
+            .generate_keypair(OpenpgpSlot::Signature, "ML-DSA-65-Ed25519")
+            .expect("v6 composite keygen");
+        assert!(!pub_key.is_empty());
+        card.verify_pin_session(PIN).unwrap();
+        let digest = [0x77u8; 32];
+        let signed = card.sign(&digest).expect("pqc composite sign");
+
+        let ctx = Context::new().unwrap();
+        ctx.load_keys(
+            rnp::context::KeyringFormat::Gpg,
+            &pub_key,
+            rnp::key::LoadSaveFlags::PUBLIC,
+        )
+        .unwrap();
+        let result = rnp::verify(&ctx, &signed).expect("verify");
+        let valid = result.iter_signatures().any(|s| s.status_is_valid());
+        assert!(valid, "ML-DSA-65+Ed25519 signature must verify");
+    }
+
+    #[test]
+    fn slh_dsa_sign_verify_round_trip() {
+        assert!(
+            confium_store_openpgp_card::rnp_supports_pqc(),
+            "librnp was built without ENABLE_PQC"
+        );
+        let mut card = RnpOpenpgpCardBackend::new("YubiKey-Test-RFC9980-SLH", PIN).unwrap();
+        card.verify_admin_pin_session(PIN).unwrap();
+        let pub_key = card
+            .generate_keypair(OpenpgpSlot::Signature, "slh-dsa-shake-128f")
+            .expect("slh-dsa keygen");
+        assert!(!pub_key.is_empty());
+        card.verify_pin_session(PIN).unwrap();
+        let digest = [0x5au8; 32];
+        let signed = card.sign(&digest).expect("slh-dsa sign");
+
+        let ctx = Context::new().unwrap();
+        ctx.load_keys(
+            rnp::context::KeyringFormat::Gpg,
+            &pub_key,
+            rnp::key::LoadSaveFlags::PUBLIC,
+        )
+        .unwrap();
+        let result = rnp::verify(&ctx, &signed).expect("verify");
+        let valid = result.iter_signatures().any(|s| s.status_is_valid());
+        assert!(valid, "SLH-DSA-SHAKE-128f signature must verify");
+    }
+}

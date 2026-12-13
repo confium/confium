@@ -291,6 +291,34 @@ jobs:
           cargo test -p confium-it --features mayo-interop --test mayo_round3_interop --verbose
 
   # ============================================================================
+  # OpenPGP card backend over librnp 0.19 with ENABLE_PQC (RFC 9980)
+  # ============================================================================
+  # Executable spec for issue #383: the optional `rnp-backend`/`rnp-pqc`
+  # features are excluded from the workspace test job (the vendored
+  # Botan + json-c + librnp build is broken on Windows MSVC), so this
+  # Linux job builds librnp 0.19 with ENABLE_PQC=ON and drives the
+  # RFC 9980 composite + SLH-DSA keygen/sign/verify round trips through
+  # the card backend.
+  openpgp-rnp-pqc:
+    name: OpenPGP RFC 9980 via librnp 0.19 (PQC)
+    runs-on: ubuntu-latest
+    needs: [preflight]
+    if: needs.preflight.outputs.should_run == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install librnp build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y cmake python3 curl tar
+      - name: Cache vendored librnp build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: openpgp-rnp-pqc
+      - name: Build and test the rnp-backed card (PQC)
+        run: >-
+          cargo test -p confium-store-openpgp-card --features rnp-pqc --test rnp_integration --verbose
+
+  # ============================================================================
   # C++ Binding Tests
   # ============================================================================
   cpp-tests:
@@ -475,15 +503,13 @@ jobs:
         # (no TSS system libraries / unsupported target tuple). The
         # crate publishes; its semver baseline just cannot be built
         # there.
-        # confium-store-tpm (tss-esapi-sys) and confium-store-openpgp-card
-        # (optional rnp-rs dependency: every crates.io version is
-        # currently yanked, so the checker's fresh `cargo update` for
-        # that crate cannot resolve) are not checkable in this
-        # environment; their API surface is covered by the workspace
-        # test jobs instead.
+        # confium-store-tpm is excluded because its `tpm` feature pulls
+        # tss-esapi-sys, whose build script cannot build on CI runners
+        # (no TSS system libraries / unsupported target tuple); its API
+        # surface is covered by the workspace test jobs instead.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm --exclude confium-store-openpgp-card
+          --exclude confium-store-tpm
 
   # ============================================================================
   # Summary
@@ -491,7 +517,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [typos, security, lint, machete, publish-check, test, cpp-tests]
+    needs: [typos, security, lint, machete, publish-check, test, cpp-tests, openpgp-rnp-pqc]
     if: always()
     steps:
       - name: Report status
