@@ -13,6 +13,7 @@ fn openssl_name_for(scheme: &str) -> (&'static str, Option<&'static str>) {
         "CMP20-ECDSA-P256" => ("ECDSA", Some("P-256")),
         "CMP20-ECDSA-P384" => ("ECDSA", Some("P-384")),
         "CMP20-ECDSA-P521" => ("ECDSA", Some("P-521")),
+        "CMP20-ECDSA-BP512" => ("ECDSA", Some("brainpoolP512r1")),
         "Threshold-ML-DSA-44" => ("ML-DSA-44", None),
         "Threshold-ML-DSA-65" => ("ML-DSA-65", None),
         "Threshold-ML-DSA-87" => ("ML-DSA-87", None),
@@ -23,7 +24,7 @@ fn openssl_name_for(scheme: &str) -> (&'static str, Option<&'static str>) {
 #[test]
 fn every_fixture_replays_through_the_provider_layer() {
     let corpora = load_dir(corpus_dir()).expect("load corpus");
-    assert!(corpora.len() >= 6, "corpus covers the six schemes");
+    assert!(corpora.len() >= 7, "corpus covers the seven schemes");
     let mut checked = 0usize;
     for corpus in &corpora {
         let (openssl_name, group) = openssl_name_for(&corpus.scheme);
@@ -46,7 +47,7 @@ fn every_fixture_replays_through_the_provider_layer() {
             checked += 1;
         }
     }
-    assert!(checked >= 20, "expected at least 20 cases, ran {checked}");
+    assert!(checked >= 28, "expected at least 28 cases, ran {checked}");
 }
 
 #[test]

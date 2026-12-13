@@ -51,13 +51,14 @@ test("ESM and CJS root + per-subsystem entrypoints load cleanly", async () => {
   assert.equal(typeof pqc.EcdsaVerifier, "function");
 });
 
-test("typed verify() facade replays all 24 conformance corpus vectors", async () => {
+test("typed verify() facade replays all 28 conformance corpus vectors", async () => {
   const esm = await import(join(pkgDir, "index.node.mjs"));
   const cjs = require_(join(pkgDir, "index.node.cjs"));
   const schemes = [
     "CMP20-ECDSA-P256",
     "CMP20-ECDSA-P384",
     "CMP20-ECDSA-P521",
+    "CMP20-ECDSA-BP512",
     "Threshold-ML-DSA-44",
     "Threshold-ML-DSA-65",
     "Threshold-ML-DSA-87",
@@ -86,7 +87,7 @@ test("typed verify() facade replays all 24 conformance corpus vectors", async ()
       checked += 1;
     }
   }
-  assert.ok(checked >= 24, `expected at least 24 corpus cases, ran ${checked}`);
+  assert.ok(checked >= 28, `expected at least 28 corpus cases, ran ${checked}`);
   assert.throws(() => esm.verify("UNKNOWN-ALG", new Uint8Array(), new Uint8Array(), new Uint8Array()));
 });
 
