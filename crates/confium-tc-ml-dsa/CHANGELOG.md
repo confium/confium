@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retry TALUS online signing with fresh presignature batches by @[object]
 - Bound dealer-less DKG test roster N <= eta so TALUS never flakes by @[object]
 
+### Other
+
+- Release v0.10.10 by @[object]
+
+### Added
+
+- PRAWNS/Aker SLH-DSA MPC-PRF, dealer-less ML-DSA DKG, SPDZ ML-KEM MACs, MPTS suite (#488, #489, #490) by @[object]
+
+### Fixed
+
+- Retry TALUS online signing with fresh presignature batches by @[object]
+- Bound dealer-less DKG test roster N <= eta so TALUS never flakes by @[object]
+
 ### Added
 
 - Wire pqc-* profiles into the CLI; fix the N>T mask bound; claims script ([#391](https://github.com/confium/confium/pull/391)) by @[object]
