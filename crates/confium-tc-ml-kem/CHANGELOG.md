@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PRAWNS/Aker SLH-DSA MPC-PRF, dealer-less ML-DSA DKG, SPDZ ML-KEM MACs, MPTS suite (#488, #489, #490) by @[object]
+
+### Added
+
 - Dealer-less DKG over hybrid:// with identifiable abort ([#483](https://github.com/confium/confium/pull/483)) by @[object]
 - Full computation-grade FIPS 203 MPC-over-FO decapsulation ([#417](https://github.com/confium/confium/pull/417)) by @[object]
 
