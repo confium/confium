@@ -428,6 +428,25 @@ jobs:
         with:
           node-version: "24"
 
+      # The JS side of @confium/confium-wasm (facades, types, build and
+      # size-budget scripts, corpus tests) is canonical in
+      # confium/confium-ts; overlay it onto the engine checkout so this
+      # job exercises exactly what that repository ships.
+      - name: Checkout confium-ts (canonical JS sources)
+        uses: actions/checkout@v7
+        with:
+          repository: confium/confium-ts
+          path: confium-ts
+          fetch-depth: 1
+
+      - name: Overlay confium-ts JS sources onto the wasm crate
+        run: |
+          set -euo pipefail
+          for d in facade scripts test; do
+            mkdir -p "crates/confium-wasm/$d"
+            cp -R "confium-ts/wasm/$d/." "crates/confium-wasm/$d/"
+          done
+
       - name: Build confium-node (threshold-pqc) and replay the corpus
         # The napi binding's conformance runner needs the native binary
         # built with the ML-DSA surface, then loads it from the crate

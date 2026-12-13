@@ -66,6 +66,26 @@ jobs:
         with:
           node-version: "24"
 
+      # The JS side of @confium/confium-wasm is canonical in
+      # confium/confium-ts (which also owns the npm release — see its
+      # release.yml); overlay it onto the engine checkout for the build
+      # and corpus gates.
+      - name: Checkout confium-ts (canonical JS sources)
+        uses: actions/checkout@v7
+        with:
+          repository: confium/confium-ts
+          path: confium-ts
+          fetch-depth: 1
+
+      - name: Overlay confium-ts JS sources onto the wasm crate
+        run: |
+          set -euo pipefail
+          for d in facade scripts test; do
+            mkdir -p "crates/confium-wasm/$d"
+            cp -R "confium-ts/wasm/$d/." "crates/confium-wasm/$d/"
+          done
+          cp confium-ts/wasm/README.md crates/confium-wasm/README.md
+
       - name: Enforce per-subsystem WASM size budgets
         run: node crates/confium-wasm/scripts/check-size-budgets.mjs
 
@@ -88,59 +108,7 @@ jobs:
           name: confium-wasm-pkg
           path: crates/confium-wasm/pkg/
 
-  publish-npm:
-    needs: build-wasm
-    runs-on: ubuntu-latest
-    # Tag pushes, manual dispatches, and Release-completion chaining all
-    # publish; the already-on-npm guard inside handles no-change
-    # releases.
-    if: >-
-      startsWith(github.ref, 'refs/tags/') ||
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'workflow_run'
-    permissions:
-      id-token: write  # required for npm trusted publishing (OIDC)
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Download artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: confium-wasm-pkg
-          path: pkg/
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          # Trusted publishing requires Node 22.14+ / npm 11.5.1+.
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-
-      # Version law (owner, 2026-12-11): npm has 3 semver slots, so the
-      # patch slot carries the runtime version — the workspace version
-      # verbatim (`0.10.6`). wasm-pack stamps pkg/ from the crate
-      # version, which IS the workspace version.
-      - name: Skip when this version is already on npm
-        working-directory: pkg/
-        run: |
-          WS=$(grep -m1 '^version = ' ../Cargo.toml | cut -d'"' -f2)
-          PUBLISHED=$(npm view @confium/confium-wasm version 2>/dev/null || echo "none")
-          echo "workspace=$WS npm=$PUBLISHED"
-          if [ "$PUBLISHED" = "$WS" ]; then
-            echo "::notice::@confium/confium-wasm@$WS is already on npm; skipping."
-            echo "SKIP=1" >> "$GITHUB_ENV"
-          fi
-
-      - name: Publish to npm
-        if: env.SKIP != '1'
-        run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          EXPECTED=$(grep -m1 '^version = ' ../Cargo.toml | cut -d'"' -f2)
-          echo "package=$PKG_VERSION workspace=$EXPECTED"
-          test "$PKG_VERSION" = "$EXPECTED" || {
-            echo "::error::npm version $PKG_VERSION does not match the workspace version $EXPECTED (version law: {enginesemver} with patch = runtime)";
-            exit 1;
-          }
-          npm publish --access public
-        working-directory: pkg/
+  # npm publication moved to confium/confium-ts (release.yml, npm trusted
+  # publishing against the `confium-ts` repository registration). The
+  # build above remains the engine-side correctness gate; the artifact is
+  # uploaded for debugging only.
