@@ -19,9 +19,9 @@
 //! boundary, which is a workspace-policy exception the owner signs off
 //! on. Everything in this module is safe and corpus-tested.
 
+use confium_tc_cmp20::BP512_DKG_SCHEME_NAME;
 use confium_tc_cmp20::DKG_SCHEME_NAME;
 use confium_tc_cmp20::P384_DKG_SCHEME_NAME;
-use confium_tc_cmp20::BP512_DKG_SCHEME_NAME;
 use confium_tc_cmp20::P521_DKG_SCHEME_NAME;
 use confium_tc_ml_dsa::scheme::SchemeSet;
 use ml_dsa::MlDsa44;

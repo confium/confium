@@ -54,8 +54,11 @@ impl Family {
     }
 }
 
-/// A concrete backend scheme named by a profile.
+/// A concrete backend scheme named by a profile. The set is open:
+/// new schemes are appended (brainpoolP512r1 most recently), so match
+/// it with a wildcard arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Scheme {
     /// CMP20 threshold ECDSA over P-256.
     Cmp20P256,
@@ -63,9 +66,6 @@ pub enum Scheme {
     Cmp20P384,
     /// CMP20 threshold ECDSA over P-521.
     Cmp20P521,
-    /// CMP20 threshold ECDSA over brainpoolP512r1 (RFC 5639; BSI
-    /// TR-03111 ecosystems).
-    Cmp20Bp512,
     /// FROST threshold Schnorr over P-256 (library API; registers no
     /// session scheme).
     FrostP256,
@@ -92,6 +92,10 @@ pub enum Scheme {
     CompositeMlDsa87Ed448,
     /// OpenPGP verification via RNP (verify-only).
     RnpOpenPgP,
+    /// CMP20 threshold ECDSA over brainpoolP512r1 (RFC 5639; BSI
+    /// TR-03111 ecosystems). Appended last so existing variants keep
+    /// their discriminants.
+    Cmp20Bp512,
 }
 
 impl Scheme {

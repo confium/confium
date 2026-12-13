@@ -1,4 +1,5 @@
-//! Multi-curve ECDSA verifier surface (P-256 / P-384 / P-521) for the WASM package.
+//! Multi-curve ECDSA verifier surface (P-256 / P-384 / P-521 / brainpoolP512r1)
+//! for the WASM package.
 
 use wasm_bindgen::prelude::*;
 
@@ -9,6 +10,8 @@ enum CurveKind {
     P384,
     #[cfg(feature = "verify-ecdsa")]
     P521,
+    #[cfg(feature = "verify-ecdsa")]
+    Bp512,
 }
 
 fn parse_curve(curve: &str) -> Result<CurveKind, JsValue> {
@@ -18,14 +21,16 @@ fn parse_curve(curve: &str) -> Result<CurveKind, JsValue> {
         "P-384" | "P384" | "CMP20-ECDSA-P384" => Ok(CurveKind::P384),
         #[cfg(feature = "verify-ecdsa")]
         "P-521" | "P521" | "CMP20-ECDSA-P521" => Ok(CurveKind::P521),
+        #[cfg(feature = "verify-ecdsa")]
+        "BP512" | "BRAINPOOLP512R1" | "CMP20-ECDSA-BP512" => Ok(CurveKind::Bp512),
         other => Err(JsValue::from_str(&format!(
-            "unsupported ECDSA curve {other:?}: expected P-256, P-384, or P-521"
+            "unsupported ECDSA curve {other:?}: expected P-256, P-384, P-521, or brainpoolP512r1"
         ))),
     }
 }
 
-/// Standard ECDSA verifier covering P-256 (always enabled) plus P-384 and P-521
-/// (when compiled with `--features verify-ecdsa`).
+/// Standard ECDSA verifier covering P-256 (always enabled) plus P-384,
+/// P-521, and brainpoolP512r1 (when compiled with `--features verify-ecdsa`).
 #[wasm_bindgen]
 pub struct EcdsaVerifier {
     kind: CurveKind,
@@ -73,6 +78,17 @@ impl EcdsaVerifier {
                     return false;
                 };
                 let Ok(sig) = p521::ecdsa::Signature::from_slice(signature) else {
+                    return false;
+                };
+                vk.verify(message, &sig).is_ok()
+            }
+            #[cfg(feature = "verify-ecdsa")]
+            CurveKind::Bp512 => {
+                use confium_bp512::ecdsa::signature::Verifier as _;
+                let Ok(vk) = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(public_key) else {
+                    return false;
+                };
+                let Ok(sig) = confium_bp512::ecdsa::Signature::from_slice(signature) else {
                     return false;
                 };
                 vk.verify(message, &sig).is_ok()

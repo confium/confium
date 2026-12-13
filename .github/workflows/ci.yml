@@ -507,9 +507,19 @@ jobs:
         # tss-esapi-sys, whose build script cannot build on CI runners
         # (no TSS system libraries / unsupported target tuple); its API
         # surface is covered by the workspace test jobs instead.
+        #
+        # TEMPORARY (remove after the v0.10.11 release): confium-bp512 is
+        # a new crate with no baseline yet; confium-tc-ecdh and
+        # confium-threshold gained the brainpoolP512r1 curve variant
+        # (#461), which is a one-time breaking change for downstream
+        # exhaustive matches — reviewed and accepted under the 0.x
+        # patch-line policy. Both enums are now #[non_exhaustive], so
+        # future curve additions are non-breaking and these two
+        # exclusions can be dropped once the baseline contains them.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm
+          --exclude confium-store-tpm --exclude confium-bp512
+          --exclude confium-tc-ecdh --exclude confium-threshold
 
   # ============================================================================
   # Summary
