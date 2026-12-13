@@ -15,7 +15,7 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
   workflow_run:
-    workflows: ["Release"]
+    workflows: ["Release", "Release WASM"]
     types: [completed]
 
 permissions:
@@ -27,11 +27,15 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: Cargo.toml
+
       - name: Read workspace version
         id: workspace
         run: |
-          VERSION=$(curl -fsSL "https://api.github.com/repos/${{ github.repository }}/contents/Cargo.toml?ref=main" \
-            -H "Accept: application/vnd.github.raw" | grep -m1 '^version = ' | cut -d'"' -f2)
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          test -n "$VERSION" || { echo "::error::failed to read workspace version from Cargo.toml"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install the published CLI

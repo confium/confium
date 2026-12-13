@@ -64,9 +64,13 @@ research prototype (see `SECURITY.md`).
    zeroizes plaintext randomness; replacing this with SPDZ/MASCOT-style
    distributed triple generation over `GF(2)^64` / `Z_3329` is future
    work.
-2. **Semi-honest online security.** No MACs or consistency proofs on
-   opened values; a malicious party can force failure (detected by the
-   final bit-for-bit secret mismatch) or probe opened mask values.
+2. **Online security (`mpc_fo_decaps` vs `mpc_spdz`).** `mpc_fo_decaps`
+   runs semi-honest online Beaver openings; `mpc_spdz` adds active
+   malicious security with abort (`GF(2^64)` TinyOT/SPDZ per-bit MACs +
+   Fiat-Shamir batch MAC verification catching any single-bit active
+   fault in `Keccak-f[1600]` with probability `1 - 2^{-64}`). Wiring
+   authenticated `daBit`s over `Z_3329` into the arithmetic `A2B`/`B2A`
+   stages remains future work.
 3. **Not constant-time.** Clarity over side-channel hardening.
 4. **Performance.** The generic bit-sliced circuits prioritize
    correctness proof over speed; production deployments would batch

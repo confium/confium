@@ -50,20 +50,25 @@ schemes (all twelve FIPS 205 parameter sets).
   and the `slh-dsa` signing key (the crate's own `zeroize` feature is
   enabled, so `SigningKey` clears itself on drop).
 
-## The central boundary: control, not computation
+## The central boundary: control layer vs computation-grade `mpc_prf` layer
 
-**This crate provides T-of-N *control* over signing. It does not
-provide T-of-N *computation* — and no MPC construction is claimed.**
+1. **Registered schemes (`Threshold-SLH-DSA-*`, `dealer`, `session`, `inprocess`)**:
+   provide T-of-N *control* over signing (the combiner transiently
+   reconstructs `(SK.seed ‖ SK.prf)` in memory and zeroizes it).
+2. **Computation-grade threshold-PRF signing (`mpc_prf`, issue #488)**:
+   implements PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
+   for all six `SLH-DSA-SHAKE-*` parameter sets so `PRF_msg`, FORS leaf
+   generation, and WOTS+ chains execute over secret-shared `(SK.seed,
+   SK.prf)` without ever reconstructing either seed or opening sibling
+   secret leaves (verified bit-for-bit against unmodified `slh-dsa` on
+   `SLH-DSA-SHAKE-128f`).
 
-What that means concretely:
-
-| Property | Status |
-|---|---|
-| No coalition below T can sign | yes — T−1 shares reveal nothing (information-theoretic) |
-| Key custody distributed; quorum-gated availability | yes |
-| Signatures are standard FIPS 205, verifiable by any conformant verifier | yes — byte-identical to a single-holder key's output (tested) |
-| No party ever sees the signing key | **no** — the combiner and every ceremony participant transiently hold the reconstructed seed in memory |
-| Signing observable only through the public signature | **no** — the combiner's memory, swap, and side channels see the seed during signing |
+| Property | Control layer (`dealer`/`session`) | Computation layer (`mpc_prf`) |
+|---|---|---|
+| No coalition below T can sign | yes — T−1 shares reveal nothing | yes — T−1 shares reveal nothing |
+| Signatures are standard FIPS 205 (bit-identical) | yes | yes (all 6 SHAKE parameter sets) |
+| No party ever sees `SK.seed` or `SK.prf` during signing | **no** (combiner holds seed) | **yes** (semi-honest online Boolean MPC) |
+| Offline preprocessing / active security | trusted dealer | trusted streaming Beaver preprocessor; semi-honest (no SPDZ MACs) |
 
 ### The one-time-leak consideration
 
