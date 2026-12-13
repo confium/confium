@@ -69,6 +69,10 @@ pub type Cmp20SignP384 = Cmp20Sign<p384::NistP384>;
 /// CMP20 signing scheme over P-521. Registered as `CMP20-ECDSA-P521-SIGN`.
 pub type Cmp20SignP521 = Cmp20Sign<p521::NistP521>;
 
+/// CMP20 signing scheme over brainpoolP512r1. Registered as
+/// `CMP20-ECDSA-BP512-SIGN`.
+pub type Cmp20SignBp512 = Cmp20Sign<confium_bp512::BrainpoolP512r1>;
+
 /// CMP20 signing scheme over curve `C`.
 pub struct Cmp20Sign<C: Cmp20Curve = p256::NistP256> {
     _curve: std::marker::PhantomData<C>,

@@ -63,6 +63,9 @@ pub enum Scheme {
     Cmp20P384,
     /// CMP20 threshold ECDSA over P-521.
     Cmp20P521,
+    /// CMP20 threshold ECDSA over brainpoolP512r1 (RFC 5639; BSI
+    /// TR-03111 ecosystems).
+    Cmp20Bp512,
     /// FROST threshold Schnorr over P-256 (library API; registers no
     /// session scheme).
     FrostP256,
@@ -99,6 +102,7 @@ impl Scheme {
             Scheme::Cmp20P256 => "CMP20-ECDSA-P256",
             Scheme::Cmp20P384 => "CMP20-ECDSA-P384",
             Scheme::Cmp20P521 => "CMP20-ECDSA-P521",
+            Scheme::Cmp20Bp512 => "CMP20-ECDSA-BP512",
             Scheme::FrostP256 => "FROST-P256",
             Scheme::FrostEd25519 => "FROST-ed25519",
             Scheme::FrostEd448 => "FROST-ed448",
@@ -137,6 +141,11 @@ impl Scheme {
                 "CMP20-ECDSA-P521",
                 "CMP20-ECDSA-P521-SIGN",
                 "CMP20-ECDSA-P521-Dealer",
+            ],
+            Scheme::Cmp20Bp512 => &[
+                "CMP20-ECDSA-BP512",
+                "CMP20-ECDSA-BP512-SIGN",
+                "CMP20-ECDSA-BP512-Dealer",
             ],
             Scheme::FrostEd25519 => &["FROST-ed25519", "FROST-ed25519-dkg"],
             Scheme::FrostEd448 => &["FROST-ed448", "FROST-ed448-dkg"],
@@ -236,6 +245,13 @@ pub const PROFILES: &[Profile] = &[
         capabilities: FULL,
     },
     Profile {
+        name: "classical-bsi-256",
+        family: Family::Classical,
+        security_bits: 256,
+        scheme: Scheme::Cmp20Bp512,
+        capabilities: FULL,
+    },
+    Profile {
         name: "pqc-128",
         family: Family::PostQuantum,
         security_bits: 128,
@@ -320,7 +336,17 @@ mod tests {
     fn every_family_level_is_covered() {
         for family in [Family::Classical, Family::PostQuantum, Family::Hybrid] {
             let levels: Vec<u16> = for_family(family).map(|p| p.security_bits).collect();
-            assert_eq!(levels, vec![128, 192, 256], "{family:?} covers 128/192/256");
+            if family == Family::Classical {
+                // classical-bsi-256 (brainpoolP512r1) is a second 256-bit
+                // profile for BSI TR-03111 ecosystems.
+                assert_eq!(
+                    levels,
+                    vec![128, 192, 256, 256],
+                    "{family:?} covers 128/192/256 plus the BSI 256 variant"
+                );
+            } else {
+                assert_eq!(levels, vec![128, 192, 256], "{family:?} covers 128/192/256");
+            }
         }
         assert_eq!(for_family(Family::RnpRelease).count(), 1);
     }
@@ -332,6 +358,10 @@ mod tests {
             Some(Scheme::ThresholdMlDsa65)
         );
         assert_eq!(find("classical-256").map(|p| p.security_bits), Some(256));
+        assert_eq!(
+            find("classical-bsi-256").map(|p| p.scheme),
+            Some(Scheme::Cmp20Bp512)
+        );
         assert!(find("hybrid-999").is_none());
         assert!(find("").is_none());
     }

@@ -362,8 +362,18 @@ impl PyCmp20 {
                 use p521::ecdsa::signature::Verifier as _;
                 Ok(vk.verify(&msg, &sig).is_ok())
             }
+            "BP512" | "bp512" | "brainpoolP512r1" | "CMP20-ECDSA-BP512" => {
+                let Ok(vk) = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(&pk) else {
+                    return Ok(false);
+                };
+                let Ok(sig) = confium_bp512::ecdsa::Signature::from_slice(&sig) else {
+                    return Ok(false);
+                };
+                use confium_bp512::ecdsa::signature::Verifier as _;
+                Ok(vk.verify(&msg, &sig).is_ok())
+            }
             other => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "unknown curve {other:?}: expected P-256, P-384, or P-521"
+                "unknown curve {other:?}: expected P-256, P-384, P-521, or brainpoolP512r1"
             ))),
         }
     }

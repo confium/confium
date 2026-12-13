@@ -70,6 +70,19 @@ pub fn keygen_p521(threshold: u32, party_count: usize) -> Result<KeygenOutput> {
     keygen_for::<p521::NistP521>(crate::P521_DKG_SCHEME_NAME, threshold, party_count)
 }
 
+/// Non-interactive CMP20 DKG over brainpoolP512r1.
+///
+/// # Errors
+///
+/// See [`keygen_p256`].
+pub fn keygen_bp512(threshold: u32, party_count: usize) -> Result<KeygenOutput> {
+    keygen_for::<confium_bp512::BrainpoolP512r1>(
+        crate::BP512_DKG_SCHEME_NAME,
+        threshold,
+        party_count,
+    )
+}
+
 fn keygen_for<C: Cmp20Curve>(
     scheme: &str,
     threshold: u32,
@@ -118,6 +131,20 @@ pub fn dealer_share_p521(
 ) -> Result<KeygenOutput> {
     dealer_share_for::<p521::NistP521>(
         crate::P521_DEALER_SCHEME_NAME,
+        secret,
+        threshold,
+        party_count,
+    )
+}
+
+/// Share an existing brainpoolP512r1 scalar (64-byte big-endian scalar).
+pub fn dealer_share_bp512(
+    secret: &[u8],
+    threshold: u32,
+    party_count: usize,
+) -> Result<KeygenOutput> {
+    dealer_share_for::<confium_bp512::BrainpoolP512r1>(
+        crate::BP512_DEALER_SCHEME_NAME,
         secret,
         threshold,
         party_count,
@@ -218,6 +245,16 @@ pub fn sign_p521(share_blobs: &[Vec<u8>], threshold: u32, message: &[u8]) -> Res
     )
 }
 
+/// brainpoolP512r1 signing counterpart of [`sign`].
+pub fn sign_bp512(share_blobs: &[Vec<u8>], threshold: u32, message: &[u8]) -> Result<Vec<u8>> {
+    driver::run_sign(
+        crate::BP512_SIGN_SCHEME_NAME,
+        share_blobs,
+        threshold,
+        message,
+    )
+}
+
 /// Sign `messages.len()` messages against the same joint key without
 /// re-running DKG. Reuses the same `share_blobs` for every message.
 ///
@@ -275,6 +312,12 @@ pub fn decode_public_key_p384(bytes: &[u8]) -> Result<AffineOf<p384::NistP384>> 
 /// Decode a SEC1 compressed P-521 public key.
 pub fn decode_public_key_p521(bytes: &[u8]) -> Result<AffineOf<p521::NistP521>> {
     crate::curve::decode_affine::<p521::NistP521>(bytes)
+        .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))
+}
+
+/// Decode a SEC1 compressed brainpoolP512r1 public key.
+pub fn decode_public_key_bp512(bytes: &[u8]) -> Result<AffineOf<confium_bp512::BrainpoolP512r1>> {
+    crate::curve::decode_affine::<confium_bp512::BrainpoolP512r1>(bytes)
         .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))
 }
 

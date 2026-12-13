@@ -57,6 +57,7 @@ ed25519-dalek = "3"
 p256 = { version = "0.14", features = ["ecdsa", "pem", "arithmetic"] }
 p384 = { version = "0.14", features = ["ecdsa"] }
 p521 = { version = "0.14", features = ["ecdsa"] }
+confium-bp512 = { path = "../confium-bp512", version = "0.10.10", features = ["ecdsa"] }
 
 [package.metadata.maturin]
 python-source = "python"

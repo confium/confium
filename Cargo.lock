@@ -1352,6 +1352,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-bp512"
+version = "0.10.10"
+dependencies = [
+ "ecdsa",
+ "elliptic-curve",
+ "hex",
+ "primefield",
+ "primeorder",
+ "rand_core 0.6.4",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "confium-cbom"
 version = "0.10.10"
 dependencies = [
@@ -1390,6 +1403,7 @@ version = "0.10.10"
 dependencies = [
  "clap",
  "clap_complete",
+ "confium-bp512",
  "confium-ceremony",
  "confium-composite",
  "confium-pki",
@@ -1457,6 +1471,7 @@ dependencies = [
 name = "confium-conformance"
 version = "0.10.10"
 dependencies = [
+ "confium-bp512",
  "confium-tc-cmp20",
  "confium-tc-ml-dsa",
  "hex",
@@ -1796,6 +1811,7 @@ dependencies = [
 name = "confium-node"
 version = "0.10.10"
 dependencies = [
+ "confium-bp512",
  "confium-tc-cmp20",
  "confium-tc-frost-p256",
  "confium-tc-gg18",
@@ -2139,6 +2155,7 @@ dependencies = [
 name = "confium-tc-cmp20"
 version = "0.10.10"
 dependencies = [
+ "confium-bp512",
  "confium-tc",
  "ecdsa",
  "elliptic-curve",
@@ -2181,6 +2198,7 @@ dependencies = [
 name = "confium-tc-ecdh"
 version = "0.10.10"
 dependencies = [
+ "confium-bp512",
  "confium-tc",
  "curve25519-dalek",
  "elliptic-curve",
@@ -2520,6 +2538,7 @@ name = "confium-wasm"
 version = "0.10.10"
 dependencies = [
  "confium-attributes",
+ "confium-bp512",
  "confium-composite",
  "confium-pki",
  "confium-signatif",
@@ -6205,9 +6224,9 @@ dependencies = [
 
 [[package]]
 name = "rnp-rs"
-version = "0.1.20"
+version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9020b774cc7715c50a023a13b0acd337ea3b249814947c42ac055c8fa24d1398"
+checksum = "a4db8a43e6b67736a3637c8830380a4bb5b2ec3c3f3a187d78ef09220a1a9b23"
 dependencies = [
  "rnp-sys",
  "snafu",
@@ -6215,9 +6234,9 @@ dependencies = [
 
 [[package]]
 name = "rnp-src"
-version = "0.3.9"
+version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50f7d662379e2a41eb3b3e4264305e3123962d8eb2bc9327058ba98884a7b358"
+checksum = "ade80a13aabae78eac875edbcebb3524e7d32ab812bd45a7ed0e83fe714299f8"
 dependencies = [
  "botan-src",
  "flate2",
@@ -6227,9 +6246,9 @@ dependencies = [
 
 [[package]]
 name = "rnp-sys"
-version = "0.1.3"
+version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "830cdbf93741409b9183d31eeae6303a7514a48a6ceb6ad0e5d9155d128b44ab"
+checksum = "3bb3eb47ebb5a6f2d940c2b938c3205baca9d4185f2d001566f82b30fd3e7295"
 dependencies = [
  "bindgen",
  "pkg-config",

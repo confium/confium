@@ -39,6 +39,16 @@ fn verify(scheme: &str, public_key: &[u8], message: &[u8], signature: &[u8]) -> 
             use p521::ecdsa::signature::Verifier as _;
             vk.verify(message, &sig).is_ok()
         }
+        "CMP20-ECDSA-BP512" => {
+            let Ok(vk) = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(public_key) else {
+                return false;
+            };
+            let Ok(sig) = confium_bp512::ecdsa::Signature::from_slice(signature) else {
+                return false;
+            };
+            use confium_bp512::ecdsa::signature::Verifier as _;
+            vk.verify(message, &sig).is_ok()
+        }
         "Threshold-ML-DSA-44" => ml_dsa_verify::<ml_dsa::MlDsa44>(public_key, message, signature),
         "Threshold-ML-DSA-65" => ml_dsa_verify::<ml_dsa::MlDsa65>(public_key, message, signature),
         "Threshold-ML-DSA-87" => ml_dsa_verify::<ml_dsa::MlDsa87>(public_key, message, signature),

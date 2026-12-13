@@ -27,6 +27,9 @@ default = []
 # upstream. Flip this on in any environment that has a working rnp
 # toolchain (Linux, macOS).
 rnp-backend = ["dep:rnp"]
+# RFC 9980 PQC key generation/signing via librnp 0.19 (ENABLE_PQC): the
+# ML-KEM/ML-DSA composites and standalone SLH-DSA variants.
+rnp-pqc = ["rnp-backend", "rnp/pqc"]
 
 [dependencies]
 serde = { workspace = true }

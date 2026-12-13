@@ -166,6 +166,27 @@ impl WeierFamily for P384Family {
     }
 }
 
+/// brainpoolP512r1 (RFC 5639) family: SHA-512 truncated to 32 bytes
+/// for both binding and commitment-list digests.
+#[cfg(feature = "bp512")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bp512Family;
+
+#[cfg(feature = "bp512")]
+impl WeierFamily for Bp512Family {
+    const TAG: u8 = 5;
+    type C = confium_bp512::BrainpoolP512r1;
+    type S = confium_bp512::Scalar;
+
+    fn bind_digest(parts: &[&[u8]]) -> [u8; 32] {
+        crate::hash::sha512_truncated_32(parts)
+    }
+
+    fn list_digest(parts: &[&[u8]]) -> [u8; 32] {
+        crate::hash::sha512_truncated_32(parts)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Family-generic Feldman verification, partials, and combination
 // ---------------------------------------------------------------------------

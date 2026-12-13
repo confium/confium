@@ -52,6 +52,7 @@ fn cmp20_ecdsa(scheme: &str, secret: &[u8], generator: &str) -> SchemeCorpus {
         "CMP20-ECDSA-P256" => confium_tc_cmp20::inprocess::dealer_share(secret, 2, 3),
         "CMP20-ECDSA-P384" => confium_tc_cmp20::inprocess::dealer_share_p384(secret, 2, 3),
         "CMP20-ECDSA-P521" => confium_tc_cmp20::inprocess::dealer_share_p521(secret, 2, 3),
+        "CMP20-ECDSA-BP512" => confium_tc_cmp20::inprocess::dealer_share_bp512(secret, 2, 3),
         other => panic!("unknown cmp20 scheme {other}"),
     }
     .expect("dealer share");
@@ -59,6 +60,9 @@ fn cmp20_ecdsa(scheme: &str, secret: &[u8], generator: &str) -> SchemeCorpus {
         "CMP20-ECDSA-P256" => confium_tc_cmp20::inprocess::sign(&out.shares[..2], 2, message),
         "CMP20-ECDSA-P384" => confium_tc_cmp20::inprocess::sign_p384(&out.shares[..2], 2, message),
         "CMP20-ECDSA-P521" => confium_tc_cmp20::inprocess::sign_p521(&out.shares[..2], 2, message),
+        "CMP20-ECDSA-BP512" => {
+            confium_tc_cmp20::inprocess::sign_bp512(&out.shares[..2], 2, message)
+        }
         other => panic!("unknown cmp20 scheme {other}"),
     }
     .expect("threshold sign");
@@ -92,6 +96,17 @@ fn cmp20_ecdsa(scheme: &str, secret: &[u8], generator: &str) -> SchemeCorpus {
                 return false;
             };
             use p521::ecdsa::signature::Verifier as _;
+            vk.verify(m, &sig).is_ok()
+        }
+        "CMP20-ECDSA-BP512" => {
+            let Ok(vk) = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(&out.public_key)
+            else {
+                return false;
+            };
+            let Ok(sig) = confium_bp512::ecdsa::Signature::from_slice(s) else {
+                return false;
+            };
+            use confium_bp512::ecdsa::signature::Verifier as _;
             vk.verify(m, &sig).is_ok()
         }
         _ => unreachable!(),
@@ -157,6 +172,9 @@ fn main() {
         cmp20_ecdsa("CMP20-ECDSA-P256", &[0x11u8; 32], &generator),
         cmp20_ecdsa("CMP20-ECDSA-P384", &[0x11u8; 48], &generator),
         cmp20_ecdsa("CMP20-ECDSA-P521", &p521_secret, &generator),
+        // brainpoolP512r1: 64-byte scalar; 0x11-leading is below the
+        // order's 0xAA-leading top byte.
+        cmp20_ecdsa("CMP20-ECDSA-BP512", &[0x11u8; 64], &generator),
         ml_dsa::<ml_dsa::MlDsa44>("Threshold-ML-DSA-44", 0x21, &generator),
         ml_dsa::<ml_dsa::MlDsa65>("Threshold-ML-DSA-65", 0x22, &generator),
         ml_dsa::<ml_dsa::MlDsa87>("Threshold-ML-DSA-87", 0x23, &generator),

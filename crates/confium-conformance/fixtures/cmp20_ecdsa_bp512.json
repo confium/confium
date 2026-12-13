@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "generator": "generate-conformance-fixtures 0.10.10",
+  "scheme": "CMP20-ECDSA-BP512",
+  "public_key_hex": "0256517ee9d3c436b69af1ced577c3bb5b1b89debf68445ca7ed239d5535eb9b2d88f53073eab1803a6e0e99146e94c988567c5117ce393711e986a7a5fa2f6602",
+  "cases": [
+    {
+      "name": "valid",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "540dbd47bd92944988ca3c8c27ac5fe0ce9b00c4c9c8c61565c87ce8ee8345f04adab9e7ea64831ecaaba3ad61659faf2af825d9a455b8f676a5d1830a56d9473d184ab48f8d2aee2b5b8f3fc10777ea66e1ec2e361e1ffd59d27c64e36ba31cd3c7768add19a96a5c6b0096e7ae26d968903ae206c0c6e3c8c7abb4a7ea14c7",
+      "verdict": true
+    },
+    {
+      "name": "tampered-message",
+      "message_hex": "626f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "540dbd47bd92944988ca3c8c27ac5fe0ce9b00c4c9c8c61565c87ce8ee8345f04adab9e7ea64831ecaaba3ad61659faf2af825d9a455b8f676a5d1830a56d9473d184ab48f8d2aee2b5b8f3fc10777ea66e1ec2e361e1ffd59d27c64e36ba31cd3c7768add19a96a5c6b0096e7ae26d968903ae206c0c6e3c8c7abb4a7ea14c7",
+      "verdict": false
+    },
+    {
+      "name": "tampered-signature",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "540dbd47bd92944988ca3c8c27ac5fe0ce9b00c4c9c8c61565c87ce8ee8345f04adab9e7ea64831ecaaba3ad61659faf2af825d9a455b8f676a5d1830a56d9473d184ab48f8d2aee2b5b8f3fc10777ea66e1ec2e361e1ffd59d27c64e36ba31cd3c7768add19a96a5c6b0096e7ae26d968903ae206c0c6e3c8c7abb4a7ea14c6",
+      "verdict": false
+    },
+    {
+      "name": "truncated-signature",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "540dbd47bd92944988ca3c8c27ac5fe0ce9b00c4c9c8c61565c87ce8ee8345f04adab9e7ea64831ecaaba3ad61659faf2af825d9a455b8f676a5d1830a56d9473d184ab48f8d2aee2b5b8f3fc10777ea66e1ec2e361e1ffd59d27c64e36ba31cd3c7768add19a96a5c6b0096e7ae26d968903ae206c0c6e3c8c7abb4a7ea14",
+      "verdict": false
+    }
+  ]
+}

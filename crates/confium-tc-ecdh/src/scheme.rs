@@ -13,6 +13,8 @@
 //! | `Threshold-ECDH-P256-DEALER` | `Dkg` | per-party share + public key |
 //! | `Threshold-ECDH-P384` | `Kem` | 48-byte shared secret |
 //! | `Threshold-ECDH-P384-DEALER` | `Dkg` | per-party share + public key |
+//! | `Threshold-ECDH-BP512` | `Kem` | 64-byte shared secret |
+//! | `Threshold-ECDH-BP512-DEALER` | `Dkg` | per-party share + public key |
 //!
 //! Kind choice: `TcSchemeKind::Kem` is documented as "threshold key
 //! encapsulation — parties cooperatively derive a shared secret",
@@ -101,6 +103,14 @@ register_pair!(
     "Threshold-ECDH-P384-DEALER"
 );
 
+#[cfg(feature = "bp512")]
+register_pair!(
+    ThresholdEcdhBp512,
+    ThresholdEcdhBp512Dealer,
+    "Threshold-ECDH-BP512",
+    "Threshold-ECDH-BP512-DEALER"
+);
+
 #[cfg(test)]
 mod tests {
     use confium_tc::registry::{TcSchemeKind, find};
@@ -124,6 +134,10 @@ mod tests {
             ("Threshold-ECDH-P384", TcSchemeKind::Kem),
             #[cfg(feature = "p384")]
             ("Threshold-ECDH-P384-DEALER", TcSchemeKind::Dkg),
+            #[cfg(feature = "bp512")]
+            ("Threshold-ECDH-BP512", TcSchemeKind::Kem),
+            #[cfg(feature = "bp512")]
+            ("Threshold-ECDH-BP512-DEALER", TcSchemeKind::Dkg),
         ] {
             let scheme = find(name).unwrap_or_else(|| panic!("{name} must be registered"));
             assert_eq!(scheme.name(), name);

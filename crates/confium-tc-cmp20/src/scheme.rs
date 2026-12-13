@@ -173,3 +173,54 @@ confium_tc::register_tc_scheme!(Cmp20DealerP384);
 confium_tc::register_tc_scheme!(Cmp20EcdsaP521);
 confium_tc::register_tc_scheme!(Cmp20EcdsaP521Sign);
 confium_tc::register_tc_scheme!(Cmp20DealerP521);
+confium_tc::register_tc_scheme!(Cmp20EcdsaBp512);
+confium_tc::register_tc_scheme!(Cmp20EcdsaBp512Sign);
+confium_tc::register_tc_scheme!(Cmp20DealerBp512);
+
+/// CMP20 DKG scheme over brainpoolP512r1 (registered as
+/// `CMP20-ECDSA-BP512`).
+pub struct Cmp20EcdsaBp512;
+
+impl TcScheme for Cmp20EcdsaBp512 {
+    fn name(&self) -> &'static str {
+        crate::BP512_DKG_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Dkg::<confium_bp512::BrainpoolP512r1>::build_session(params)
+    }
+}
+
+/// CMP20 signing scheme over brainpoolP512r1 (registered as
+/// `CMP20-ECDSA-BP512-SIGN`).
+pub struct Cmp20EcdsaBp512Sign;
+
+impl TcScheme for Cmp20EcdsaBp512Sign {
+    fn name(&self) -> &'static str {
+        crate::BP512_SIGN_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Signature
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Sign::<confium_bp512::BrainpoolP512r1>::build_session(params)
+    }
+}
+
+/// CMP20 dealer scheme over brainpoolP512r1 (registered as
+/// `CMP20-ECDSA-BP512-Dealer`).
+pub struct Cmp20DealerBp512;
+
+impl TcScheme for Cmp20DealerBp512 {
+    fn name(&self) -> &'static str {
+        crate::BP512_DEALER_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        DealerDkg::<confium_bp512::BrainpoolP512r1>::build_session(params)
+    }
+}

@@ -286,7 +286,9 @@ fn doctor(args: ThresholdDoctorArgs) -> Result<(), String> {
 /// the PQC profiles to the threshold ML-DSA drivers (fail-closed otherwise).
 fn profile_backend(profile_name: &str) -> Result<ProfileBackend, String> {
     match profile_name {
-        "classical-128" | "classical-192" | "classical-256" => Ok(ProfileBackend::Cmp20),
+        "classical-128" | "classical-192" | "classical-256" | "classical-bsi-256" => {
+            Ok(ProfileBackend::Cmp20)
+        }
         "pqc-128" | "pqc-192" | "pqc-256" => Ok(ProfileBackend::MlDsa),
         "hybrid-128" | "hybrid-192" | "hybrid-256" => {
             let p = profile::find(profile_name).expect("profile known");
@@ -342,6 +344,7 @@ fn cmp20_keygen(
         "classical-128" => confium_tc_cmp20::inprocess::keygen(threshold, parties),
         "classical-192" => confium_tc_cmp20::inprocess::keygen_p384(threshold, parties),
         "classical-256" => confium_tc_cmp20::inprocess::keygen_p521(threshold, parties),
+        "classical-bsi-256" => confium_tc_cmp20::inprocess::keygen_bp512(threshold, parties),
         _ => unreachable!("cmp20_curve checked"),
     };
     out.map_err(|e| format!("cmp20 keygen: {e}"))
@@ -357,6 +360,7 @@ fn cmp20_sign(
         "classical-128" => confium_tc_cmp20::inprocess::sign(shares, threshold, message),
         "classical-192" => confium_tc_cmp20::inprocess::sign_p384(shares, threshold, message),
         "classical-256" => confium_tc_cmp20::inprocess::sign_p521(shares, threshold, message),
+        "classical-bsi-256" => confium_tc_cmp20::inprocess::sign_bp512(shares, threshold, message),
         _ => unreachable!("cmp20_curve checked"),
     };
     out.map_err(|e| format!("cmp20 sign: {e}"))
@@ -534,6 +538,14 @@ fn profile_verify(args: ThresholdVerifyArgs) -> Result<(), String> {
             let sig = p521::ecdsa::Signature::from_slice(&signature)
                 .map_err(|e| format!("signature: {e}"))?;
             use p521::ecdsa::signature::Verifier as _;
+            vk.verify(&message, &sig).is_ok()
+        }
+        "classical-bsi-256" => {
+            let vk = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(&public_key)
+                .map_err(|e| format!("public key: {e}"))?;
+            let sig = confium_bp512::ecdsa::Signature::from_slice(&signature)
+                .map_err(|e| format!("signature: {e}"))?;
+            use confium_bp512::ecdsa::signature::Verifier as _;
             vk.verify(&message, &sig).is_ok()
         }
         "pqc-128" | "pqc-192" | "pqc-256" => {
@@ -771,6 +783,13 @@ mod profile_verb_tests {
                 use p521::ecdsa::signature::Verifier as _;
                 vk.verify(message, &sig).is_ok()
             }
+            "classical-bsi-256" => {
+                let vk = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(&keygen.public_key)
+                    .expect("vk");
+                let sig = confium_bp512::ecdsa::Signature::from_slice(&signature).expect("sig");
+                use confium_bp512::ecdsa::signature::Verifier as _;
+                vk.verify(message, &sig).is_ok()
+            }
             _ => unreachable!(),
         };
         assert!(ok, "{profile}: signature must verify");
@@ -779,7 +798,12 @@ mod profile_verb_tests {
 
     #[test]
     fn classical_profiles_round_trip() {
-        for profile in ["classical-128", "classical-192", "classical-256"] {
+        for profile in [
+            "classical-128",
+            "classical-192",
+            "classical-256",
+            "classical-bsi-256",
+        ] {
             round_trip(profile);
         }
     }

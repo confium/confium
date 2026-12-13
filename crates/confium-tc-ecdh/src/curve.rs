@@ -28,6 +28,9 @@ pub enum Curve {
     /// NIST P-384 (secp384r1) — feature `p384`.
     #[cfg(feature = "p384")]
     P384,
+    /// brainpoolP512r1 (RFC 5639) — feature `bp512`.
+    #[cfg(feature = "bp512")]
+    Bp512,
 }
 
 impl Curve {
@@ -44,6 +47,8 @@ impl Curve {
         all.push(Curve::P256);
         #[cfg(feature = "p384")]
         all.push(Curve::P384);
+        #[cfg(feature = "bp512")]
+        all.push(Curve::Bp512);
         all
     }
 
@@ -59,6 +64,8 @@ impl Curve {
             Curve::P256 => 3,
             #[cfg(feature = "p384")]
             Curve::P384 => 4,
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => 5,
         }
     }
 
@@ -74,6 +81,8 @@ impl Curve {
             3 => Some(Curve::P256),
             #[cfg(feature = "p384")]
             4 => Some(Curve::P384),
+            #[cfg(feature = "bp512")]
+            5 => Some(Curve::Bp512),
             _ => None,
         }
     }
@@ -90,6 +99,8 @@ impl Curve {
             Curve::P256 => "P-256",
             #[cfg(feature = "p384")]
             Curve::P384 => "P-384",
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => "brainpoolP512r1",
         }
     }
 
@@ -106,6 +117,8 @@ impl Curve {
             Curve::P256 => 32,
             #[cfg(feature = "p384")]
             Curve::P384 => 48,
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => 64,
         }
     }
 
@@ -124,6 +137,8 @@ impl Curve {
             Curve::P256 => 33,
             #[cfg(feature = "p384")]
             Curve::P384 => 49,
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => 65,
         }
     }
 
@@ -140,6 +155,8 @@ impl Curve {
             Curve::P256 => 32,
             #[cfg(feature = "p384")]
             Curve::P384 => 48,
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => 64,
         }
     }
 
@@ -156,6 +173,8 @@ impl Curve {
             Curve::P256 => "Threshold-ECDH-P256",
             #[cfg(feature = "p384")]
             Curve::P384 => "Threshold-ECDH-P384",
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => "Threshold-ECDH-BP512",
         }
     }
 
@@ -173,6 +192,8 @@ impl Curve {
             Curve::P256 => "Threshold-ECDH-P256-DEALER",
             #[cfg(feature = "p384")]
             Curve::P384 => "Threshold-ECDH-P384-DEALER",
+            #[cfg(feature = "bp512")]
+            Curve::Bp512 => "Threshold-ECDH-BP512-DEALER",
         }
     }
 
@@ -237,6 +258,10 @@ mod tests {
                 #[cfg(feature = "p384")]
                 Curve::P384 => {
                     assert_eq!((c.scalar_len(), c.public_len()), (48, 49));
+                }
+                #[cfg(feature = "bp512")]
+                Curve::Bp512 => {
+                    assert_eq!((c.scalar_len(), c.public_len()), (64, 65));
                 }
             }
         }

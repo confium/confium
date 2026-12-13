@@ -147,13 +147,15 @@ pub mod inprocess;
 pub mod mont;
 pub mod scheme;
 pub mod session;
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(feature = "p256", feature = "p384", feature = "bp512"))]
 pub mod weier;
 
 pub use crate::curve::Curve;
 pub use crate::dealer::{DealerOutput, ParsedShare, SHARE_MAGIC, SHARE_VERSION, parse_share};
 pub use crate::error::{ECDH_ERROR_BASE, Error, Result, code};
 
+#[cfg(feature = "bp512")]
+pub use crate::scheme::{ThresholdEcdhBp512, ThresholdEcdhBp512Dealer};
 #[cfg(feature = "p256")]
 pub use crate::scheme::{ThresholdEcdhP256, ThresholdEcdhP256Dealer};
 #[cfg(feature = "p384")]

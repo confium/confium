@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/confium-api",
     "crates/confium-attributes",
+    "crates/confium-bp512",
     "crates/confium-ceremony",
     "crates/confium-it",
     "crates/confium-signatif",
@@ -111,6 +112,7 @@ categories = ["authentication", "cryptography"]
 [workspace.dependencies]
 confium-api = { path = "crates/confium-api", version = "0.10.10" }
 confium-attributes = { path = "crates/confium-attributes", version = "0.10.10" }
+confium-bp512 = { path = "crates/confium-bp512", version = "0.10.10" }
 confium-ceremony = { path = "crates/confium-ceremony", version = "0.10.10" }
 confium-signatif = { path = "crates/confium-signatif", version = "0.10.10" }
 confium-core = { path = "crates/confium-core", version = "0.10.10" }
@@ -230,7 +232,10 @@ x25519-dalek = "3"
 x448 = "0.6"
 # rnp-rs: idiomatic Rust binding to librnp (OpenPGP C FFI). Published on
 # crates.io. We alias to `rnp` because the crate's lib name is `rnp`.
-rnp = { package = "rnp-rs", version = "0.1.10" }
+# 0.1.21 pins the vendored librnp to v0.19.0-rc.1 (RFC 9980 PQC behind the
+# `pqc` feature) — the first un-yanked release after the 0.1.11..0.1.20
+# yank wave (issue #449).
+rnp = { package = "rnp-rs", version = "0.1.21" }
 ed25519-dalek = "3"
 rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
 aes = "0.9"

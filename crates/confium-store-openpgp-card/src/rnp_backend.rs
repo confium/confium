@@ -124,16 +124,17 @@ impl OpenpgpCardBackend for RnpOpenpgpCardBackend {
         self.require_admin()?;
         let userid = self.slot_userid(slot);
         *self.slot_userid_mut(slot) = Some(userid.clone());
-        let key = KeyBuilder::new(Algorithm::Rsa)
-            .bits(2048)
+        let (builder, encrypt_capable) = key_builder(algorithm)?;
+        let mut builder = builder
             .userid(userid)
-            .hash(Hash::Sha256)
             .add_usage(KeyUsage::Sign)
-            .add_usage(KeyUsage::EncryptComms)
-            .add_usage(KeyUsage::Certify)
+            .add_usage(KeyUsage::Certify);
+        if encrypt_capable {
+            builder = builder.add_usage(KeyUsage::EncryptComms);
+        }
+        let key = builder
             .build(&self.ctx)
             .map_err(|e| CardError::Io(e.to_string()))?;
-        let _ = algorithm;
         key.export(rnp::key::ExportFlags::PUBLIC)
             .map_err(|e| CardError::Io(e.to_string()))
     }
@@ -224,6 +225,109 @@ impl OpenpgpCardBackend for RnpOpenpgpCardBackend {
         self.pin_verified = false;
         self.admin_verified = false;
         Ok(())
+    }
+}
+
+/// Map a caller-supplied OpenPGP algorithm name to an [`KeyBuilder`].
+///
+/// Accepted names (case-insensitive):
+///
+/// - `""`, `"rsa"`, `"rsa-2048"` (default), `"rsa-3072"`, `"rsa-4096"`
+/// - `"ed25519"`
+/// - with the `rnp-pqc` feature, the RFC 9980 set: the six ML-KEM
+///   composites (`"ml-kem-768-x25519"` … `"ml-kem-1024-bp512"`), the six
+///   ML-DSA composites (`"ml-dsa-65-ed25519"` … `"ml-dsa-87-bp512"`), and
+///   the standalone SLH-DSA variants (`"slh-dsa-shake-128f"`,
+///   `"slh-dsa-shake-128s"`, `"slh-dsa-shake-256s"`). PQC keys are
+///   version 6 (RFC 9580) keys.
+///
+/// Unknown names fail closed — silently minting an RSA key for a
+/// requested PQC algorithm would be a downgrade. The boolean marks
+/// whether the algorithm can carry communication-encryption usage
+/// (signature composites and SLH-DSA cannot).
+fn key_builder(algorithm: &str) -> Result<(KeyBuilder, bool), CardError> {
+    let name = algorithm.trim().to_ascii_lowercase();
+    let pair = match name.as_str() {
+        "" | "rsa" | "rsa-2048" => (
+            KeyBuilder::new(Algorithm::Rsa)
+                .bits(2048)
+                .hash(Hash::Sha256),
+            true,
+        ),
+        "rsa-3072" => (
+            KeyBuilder::new(Algorithm::Rsa)
+                .bits(3072)
+                .hash(Hash::Sha256),
+            true,
+        ),
+        "rsa-4096" => (
+            KeyBuilder::new(Algorithm::Rsa)
+                .bits(4096)
+                .hash(Hash::Sha256),
+            true,
+        ),
+        "ed25519" => (KeyBuilder::new(Algorithm::Eddsa), false),
+        #[cfg(feature = "rnp-pqc")]
+        other => {
+            let alg = pqc_algorithm(other).ok_or_else(|| {
+                CardError::Io(format!("unsupported OpenPGP algorithm {algorithm:?}"))
+            })?;
+            let encrypt_capable = matches!(
+                alg,
+                rnp::PqcAlgorithm::MlKem768X25519
+                    | rnp::PqcAlgorithm::MlKem1024X448
+                    | rnp::PqcAlgorithm::MlKem768P384
+                    | rnp::PqcAlgorithm::MlKem1024P521
+                    | rnp::PqcAlgorithm::MlKem768Bp384
+                    | rnp::PqcAlgorithm::MlKem1024Bp512
+            );
+            (KeyBuilder::new_pqc(alg).v6(), encrypt_capable)
+        }
+        #[cfg(not(feature = "rnp-pqc"))]
+        other => {
+            return Err(CardError::Io(format!(
+                "unsupported OpenPGP algorithm {other:?}: RFC 9980 PQC names require the `rnp-pqc` feature"
+            )));
+        }
+    };
+    Ok(pair)
+}
+
+/// Resolve an RFC 9980 algorithm name to its librnp constant.
+#[cfg(feature = "rnp-pqc")]
+fn pqc_algorithm(name: &str) -> Option<rnp::PqcAlgorithm> {
+    use rnp::PqcAlgorithm;
+    Some(match name {
+        "ml-kem-768-x25519" | "xwing" => PqcAlgorithm::MlKem768X25519,
+        "ml-kem-1024-x448" => PqcAlgorithm::MlKem1024X448,
+        "ml-kem-768-p384" => PqcAlgorithm::MlKem768P384,
+        "ml-kem-1024-p521" => PqcAlgorithm::MlKem1024P521,
+        "ml-kem-768-bp384" => PqcAlgorithm::MlKem768Bp384,
+        "ml-kem-1024-bp512" => PqcAlgorithm::MlKem1024Bp512,
+        "ml-dsa-65-ed25519" => PqcAlgorithm::MlDsa65Ed25519,
+        "ml-dsa-87-ed448" => PqcAlgorithm::MlDsa87Ed448,
+        "ml-dsa-65-p384" => PqcAlgorithm::MlDsa65P384,
+        "ml-dsa-87-p521" => PqcAlgorithm::MlDsa87P521,
+        "ml-dsa-65-bp384" => PqcAlgorithm::MlDsa65Bp384,
+        "ml-dsa-87-bp512" => PqcAlgorithm::MlDsa87Bp512,
+        "slh-dsa-shake-128f" => PqcAlgorithm::SlhDsaShake128f,
+        "slh-dsa-shake-128s" => PqcAlgorithm::SlhDsaShake128s,
+        "slh-dsa-shake-256s" => PqcAlgorithm::SlhDsaShake256s,
+        _ => return None,
+    })
+}
+
+/// Whether the linked librnp was built with PQC support
+/// (`ENABLE_PQC=ON`); always `false` without the `rnp-pqc` feature.
+#[must_use]
+pub fn rnp_supports_pqc() -> bool {
+    #[cfg(feature = "rnp-pqc")]
+    {
+        rnp::librnp_supports_pqc()
+    }
+    #[cfg(not(feature = "rnp-pqc"))]
+    {
+        false
     }
 }
 
