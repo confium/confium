@@ -712,11 +712,40 @@ mod tests {
         EncodedSignature, EncodedVerifyingKey, MlDsa44, MlDsa65, MlDsa87, Signature, VerifyingKey,
     };
 
+    fn talus_sign_with_retry<P: ml_dsa::MlDsaParams>(
+        public_key: &[u8],
+        keys: &mut [talus::TalusKeyShare],
+        party_count: u32,
+        threshold: u32,
+        message: &[u8],
+    ) -> Vec<u8> {
+        // Online TALUS candidates are subject to standard FIPS 204 rejection
+        // sampling, so the protocol restarts with a fresh presignature batch
+        // when the budget is exhausted by chance.
+        keys.sort_by_key(|k| k.party_index());
+        let indexes: Vec<u16> = keys.iter().map(|k| k.party_index()).collect();
+        for _ in 0..8 {
+            let mut batch = talus::preprocess_batch::<P>(public_key, threshold, party_count, 32)
+                .expect("talus preprocess");
+            let queues: Vec<Vec<talus::PresignatureShare>> = indexes
+                .iter()
+                .map(|i| std::mem::take(&mut batch.per_party[*i as usize - 1]))
+                .collect();
+            match talus::sign_one_round::<P>(keys, queues, public_key, threshold, message, &[]) {
+                Ok(sig) => return sig,
+                Err(crate::Error::RejectionBudgetExhausted { .. }) => continue,
+                Err(other) => panic!("talus sign: {other}"),
+            }
+        }
+        panic!("TALUS online signing exhausted 8 fresh presignature batches");
+    }
+
     fn check_dkg_then_talus_sign<P: ml_dsa::MlDsaParams>() {
         let params = Params::of::<P>();
-        // N <= eta keeps the aggregate secret norm deterministically within
-        // the FIPS 204 bound (sum of N coefficients in [-1, 1] stays <= eta),
-        // so TALUS online acceptance holds with certainty for every run.
+        // N <= eta keeps the aggregate secret norm small so the online TALUS
+        // round stays well inside the FIPS 204 acceptance region; the
+        // remaining per-candidate rejection is the standard probabilistic
+        // kind handled by `talus_sign_with_retry`.
         let n = usize::min(params.eta as usize, 3);
         let (pk, mut shares) =
             run_dealerless_dkg_inprocess(params, 2, n as u32).expect("dealerless dkg");
@@ -726,23 +755,12 @@ mod tests {
         }
 
         // Non-prefix subset {1, N} runs offline TALUS preprocessing + ONE-ROUND online sign!
-        let mut batch =
-            talus::preprocess_batch::<P>(&pk, 2, n as u32, 4).expect("talus preprocess");
         let last_share = shares.remove(n - 1);
         let first_share = shares.remove(0);
-        let last_presigs = batch.per_party.remove(n - 1);
-        let first_presigs = batch.per_party.remove(0);
 
         let msg = b"zero-dealer one-round FIPS 204 ML-DSA signature";
-        let sig_bytes = talus::sign_one_round::<P>(
-            &[first_share, last_share],
-            vec![first_presigs, last_presigs],
-            &pk,
-            2,
-            msg,
-            &[],
-        )
-        .expect("talus sign_one_round");
+        let sig_bytes =
+            talus_sign_with_retry::<P>(&pk, &mut [first_share, last_share], n as u32, 2, msg);
 
         // Must verify under the unmodified FIPS 204 `ml-dsa` verifier!
         let enc_vk = EncodedVerifyingKey::<P>::try_from(pk.as_slice()).expect("vk len");
