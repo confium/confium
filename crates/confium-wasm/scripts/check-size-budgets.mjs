@@ -22,7 +22,10 @@ const BUDGETS = [
   { name: "verify-composite", features: ["verify-composite"], rawKiB: 280, gzKiB: 125 },
   { name: "verify-pki", features: ["verify-pki"], rawKiB: 580, gzKiB: 210 },
   { name: "threshold-pqc (ML-DSA)", features: ["threshold-pqc"], rawKiB: 200, gzKiB: 80 },
-  { name: "verify-ecdsa (P-256/384/521)", features: ["verify-ecdsa"], rawKiB: 250, gzKiB: 100 },
+  // brainpoolP512r1 rides the generic primefield Montgomery backend (no
+  // fiat-synthesized backend exists for it), which is larger than the
+  // NIST curves' backends — hence the wider ceiling.
+  { name: "verify-ecdsa (P-256/384/521/brainpoolP512r1)", features: ["verify-ecdsa"], rawKiB: 340, gzKiB: 140 },
   { name: "verify-signatif", features: ["verify-signatif"], rawKiB: 700, gzKiB: 260 },
 ];
 

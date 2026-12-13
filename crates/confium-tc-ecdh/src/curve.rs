@@ -11,10 +11,11 @@ pub const DIGEST_LEN: usize = 32;
 
 /// The groups this crate implements threshold ECDH over.
 ///
-/// P-521 is deliberately absent: no mature Rust crate provides it and
-/// threshold support stops at the four groups below (see the README's
-/// gap table).
+/// The set is open: new curves (most recently brainpoolP512r1) are
+/// appended, so the enum is `#[non_exhaustive]` — match it with a
+/// wildcard arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Curve {
     /// X25519 (Curve25519, RFC 7748) — feature `x25519`.
     #[cfg(feature = "x25519")]
