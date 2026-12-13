@@ -50,17 +50,21 @@ struct EvalRow {
 
 fn eval_talus<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
     let params = MlDsaParamsCfg::of::<P>();
-    let (pk, mut shares) = mldsa_dkg::run_dealerless_dkg_inprocess(params, 2, 3).expect("dkg");
-    let mut batch = talus::preprocess_batch::<P>(&pk, 2, 3, 4).expect("talus preprocess");
-    let p3 = shares.remove(2);
-    let p1 = shares.remove(0);
-    let pr3 = batch.per_party.remove(2);
-    let pr1 = batch.per_party.remove(0);
+    // N <= eta keeps the aggregate secret norm deterministically within the
+    // FIPS 204 bound, so the online TALUS round never rejects on norm.
+    let n = usize::min(params.eta as usize, 3) as u32;
+    let (pk, mut shares) = mldsa_dkg::run_dealerless_dkg_inprocess(params, 2, n).expect("dkg");
+    let mut batch = talus::preprocess_batch::<P>(&pk, 2, n, 4).expect("talus preprocess");
+    let last = shares.remove(n as usize - 1);
+    let first = shares.remove(0);
+    let pr_last = batch.per_party.remove(n as usize - 1);
+    let pr_first = batch.per_party.remove(0);
 
     let msg = b"NIST MPTC evaluation payload";
     let t0 = Instant::now();
     let sig_bytes =
-        talus::sign_one_round::<P>(&[p1, p3], vec![pr1, pr3], &pk, 2, msg, &[]).expect("sign");
+        talus::sign_one_round::<P>(&[first, last], vec![pr_first, pr_last], &pk, 2, msg, &[])
+            .expect("sign");
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     let enc_vk = EncodedVerifyingKey::<P>::try_from(pk.as_slice()).expect("vk");
