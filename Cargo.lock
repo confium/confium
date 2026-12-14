@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "confium-acvp"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "hex",
  "ml-dsa",
@@ -1322,7 +1322,7 @@ dependencies = [
 
 [[package]]
 name = "confium-api"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-macros",
  "inventory",
@@ -1330,14 +1330,14 @@ dependencies = [
 
 [[package]]
 name = "confium-attributes"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "confium-benchmarks"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-composite",
  "confium-tc-cmp20",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "confium-bp512"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "confium-cbom"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "jiff 1.1.1",
  "serde",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "confium-ceremony"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
@@ -1399,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "confium-cli"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "clap",
  "clap_complete",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "confium-composite"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-composite",
  "ed25519-dalek",
@@ -1457,7 +1457,7 @@ dependencies = [
 
 [[package]]
 name = "confium-composite-threshold"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "confium-tc-frost-ed448",
@@ -1469,7 +1469,7 @@ dependencies = [
 
 [[package]]
 name = "confium-conformance"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-bp512",
  "confium-tc-cmp20",
@@ -1486,7 +1486,7 @@ dependencies = [
 
 [[package]]
 name = "confium-coordinator"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-net",
  "getrandom 0.4.4",
@@ -1506,7 +1506,7 @@ dependencies = [
 
 [[package]]
 name = "confium-core"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "aes-gcm",
  "inventory",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "confium-crypto-vss"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -1536,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "confium-crypto-zk"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -1551,7 +1551,7 @@ dependencies = [
 
 [[package]]
 name = "confium-daemon"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "confium-deployment"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-signatif",
  "ed25519-dalek",
@@ -1586,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "confium-examples"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-core",
  "confium-pkcs11-server",
@@ -1604,7 +1604,7 @@ dependencies = [
 
 [[package]]
 name = "confium-fuzz"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -1616,7 +1616,7 @@ dependencies = [
 
 [[package]]
 name = "confium-hybrid-kem"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc-ecdh",
  "confium-tc-ml-kem",
@@ -1636,7 +1636,7 @@ dependencies = [
 
 [[package]]
 name = "confium-it"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-api",
  "confium-composite",
@@ -1669,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "confium-jce-provider"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc-cmp20",
  "confium-tc-ml-dsa",
@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "confium-keyless"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-composite",
  "confium-oidc",
@@ -1691,7 +1691,7 @@ dependencies = [
 
 [[package]]
 name = "confium-log-monitor"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -1708,7 +1708,7 @@ dependencies = [
 
 [[package]]
 name = "confium-log-server"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "anyhow",
  "axum",
@@ -1733,7 +1733,7 @@ dependencies = [
 
 [[package]]
 name = "confium-macros"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1742,7 +1742,7 @@ dependencies = [
 
 [[package]]
 name = "confium-mock-plugin"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-api",
  "confium-macros",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "inventory",
  "snafu",
@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-noise"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "aes-gcm",
  "confium-hybrid-kem",
@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-quic"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-tcp"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "confium-net-ws"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-net",
  "inventory",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "confium-node"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-bp512",
  "confium-tc-cmp20",
@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "confium-observability"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "hex",
  "hmac",
@@ -1844,7 +1844,7 @@ dependencies = [
 
 [[package]]
 name = "confium-oidc"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "jsonwebtoken 12.0.0",
  "reqwest 0.12.28",
@@ -1856,7 +1856,7 @@ dependencies = [
 
 [[package]]
 name = "confium-openssl-provider"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-bp512",
  "confium-conformance",
@@ -1873,7 +1873,7 @@ dependencies = [
 
 [[package]]
 name = "confium-operator"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "anyhow",
  "clap",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "confium-patterns"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "jiff 1.1.1",
  "serde",
@@ -1900,7 +1900,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pkcs11-server"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "confium-tc-cmp20",
@@ -1922,7 +1922,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pki"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pki-tc"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "hex",
  "jiff 1.1.1",
@@ -1959,7 +1959,7 @@ dependencies = [
 
 [[package]]
 name = "confium-privacy"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -1977,7 +1977,7 @@ dependencies = [
 
 [[package]]
 name = "confium-publish"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "clap",
  "confium-transparency",
@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "confium-registry"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "libloading 0.9.1",
  "serde",
@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "confium-ring"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2011,7 +2011,7 @@ dependencies = [
 
 [[package]]
 name = "confium-sandbox-process"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "serde",
  "serde_json",
@@ -2020,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "confium-sandbox-wasm"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "snafu",
  "wasmtime",
@@ -2029,7 +2029,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signatif"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "base64ct",
  "confium-composite",
@@ -2050,7 +2050,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signerd"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "clap",
  "confium-coordinator",
@@ -2066,7 +2066,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "inventory",
  "snafu",
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-cloud"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "aws-config",
  "aws-sdk-kms",
@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-openpgp-card"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "rnp-rs",
  "serde",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-pkcs11"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-store",
  "cryptoki",
@@ -2114,7 +2114,7 @@ dependencies = [
 
 [[package]]
 name = "confium-store-tpm"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-store",
  "inventory",
@@ -2124,7 +2124,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc-core",
  "hmac",
@@ -2145,7 +2145,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-bls"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2154,7 +2154,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-cmp20"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-bp512",
  "confium-tc",
@@ -2176,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-core"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -2197,7 +2197,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ecdh"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-bp512",
  "confium-tc",
@@ -2219,7 +2219,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ecies-p256"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "aes-gcm",
  "aes-gcm-siv",
@@ -2232,7 +2232,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-elgamal-p256"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "getrandom 0.4.4",
  "p256",
@@ -2245,7 +2245,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-fhe-bfv"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ed25519"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "curve25519-dalek",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ed448"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "ed448-goldilocks 0.9.0",
@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ml-dsa-65"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc-ml-dsa",
  "ml-dsa",
@@ -2291,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-ml-dsa-87"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "confium-tc-ml-dsa",
@@ -2300,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-p256"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
@@ -2313,7 +2313,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-gg18"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "crypto-bigint",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-keys"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc-core",
  "getrandom 0.4.4",
@@ -2345,7 +2345,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-mayo"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "aes",
  "getrandom 0.4.4",
@@ -2356,7 +2356,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-dsa"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "criterion",
@@ -2371,7 +2371,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-kem"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "aes-gcm",
  "confium-tc",
@@ -2387,7 +2387,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-rsa"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-slh-dsa"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -2419,7 +2419,7 @@ dependencies = [
 
 [[package]]
 name = "confium-test-harness"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-core",
  "confium-tc",
@@ -2434,7 +2434,7 @@ dependencies = [
 
 [[package]]
 name = "confium-threshold"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-composite-threshold",
  "confium-coordinator",
@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tls-signer"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "ml-dsa",
  "ml-kem",
@@ -2472,7 +2472,7 @@ dependencies = [
 
 [[package]]
 name = "confium-transparency"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "criterion",
  "ed25519-dalek",
@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "confium-verify"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-attributes",
  "confium-composite",
@@ -2504,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "confium-verify-pqc"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "faest",
  "hex",
@@ -2515,7 +2515,7 @@ dependencies = [
 
 [[package]]
 name = "confium-verify-server"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "axum",
  "clap",
@@ -2536,7 +2536,7 @@ dependencies = [
 
 [[package]]
 name = "confium-wasm"
-version = "0.10.10"
+version = "0.10.11"
 dependencies = [
  "confium-attributes",
  "confium-bp512",
