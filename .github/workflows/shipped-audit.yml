@@ -67,7 +67,7 @@ jobs:
         with:
           sparse-checkout: crates/confium-conformance/fixtures
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -169,7 +169,7 @@ jobs:
             Cargo.toml
             crates/confium-conformance/fixtures
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
 
