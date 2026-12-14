@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
+
+### Added
+
 - Wire pqc-* profiles into the CLI; fix the N>T mask bound; claims script ([#391](https://github.com/confium/confium/pull/391)) by @[object]
 
 ### Other
