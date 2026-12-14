@@ -34,29 +34,6 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Fail fast on never-published crates
-        # release-plz's release phase attempts to publish every crate whose
-        # version is not on crates.io yet. Trusted publishing cannot CREATE
-        # crates, so a brand-new crate (added by a feature merge without the
-        # one-time manual first publish) aborts the whole run — and because
-        # the failure lands after PR creation but before the authorship
-        # rewrite, it leaves a github-actions[bot]-authored release PR with
-        # an unsynced versions.md behind. Detect the condition first and
-        # fail with the exact recovery command instead.
-        run: |
-          missing=0
-          for pkg in $(cargo metadata --no-deps --format-version 1 \
-              | jq -r '.packages[] | select(.publish == null or .publish == true) | .name'); do
-            if ! curl -sf -A "confium-release-guard (support@ribose.com)" \
-                "https://crates.io/api/v1/crates/$pkg" > /dev/null; then
-              echo "::error::$pkg has never been published to crates.io."
-              echo "::error::Trusted publishing cannot create crates — run once: cargo publish -p $pkg"
-              echo "::error::then register its trusted publisher and re-run this workflow."
-              missing=1
-            fi
-          done
-          exit $missing
-
       - name: Configure repo-local confium-ci git identity
         # Local config takes precedence over the global config that
         # release-plz/git-config writes from GITHUB_TOKEN.

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
+
+### Added
+
 - Surface parity generator ([#457](https://github.com/confium/confium/pull/457)), shipped-audit corpus ([#453](https://github.com/confium/confium/pull/453)), Node Cmp20.verify by @[object]
 - JCE PQC registry, Node conformance runner, versions table by @[object]
 

@@ -9,6 +9,14 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
+
+### Fixed
+
+- WASM brainpoolP512r1 verifier arm, semver exclusions for the new curve variant by @[object]
+
+### Added
+
 - Threshold profiles and threshold doctor by @[object]
 - Registry-derived security profiles by @[object]
 

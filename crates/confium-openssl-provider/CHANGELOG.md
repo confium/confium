@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- WASM brainpoolP512r1 verifier arm, semver exclusions for the new curve variant by @[object]
+- Teach every binding runner the CMP20-ECDSA-BP512 fixture by @[object]
+
 ### Added
 
 - Fail-closed algorithm registry and threshold dispatch by @[object]

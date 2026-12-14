@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
+
+### Fixed
+
+- WASM brainpoolP512r1 verifier arm, semver exclusions for the new curve variant by @[object]
+- Teach every binding runner the CMP20-ECDSA-BP512 fixture by @[object]
+
+### Added
+
 - Node+browser variants, wasm-opt -O3 budgets, and TS facade by @[object]
 
 ### Added
