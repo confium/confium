@@ -97,7 +97,12 @@ jobs:
                   msg = bytes.fromhex(case["message_hex"])
                   sig = bytes.fromhex(case["signature_hex"])
                   if scheme.startswith("CMP20-ECDSA-"):
-                      curve = scheme.replace("CMP20-ECDSA-", "").replace("P", "P-")
+                      curve = {
+                          "P256": "P-256",
+                          "P384": "P-384",
+                          "P521": "P-521",
+                          "BP512": "BP512",
+                      }[scheme.removeprefix("CMP20-ECDSA-")]
                       got = confium.tc.Cmp20.verify(pk, msg, sig, curve)
                   else:
                       got = confium.tc_pqc.MlDsa.verify(pk, msg, sig, scheme.replace("Threshold-", ""))
@@ -145,6 +150,7 @@ jobs:
                         when "CMP20-ECDSA-P256" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-256")
                         when "CMP20-ECDSA-P384" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-384")
                         when "CMP20-ECDSA-P521" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-521")
+                        when "CMP20-ECDSA-BP512" then Confium::TC::Cmp20.verify(pk, msg, sig, "BP512")
                         else Confium::TC::MlDsa.verify(pk, msg, sig, c["scheme"].delete_prefix("Threshold-"))
                         end
                   abort "#{c["scheme"]}/#{tc["name"]}: got #{got}, want #{tc["verdict"]}" unless got == tc["verdict"]

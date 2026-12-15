@@ -84,10 +84,14 @@ jobs:
       github.event_name != 'workflow_run' ||
       github.event.workflow_run.conclusion == 'success'
     permissions:
+      contents: read # checkout for the already-published guard
       # PyPI trusted publishing exchanges this repository's OIDC token
       # for an upload credential — no API token anywhere.
       id-token: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: crates/confium-python
       - uses: actions/download-artifact@v8
         with:
           pattern: '{sdist,wheels-*}'
