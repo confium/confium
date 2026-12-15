@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "confium"
-version = "0.10.6.0"
+version = "0.10.12.0"
 description = "Python bindings for the Confium threshold cryptography framework"
 readme = "README.md"
 license = { text = "BSD-2-Clause" }
@@ -29,6 +29,6 @@ repository = "https://github.com/confium/confium"
 documentation = "https://www.confium.org/docs/"
 
 [tool.maturin]
-features = ["pyo3/extension-module"]
+features = ["pyo3/extension-module", "threshold-pqc"]
 module-name = "confium"
 python-source = "python"
