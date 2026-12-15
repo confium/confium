@@ -11,17 +11,21 @@ on:
   issues:
     types: [opened]
 
-permissions:
-  pull-requests: write
-  issues: write
-
 jobs:
   welcome:
     runs-on: ubuntu-latest
+    # Job-level permissions: pull_request_target runs have startup-failed
+    # with these permissions at workflow level (issue #499, 27/27
+    # pull_request_target runs failed while 13/13 issues runs succeeded).
+    permissions:
+      pull-requests: write
+      issues: write
     steps:
-      - uses: actions/first-interaction@v3
+      - uses: actions/first-interaction@v3.1.0
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          # v3 declares its inputs snake_case (action.yml: repo_token,
+          # pr_message, issue_message).
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
           pr_message: |
             👋 Thanks for opening your first PR on Confium!
 
