@@ -1,6 +1,6 @@
 [package]
 name = "confium-python"
-version = "0.10.6"
+version = "0.10.12"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Ribose Open <open.source@ribose.com>"]
@@ -19,9 +19,9 @@ crate-type = ["cdylib"]
 [features]
 # Threshold-PQC surface (`confium.tc_pqc`): ML-DSA (FIPS 204) threshold
 # signing + verification and ML-KEM (FIPS 203) threshold decapsulation.
-# Off by default to keep the standalone build lean; enable with
-# `maturin develop --features threshold-pqc` (or
-# `maturin build --features threshold-pqc`).
+# Off by default in Cargo to keep a bare build lean; maturin builds
+# enable it through `[tool.maturin] features` in pyproject.toml (for
+# local dev: `maturin develop --features threshold-pqc`).
 threshold-pqc = [
   "dep:confium-tc-ml-dsa",
   "dep:confium-tc-ml-kem",
@@ -31,19 +31,19 @@ threshold-pqc = [
 ]
 
 [dependencies]
-confium-composite = { path = "../confium-composite", version = "0.10.6" }
-confium-transparency = { path = "../confium-transparency", version = "0.10.6" }
-confium-pki = { path = "../confium-pki", version = "0.10.6", features = ["cms"] }
-confium-attributes = { path = "../confium-attributes", version = "0.10.6" }
-confium-deployment = { path = "../confium-deployment", version = "0.10.6" }
-confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.6" }
-confium-signatif = { path = "../confium-signatif", version = "0.10.6" }
-confium-tc-elgamal-p256 = { path = "../confium-tc-elgamal-p256", version = "0.10.6" }
-confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.6" }
-confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.6" }
+confium-composite = { path = "../confium-composite", version = "0.10.12" }
+confium-transparency = { path = "../confium-transparency", version = "0.10.12" }
+confium-pki = { path = "../confium-pki", version = "0.10.12", features = ["cms"] }
+confium-attributes = { path = "../confium-attributes", version = "0.10.12" }
+confium-deployment = { path = "../confium-deployment", version = "0.10.12" }
+confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.12" }
+confium-signatif = { path = "../confium-signatif", version = "0.10.12" }
+confium-tc-elgamal-p256 = { path = "../confium-tc-elgamal-p256", version = "0.10.12" }
+confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.12" }
+confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.12" }
 # Optional threshold-PQC surface (behind the `threshold-pqc` feature).
-confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.6", optional = true }
-confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.6", optional = true }
+confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.12", optional = true }
+confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.12", optional = true }
 ml-dsa = { version = "0.1", optional = true }
 getrandom = { version = "0.4", features = ["sys_rng"], optional = true }
 zeroize = { version = "1", optional = true }
@@ -57,7 +57,7 @@ ed25519-dalek = "3"
 p256 = { version = "0.14", features = ["ecdsa", "pem", "arithmetic"] }
 p384 = { version = "0.14", features = ["ecdsa"] }
 p521 = { version = "0.14", features = ["ecdsa"] }
-confium-bp512 = { path = "../confium-bp512", version = "0.10.10", features = ["ecdsa"] }
+confium-bp512 = { path = "../confium-bp512", version = "0.10.12", features = ["ecdsa"] }
 
 [package.metadata.maturin]
 python-source = "python"
