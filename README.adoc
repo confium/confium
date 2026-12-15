@@ -176,8 +176,12 @@ Confium's framework supports every algorithm class that RNP covers:
 == Related repositories
 
 * **confium-ruby**: Ruby bindings gem (github.com/confium/confium-ruby)
+* **confium-ts**: TypeScript/JavaScript bindings and npm packages (github.com/confium/confium-ts)
+* **confium-plugin-botan**: Botan 3 provider plugin — all eight core FFI interfaces (github.com/confium/confium-plugin-botan)
+* **confium.github.io**: www.confium.org site source (github.com/confium/confium.github.io)
+* **specs**: authoritative specifications, published at www.confium.org/specs (github.com/confium/specs)
+* **homebrew-confium**: Homebrew tap (github.com/confium/homebrew-confium)
 * **rnp-rs**: Rust binding to RNP OpenPGP library (github.com/rnpgp/rnp-rs)
-* **hash-botan**: Botan provider plugin (extracted)
 * **RNP**: OpenPGP toolkit powering Thunderbird (github.com/rnpgp/rnp)
 
 == Roadmap
