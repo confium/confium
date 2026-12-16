@@ -2,23 +2,27 @@
 #
 # Triggers on a contributor's first-ever issue or PR in the repo and
 # posts a friendly welcome message. Pure UX; no enforcement.
+#
+# Issue #499: `pull_request_target` startup-fails repo-wide for this
+# repository (GitHub platform behaviour — a minimal probe workflow fails
+# the same way), so the PR greeting runs off the CI workflow's completion
+# instead. A `workflow_run` job gets a write token (including for fork
+# PRs) and identifies first-time PR authors through the API.
 
 name: Welcome
 
 on:
-  pull_request_target:
-    types: [opened]
   issues:
     types: [opened]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
 
 jobs:
-  welcome:
+  welcome-issue:
+    if: github.event_name == 'issues'
     runs-on: ubuntu-latest
-    # Job-level permissions: pull_request_target runs have startup-failed
-    # with these permissions at workflow level (issue #499, 27/27
-    # pull_request_target runs failed while 13/13 issues runs succeeded).
     permissions:
-      pull-requests: write
       issues: write
     steps:
       - uses: actions/first-interaction@v3.1.0
@@ -26,16 +30,62 @@ jobs:
           # v3 declares its inputs snake_case (action.yml: repo_token,
           # pr_message, issue_message).
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          pr_message: |
-            👋 Thanks for opening your first PR on Confium!
-
-            A maintainer will review this soon. In the meantime:
-            - Check that CI is green
-            - Make sure `cargo fmt --all --check` and `cargo clippy --workspace -- -D warnings` pass locally
-            - If this is a non-trivial change, consider linking to a spec or design discussion
-
-            We're glad you're here.
           issue_message: |
             👋 Thanks for your first issue on Confium!
 
             A maintainer will triage this within a few days. If it's urgent, ping us in [Discussions](https://github.com/confium/confium/discussions).
+
+  welcome-pr:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Welcome first-time PR authors
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const sha = context.payload.workflow_run.head_sha;
+            const { owner, repo } = context.repo;
+            const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner,
+              repo,
+              commit_sha: sha,
+            });
+            const pr = prs.find((p) => p.state === 'open');
+            if (!pr || pr.user.type === 'Bot') return;
+
+            // First PR ever by this author?
+            const { data: found } = await github.rest.search.issuesAndPullRequests({
+              q: `repo:${owner}/${repo} is:pr author:${pr.user.login}`,
+              per_page: 1,
+            });
+            if (found.total_count !== 1) return;
+
+            const marker = 'Thanks for opening your first PR on Confium!';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner,
+              repo,
+              issue_number: pr.number,
+              per_page: 100,
+            });
+            if (comments.some((c) => c.body && c.body.includes(marker))) return;
+
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: [
+                '👋 Thanks for opening your first PR on Confium!',
+                '',
+                'A maintainer will review this soon. In the meantime:',
+                '- Check that CI is green',
+                '- Make sure `cargo fmt --all --check` and `cargo clippy --workspace -- -D warnings` pass locally',
+                '- If this is a non-trivial change, consider linking to a spec or design discussion',
+                '',
+                "We're glad you're here.",
+              ].join('\n'),
+            });
