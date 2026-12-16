@@ -96,6 +96,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build]
     environment: npm
+    permissions:
+      contents: read
+      # npm trusted publishing exchanges this repository's OIDC token for
+      # an upload credential — no NPM_TOKEN secret.
+      id-token: write
     steps:
       - uses: actions/checkout@v7
 
