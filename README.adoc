@@ -148,12 +148,12 @@ struct MyPlugin;
 
 == Workspace
 
-65 crates, 1848+ tests, 0 failures.
+82 workspace crates; the full test suite runs in CI on Linux, macOS and Windows.
 
 [source,sh]
 ----
-cargo build --workspace      # builds all 65 crates
-cargo test --workspace       # 1848+ tests pass
+cargo build --workspace      # builds all 82 crates
+cargo test --workspace       # run the workspace test suite
 cargo clippy --workspace --all-targets -- -D warnings
 ----
 
