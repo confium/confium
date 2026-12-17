@@ -46,7 +46,7 @@ let signature: Vec<u8> = inprocess::run_sign("CMP20-ECDSA-P256-SIGN", &share_blo
    8 framework rounds, the driver returns `RoundOverflow`. Real
    protocols top out at 4.
 
-## When to use this vs `confium-tc-coordinator`
+## When to use this vs `confium-coordinator`
 
 | Use case                                | Driver           |
 |-----------------------------------------|------------------|
@@ -57,7 +57,7 @@ let signature: Vec<u8> = inprocess::run_sign("CMP20-ECDSA-P256-SIGN", &share_blo
 | Cross-datacenter signing ceremony       | `coordinator`    |
 
 The driver is local — no networking. For real distributed deployments
-use `confium-tc-coordinator`, which drives the same `Session::create`
+use `confium-coordinator`, which drives the same `Session::create`
 + `round_step` API but routes messages over `confium-net` transports.
 
 ## Security notes
@@ -89,5 +89,5 @@ return `(shares, public_key)` directly.
   drives.
 - [CMP20 crate](./cmp20.mdx), [GG18 crate](./gg18.mdx) — the
   threshold-ECDSA schemes this driver runs.
-- [`confium-tc-coordinator`](https://docs.rs/confium-coordinator) — the production
+- [`confium-coordinator`](https://docs.rs/confium-coordinator) — the production
   networked driver (in progress).
