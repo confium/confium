@@ -5,11 +5,11 @@
 //! (encapsulation key on the client side, ciphertext on the server
 //! side) and a classical component (X25519 u-coordinate or
 //! uncompressed SEC1 point), in the per-group order the draft fixes.
-//! [`HybridShare`] validates the framing and exposes the two
-//! components; [`HybridShare::from_components`] is its inverse,
+//! [`KemShare`] validates the framing and exposes the two
+//! components; [`KemShare::from_components`] is its inverse,
 //! framing freshly generated components into the wire layout.
 
-use crate::kex::{HybridGroup, KexError};
+use crate::kex::{KemGroup, KexError};
 
 /// Which side of the handshake a share belongs to. The two sides
 /// carry different ML-KEM components (encapsulation key vs
@@ -32,9 +32,9 @@ pub enum ShareSide {
 /// framing detail of the negotiated group and is handled here, not by
 /// callers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HybridShare<'a> {
+pub struct KemShare<'a> {
     /// The negotiated group this share is framed for.
-    pub group: HybridGroup,
+    pub group: KemGroup,
     /// The side this share belongs to.
     pub side: ShareSide,
     /// The ML-KEM component (encapsulation key on the client side,
@@ -45,7 +45,7 @@ pub struct HybridShare<'a> {
     classical: &'a [u8],
 }
 
-impl<'a> HybridShare<'a> {
+impl<'a> KemShare<'a> {
     /// Parse and length-validate a wire-encoded share. The share
     /// length must be exactly the group-and-side requirement
     /// (draft §4.1/§4.2); any other length is rejected — the draft
@@ -55,7 +55,7 @@ impl<'a> HybridShare<'a> {
     ///
     /// [`KexError::InvalidShareLength`] when the wire encoding does
     /// not have the exact length the group and side require.
-    pub fn parse(group: HybridGroup, side: ShareSide, wire: &'a [u8]) -> Result<Self, KexError> {
+    pub fn parse(group: KemGroup, side: ShareSide, wire: &'a [u8]) -> Result<Self, KexError> {
         let expected = group.share_len(side);
         if wire.len() != expected {
             return Err(KexError::InvalidShareLength {
@@ -80,7 +80,7 @@ impl<'a> HybridShare<'a> {
     }
 
     /// Frame freshly generated components into the group's wire
-    /// layout: the inverse of the [`HybridShare::parse`] +
+    /// layout: the inverse of the [`KemShare::parse`] +
     /// component-accessors view, used by the handshake flows to emit
     /// shares.
     ///
@@ -89,7 +89,7 @@ impl<'a> HybridShare<'a> {
     /// [`KexError::InvalidShareLength`] when a component does not have
     /// the exact length the group and side require.
     pub fn from_components(
-        group: HybridGroup,
+        group: KemGroup,
         side: ShareSide,
         ml_kem: &'a [u8],
         classical: &'a [u8],

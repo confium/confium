@@ -25,7 +25,9 @@
 //! peers, never an error.
 
 use ml_kem::kem::{Decapsulate, Encapsulate, Kem, KeyExport};
-use ml_kem::{Ciphertext, DecapsulationKey, EncapsulationKey, Key, MlKem768, MlKem1024, Seed};
+use ml_kem::{
+    Ciphertext, DecapsulationKey, EncapsulationKey, Key, MlKem512, MlKem768, MlKem1024, Seed,
+};
 use p256::elliptic_curve::Generate as _;
 use x25519_dalek::{
     PublicKey as X25519PublicKey, SharedSecret as X25519SharedSecret,
@@ -33,7 +35,7 @@ use x25519_dalek::{
 };
 use zeroize::{Zeroize as _, Zeroizing};
 
-use crate::kex::{HybridGroup, HybridShare, KexError, ShareSide};
+use crate::kex::{KemGroup, KemShare, KexError, ShareSide};
 
 /// The ML-KEM decapsulation-seed length: the 64-byte `(d, z)` pair of
 /// FIPS 203 §7.1 (`ml_kem::Seed`).
@@ -41,16 +43,20 @@ const ML_KEM_SEED_LEN: usize = 64;
 
 /// The ML-KEM component operations for one group's parameter set.
 enum MlKemParams {
+    MlKem512,
     MlKem768,
     MlKem1024,
 }
 
 impl MlKemParams {
     /// The group's ML-KEM parameter set.
-    fn of(group: HybridGroup) -> Self {
+    fn of(group: KemGroup) -> Self {
         match group {
-            HybridGroup::X25519MlKem768 | HybridGroup::SecP256r1MlKem768 => Self::MlKem768,
-            HybridGroup::SecP384r1MlKem1024 => Self::MlKem1024,
+            KemGroup::X25519MlKem768 | KemGroup::SecP256r1MlKem768 | KemGroup::MlKem768 => {
+                Self::MlKem768
+            }
+            KemGroup::SecP384r1MlKem1024 | KemGroup::MlKem1024 => Self::MlKem1024,
+            KemGroup::MlKem512 => Self::MlKem512,
         }
     }
 
@@ -59,6 +65,15 @@ impl MlKemParams {
     /// `getrandom` convention of the `ml-kem` crate.
     fn generate_key_pair(&self) -> (Vec<u8>, Vec<u8>) {
         match self {
+            Self::MlKem512 => {
+                let (dk, ek) = MlKem512::generate_keypair();
+                (
+                    dk.to_seed()
+                        .expect("generated ML-KEM key carries its seed")
+                        .to_vec(),
+                    ek.to_bytes().to_vec(),
+                )
+            }
             Self::MlKem768 => {
                 let (dk, ek) = MlKem768::generate_keypair();
                 (
@@ -92,6 +107,10 @@ impl MlKemParams {
             found: seed.len(),
         })?;
         Ok(match self {
+            Self::MlKem512 => DecapsulationKey::<MlKem512>::from_seed(seed)
+                .encapsulation_key()
+                .to_bytes()
+                .to_vec(),
             Self::MlKem768 => DecapsulationKey::<MlKem768>::from_seed(seed)
                 .encapsulation_key()
                 .to_bytes()
@@ -111,12 +130,19 @@ impl MlKemParams {
     ///
     /// [`KexError::InvalidMlKemComponent`] when the key fails the
     /// standard decoder (the draft obliges the server to reject it).
-    fn encapsulate(&self, group: HybridGroup, ek: &[u8]) -> Result<(Vec<u8>, Vec<u8>), KexError> {
+    fn encapsulate(&self, group: KemGroup, ek: &[u8]) -> Result<(Vec<u8>, Vec<u8>), KexError> {
         let invalid = || KexError::InvalidMlKemComponent {
             group,
             side: ShareSide::Client,
         };
         match self {
+            Self::MlKem512 => {
+                let encoded =
+                    <Key<EncapsulationKey<MlKem512>>>::try_from(ek).map_err(|_| invalid())?;
+                let key = EncapsulationKey::<MlKem512>::new(&encoded).map_err(|_| invalid())?;
+                let (ct, ss) = key.encapsulate();
+                Ok((ss.as_slice().to_vec(), ct.as_slice().to_vec()))
+            }
             Self::MlKem768 => {
                 let encoded =
                     <Key<EncapsulationKey<MlKem768>>>::try_from(ek).map_err(|_| invalid())?;
@@ -142,13 +168,18 @@ impl MlKemParams {
     ///
     /// [`KexError::InvalidMlKemComponent`] when the ciphertext does
     /// not have the parameter set's shape.
-    fn decapsulate(&self, group: HybridGroup, seed: &[u8], ct: &[u8]) -> Result<Vec<u8>, KexError> {
+    fn decapsulate(&self, group: KemGroup, seed: &[u8], ct: &[u8]) -> Result<Vec<u8>, KexError> {
         let seed = Seed::try_from(seed).expect("seed validated at key-pair construction");
         let invalid = || KexError::InvalidMlKemComponent {
             group,
             side: ShareSide::Server,
         };
         match self {
+            Self::MlKem512 => {
+                let dk = DecapsulationKey::<MlKem512>::from_seed(seed);
+                let ct = <Ciphertext<MlKem512>>::try_from(ct).map_err(|_| invalid())?;
+                Ok(dk.decapsulate(&ct).as_slice().to_vec())
+            }
             Self::MlKem768 => {
                 let dk = DecapsulationKey::<MlKem768>::from_seed(seed);
                 let ct = <Ciphertext<MlKem768>>::try_from(ct).map_err(|_| invalid())?;
@@ -176,11 +207,12 @@ impl ClassicalSecret {
     /// Fresh OS randomness. Panics on OS-RNG failure per the
     /// `getrandom` convention of the component crates (the same
     /// convention the ML-KEM keygen applies).
-    fn random(group: HybridGroup) -> Self {
+    fn random(group: KemGroup) -> Self {
         match group {
-            HybridGroup::X25519MlKem768 => Self::X25519(X25519StaticSecret::random()),
-            HybridGroup::SecP256r1MlKem768 => Self::P256(p256::SecretKey::generate()),
-            HybridGroup::SecP384r1MlKem1024 => Self::P384(p384::SecretKey::generate()),
+            KemGroup::X25519MlKem768 => Self::X25519(X25519StaticSecret::random()),
+            KemGroup::SecP256r1MlKem768 => Self::P256(p256::SecretKey::generate()),
+            KemGroup::SecP384r1MlKem1024 => Self::P384(p384::SecretKey::generate()),
+            other => unreachable!("{other:?} is a pure ML-KEM group with no classical component"),
         }
     }
 
@@ -192,14 +224,14 @@ impl ClassicalSecret {
     ///
     /// [`KexError::InvalidClassicalSecret`] for a wrong-size scalar or
     /// one the curve rejects (zero, outside the scalar field).
-    fn from_scalar(group: HybridGroup, scalar: &[u8]) -> Result<Self, KexError> {
+    fn from_scalar(group: KemGroup, scalar: &[u8]) -> Result<Self, KexError> {
         match group {
-            HybridGroup::X25519MlKem768 => {
+            KemGroup::X25519MlKem768 => {
                 let bytes = <&[u8; 32]>::try_from(scalar)
                     .map_err(|_| KexError::InvalidClassicalSecret { group })?;
                 Ok(Self::X25519(X25519StaticSecret::from(*bytes)))
             }
-            HybridGroup::SecP256r1MlKem768 => {
+            KemGroup::SecP256r1MlKem768 => {
                 if scalar.len() != 32 {
                     return Err(KexError::InvalidClassicalSecret { group });
                 }
@@ -207,13 +239,16 @@ impl ClassicalSecret {
                     .map(Self::P256)
                     .map_err(|_| KexError::InvalidClassicalSecret { group })
             }
-            HybridGroup::SecP384r1MlKem1024 => {
+            KemGroup::SecP384r1MlKem1024 => {
                 if scalar.len() != 48 {
                     return Err(KexError::InvalidClassicalSecret { group });
                 }
                 p384::SecretKey::from_slice(scalar)
                     .map(Self::P384)
                     .map_err(|_| KexError::InvalidClassicalSecret { group })
+            }
+            KemGroup::MlKem512 | KemGroup::MlKem768 | KemGroup::MlKem1024 => {
+                Err(KexError::InvalidClassicalSecret { group })
             }
         }
     }
@@ -241,7 +276,7 @@ impl ClassicalSecret {
     /// when the X25519 shared secret is all-zero.
     fn diffie_hellman(
         &self,
-        group: HybridGroup,
+        group: KemGroup,
         side: ShareSide,
         peer: &[u8],
     ) -> Result<Vec<u8>, KexError> {
@@ -274,12 +309,15 @@ impl ClassicalSecret {
 /// the component secrets (draft-ietf-tls-ecdhe-mlkem §4.3) —
 /// ML-KEM-first for X25519MLKEM768, classical-first for the two
 /// P-curve groups.
-fn shared_secret(group: HybridGroup, classical_ss: &[u8], ml_kem_ss: &[u8]) -> Vec<u8> {
+fn shared_secret(group: KemGroup, classical_ss: &[u8], ml_kem_ss: &[u8]) -> Vec<u8> {
     match group {
-        HybridGroup::X25519MlKem768 => [ml_kem_ss, classical_ss].concat(),
-        HybridGroup::SecP256r1MlKem768 | HybridGroup::SecP384r1MlKem1024 => {
+        KemGroup::X25519MlKem768 => [ml_kem_ss, classical_ss].concat(),
+        KemGroup::SecP256r1MlKem768 | KemGroup::SecP384r1MlKem1024 => {
             [classical_ss, ml_kem_ss].concat()
         }
+        // Pure ML-KEM (draft-ietf-tls-mlkem §4.3): the ML-KEM shared
+        // secret is the handshake secret.
+        KemGroup::MlKem512 | KemGroup::MlKem768 | KemGroup::MlKem1024 => ml_kem_ss.to_vec(),
     }
 }
 
@@ -291,11 +329,12 @@ fn shared_secret(group: HybridGroup, classical_ss: &[u8], ml_kem_ss: &[u8]) -> V
 /// [`rustls::crypto::ActiveKeyExchange`]; the rustls adapter in
 /// [`crate::kex`] wraps it.
 pub struct ClientKeyExchange {
-    group: HybridGroup,
+    group: KemGroup,
     /// The ML-KEM decapsulation seed `(d, z)`; zeroized on drop.
     ml_kem_seed: Vec<u8>,
-    /// The classical secret key; zeroizes on drop via its type.
-    classical: ClassicalSecret,
+    /// The classical secret key; zeroizes on drop via its type. `None`
+    /// for the pure ML-KEM groups (no classical component).
+    classical: Option<ClassicalSecret>,
     /// The TLS wire-encoded client share.
     share: Vec<u8>,
 }
@@ -315,9 +354,9 @@ impl ClientKeyExchange {
     /// Start a client exchange for the group with fresh OS randomness
     /// for both components (the TLS-normal path). Panics on OS-RNG
     /// failure per the component crates' `getrandom` convention.
-    pub fn new(group: HybridGroup) -> Self {
+    pub fn new(group: KemGroup) -> Self {
         let (ml_kem_seed, ek) = MlKemParams::of(group).generate_key_pair();
-        let classical = ClassicalSecret::random(group);
+        let classical = group.is_hybrid().then(|| ClassicalSecret::random(group));
         Self::from_keys(group, ml_kem_seed, classical, &ek)
     }
 
@@ -343,27 +382,36 @@ impl ClientKeyExchange {
     /// [`KexError::InvalidClassicalSecret`] for a wrong-size or
     /// rejected classical scalar.
     pub fn from_seed(
-        group: HybridGroup,
+        group: KemGroup,
         ml_kem_seed: &[u8],
         classical_secret: &[u8],
     ) -> Result<Self, KexError> {
         let ek = MlKemParams::of(group).encapsulation_key(ml_kem_seed)?;
-        let classical = ClassicalSecret::from_scalar(group, classical_secret)?;
+        let classical = if group.is_hybrid() {
+            Some(ClassicalSecret::from_scalar(group, classical_secret)?)
+        } else if classical_secret.is_empty() {
+            None
+        } else {
+            return Err(KexError::InvalidClassicalSecret { group });
+        };
         Ok(Self::from_keys(group, ml_kem_seed.to_vec(), classical, &ek))
     }
 
     /// Frame the component public keys into the group's TLS wire
     /// layout (draft §4.1).
     fn from_keys(
-        group: HybridGroup,
+        group: KemGroup,
         ml_kem_seed: Vec<u8>,
-        classical: ClassicalSecret,
+        classical: Option<ClassicalSecret>,
         ek: &[u8],
     ) -> Self {
-        let share =
-            HybridShare::from_components(group, ShareSide::Client, ek, &classical.public_share())
-                .expect("generated component lengths match the group")
-                .to_wire();
+        let public_share = classical
+            .as_ref()
+            .map(|c| c.public_share())
+            .unwrap_or_default();
+        let share = KemShare::from_components(group, ShareSide::Client, ek, &public_share)
+            .expect("generated component lengths match the group")
+            .to_wire();
         Self {
             group,
             ml_kem_seed,
@@ -373,7 +421,7 @@ impl ClientKeyExchange {
     }
 
     /// The negotiated group.
-    pub fn group(&self) -> HybridGroup {
+    pub fn group(&self) -> KemGroup {
         self.group
     }
 
@@ -398,15 +446,18 @@ impl ClientKeyExchange {
     /// for X25519's all-zero shared secret (draft §4.3: abort with
     /// `illegal_parameter`).
     pub fn complete(self, server_share: &[u8]) -> Result<Zeroizing<Vec<u8>>, KexError> {
-        let parsed = HybridShare::parse(self.group, ShareSide::Server, server_share)?;
+        let parsed = KemShare::parse(self.group, ShareSide::Server, server_share)?;
         let ml_kem_ss = MlKemParams::of(self.group).decapsulate(
             self.group,
             &self.ml_kem_seed,
             parsed.ml_kem(),
         )?;
-        let classical_ss =
-            self.classical
-                .diffie_hellman(self.group, ShareSide::Server, parsed.classical())?;
+        let classical_ss = match &self.classical {
+            Some(classical) => {
+                classical.diffie_hellman(self.group, ShareSide::Server, parsed.classical())?
+            }
+            None => Vec::new(),
+        };
         Ok(Zeroizing::new(shared_secret(
             self.group,
             &classical_ss,
@@ -458,19 +509,31 @@ impl core::fmt::Debug for ServerEncapsulation {
 /// classical element, [`KexError::DegenerateX25519Share`] for X25519's
 /// all-zero shared secret.
 pub fn server_encapsulate(
-    group: HybridGroup,
+    group: KemGroup,
     client_share: &[u8],
 ) -> Result<ServerEncapsulation, KexError> {
-    let parsed = HybridShare::parse(group, ShareSide::Client, client_share)?;
+    let parsed = KemShare::parse(group, ShareSide::Client, client_share)?;
     let (ml_kem_ss, ct) = MlKemParams::of(group).encapsulate(group, parsed.ml_kem())?;
-    let classical = ClassicalSecret::random(group);
-    let classical_ss = classical.diffie_hellman(group, ShareSide::Client, parsed.classical())?;
-    let share =
-        HybridShare::from_components(group, ShareSide::Server, &ct, &classical.public_share())
-            .expect("generated component lengths match the group")
-            .to_wire();
+    let (share, ss) = if group.is_hybrid() {
+        let classical = ClassicalSecret::random(group);
+        let classical_ss =
+            classical.diffie_hellman(group, ShareSide::Client, parsed.classical())?;
+        (
+            KemShare::from_components(group, ShareSide::Server, &ct, &classical.public_share())
+                .expect("generated component lengths match the group")
+                .to_wire(),
+            shared_secret(group, &classical_ss, &ml_kem_ss),
+        )
+    } else {
+        (
+            KemShare::from_components(group, ShareSide::Server, &ct, &[])
+                .expect("generated component lengths match the group")
+                .to_wire(),
+            shared_secret(group, &[], &ml_kem_ss),
+        )
+    };
     Ok(ServerEncapsulation {
         share,
-        shared_secret: Zeroizing::new(shared_secret(group, &classical_ss, &ml_kem_ss)),
+        shared_secret: Zeroizing::new(ss),
     })
 }
