@@ -1,0 +1,53 @@
+---
+title: "Threshold cost table"
+description: "Cross-scheme cost matrix from the NIST MPTS evaluation suite: online rounds, artifact size, latency and trust grade for every shipped threshold scheme."
+product: threshold
+audience: security-engineer, devsecops, blockchain-dev
+---
+
+# Threshold cost table
+
+The cost matrix is produced by the NIST MPTS evaluation suite
+(`crates/confium-it/tests/mpts_pqc_evaluation.rs`, issues #414 / #490).
+Every scheme runs end-to-end (`2-of-3` unless noted) and its output is
+verified against an unmodified standard verifier — FIPS 204, FIPS 203,
+FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
+
+| Scheme | Standard | Online rounds | Artifact | Online latency | Trust grade |
+|--------|----------|--------------:|---------:|---------------:|-------------|
+| TALUS ML-DSA-44 | FIPS 204 | 1 | 2420 B | 344 ms | dealer-less DKG + computation (1-round TALUS) |
+| TALUS ML-DSA-65 | FIPS 204 | 1 | 3309 B | 295 ms | dealer-less DKG + computation (1-round TALUS) |
+| TALUS ML-DSA-87 | FIPS 204 | 1 | 4627 B | 444 ms | dealer-less DKG + computation (1-round TALUS) |
+| MPC-FO ML-KEM-512 | FIPS 203 | 24 | 32 B | 446 ms | dealer-less DKG + computation (MPC-over-FO) |
+| MPC-FO ML-KEM-768 | FIPS 203 | 24 | 32 B | 309 ms | dealer-less DKG + computation (MPC-over-FO) |
+| MPC-FO ML-KEM-1024 | FIPS 203 | 24 | 32 B | 525 ms | dealer-less DKG + computation (MPC-over-FO) |
+| SPDZ GF(2^64) Keccak SHA3-512 (3-party) | FIPS 202 / SPDZ | 25 | 64 B | 1045 ms | active malicious security (2^-64 soundness) |
+| Threshold MAYO-1 | NIST Round 3 | 4 | 464 B | 799 ms | computation (4-round GF(16) Beaver solve) |
+| SLH-DSA-SHAKE-128f MPC-PRF_msg | FIPS 205 | 24 | 16 B | 0.3 ms | computation (PRAWNS/Aker Boolean-MPC PRF) |
+| FROST-Ed448 | RFC 8032 | 2 | 114 B | 433 ms | DKG + computation (2-round FROST) |
+| CMP20-ECDSA-P256 | FIPS 186-5 | 4 | 64 B | 296 ms | DKG + computation (MtA + identifiable abort) |
+| CMP20-ECDSA-P384 | FIPS 186-5 | 4 | 96 B | 228 ms | DKG + computation (MtA + identifiable abort) |
+| CMP20-ECDSA-P521 | FIPS 186-5 | 4 | 132 B | 369 ms | DKG + computation (MtA + identifiable abort) |
+
+## Reading the columns
+
+- **Online rounds** — protocol rounds the signing / decapsulation step
+  performs, excluding offline preprocessing. TALUS is one-round.
+- **Artifact** — the size of the standard wire artifact produced: the
+  signature, the ML-KEM shared secret, the SPDZ digest, or the PRF
+  output.
+- **Online latency** — wall clock of the online step, measured by the
+  suite on a development machine in the unoptimized (debug) profile.
+  Treat the absolute values as indicative; the round counts, artifact
+  sizes and relative ordering are the stable facts.
+- **Trust grade** — the security level the scheme reaches in Confium:
+  computation-grade protocols operate on secret-shared state, while
+  control-grade combiners transiently reconstruct at the combiner
+  (see the [threat model](../../security/threat-model.mdx)).
+
+## Reproduce
+
+```sh
+cargo test -p confium-it --test mpts_pqc_evaluation -- --nocapture
+# optimized numbers: add --release
+```
