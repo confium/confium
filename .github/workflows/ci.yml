@@ -546,9 +546,15 @@ jobs:
         # #[non_exhaustive] Curve/Scheme enums, so future curve additions
         # are non-breaking; verified: all three check 208/208 against the
         # v0.10.11 baseline.)
+        #
+        # TEMPORARY: confium-tls-signer gained the draft-ietf-tls-mlkem
+        # pure ML-KEM groups (#526); KemGroup (was HybridGroup) now
+        # enumerates all six groups and is #[non_exhaustive], so future
+        # group additions are non-breaking. Drop this exclusion once the
+        # baseline contains the non_exhaustive enum.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm
+          --exclude confium-store-tpm --exclude confium-tls-signer
 
   # ============================================================================
   # Summary

@@ -27,6 +27,7 @@ fn adapter(group: KemGroup) -> &'static SupportedKemGroup {
         KemGroup::MlKem1024 => &ML_KEM_1024,
         KemGroup::MlKem768 => &ML_KEM_768,
         KemGroup::MlKem512 => &ML_KEM_512,
+        _ => unreachable!("no adapter for {group:?}"),
     }
 }
 
@@ -36,6 +37,7 @@ fn classical_scalar_len(group: KemGroup) -> usize {
         KemGroup::X25519MlKem768 | KemGroup::SecP256r1MlKem768 => 32,
         KemGroup::SecP384r1MlKem1024 => 48,
         KemGroup::MlKem512 | KemGroup::MlKem768 | KemGroup::MlKem1024 => 0,
+        _ => unreachable!("classical_scalar_len for {group:?}"),
     }
 }
 
@@ -60,6 +62,7 @@ fn ml_kem_ek_of_seed(group: KemGroup, seed: &[u8; 64]) -> Vec<u8> {
             .encapsulation_key()
             .to_bytes()
             .to_vec(),
+        _ => unreachable!("ml_kem_ek_of_seed for {group:?}"),
     }
 }
 
@@ -83,6 +86,7 @@ fn ml_kem_ss_of(group: KemGroup, seed: &[u8; 64], ct: &[u8]) -> Vec<u8> {
             let ct = Ciphertext::<MlKem512>::try_from(ct).expect("ct length");
             dk.decapsulate(&ct).as_slice().to_vec()
         }
+        _ => unreachable!("ml_kem_ss_of for {group:?}"),
     }
 }
 
@@ -105,6 +109,7 @@ fn classical_pub_of_scalar(group: KemGroup, scalar: &[u8]) -> Vec<u8> {
             .to_sec1_bytes()
             .into(),
         KemGroup::MlKem512 | KemGroup::MlKem768 | KemGroup::MlKem1024 => Vec::new(),
+        _ => unreachable!("classical_pub_of_scalar for {group:?}"),
     }
 }
 
@@ -129,6 +134,7 @@ fn classical_ss_of(group: KemGroup, scalar: &[u8], peer: &[u8]) -> Vec<u8> {
             secret.diffie_hellman(&peer_key).raw_secret_bytes().to_vec()
         }
         KemGroup::MlKem512 | KemGroup::MlKem768 | KemGroup::MlKem1024 => Vec::new(),
+        _ => unreachable!("classical_ss_of for {group:?}"),
     }
 }
 
@@ -300,6 +306,7 @@ fn shared_secret_is_the_draft_concatenation() {
             // Pure ML-KEM (draft-ietf-tls-mlkem §4.3): the ML-KEM shared
             // secret is the handshake secret.
             KemGroup::MlKem512 | KemGroup::MlKem768 | KemGroup::MlKem1024 => ml_kem_ss.clone(),
+            _ => unreachable!("no shared-secret layout for {group:?}"),
         };
         let ss = client.complete(&server.share).expect("complete");
         assert_eq!(*ss, expected, "{group:?}: secret is the §4.3 concatenation");

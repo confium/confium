@@ -182,6 +182,7 @@ pub enum KexError {
 /// its component parameter sets. Sizes are the draft's §4.1/§4.2 share
 /// lengths and the §4.3 shared-secret length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KemGroup {
     /// X25519MLKEM768 (`0x11EC`) — ML-KEM-768 + X25519, the group
     /// deployed at scale in TLS 1.3.
