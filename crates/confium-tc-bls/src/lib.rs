@@ -134,7 +134,11 @@ impl Drop for Share {
 }
 
 /// Errors during BLS operations.
+///
+/// `#[non_exhaustive]`: match with a wildcard arm — new failure modes
+/// may be added without a breaking change.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum BlsError {
     /// Fewer than T partial signatures were supplied to an aggregation
     /// call. The threshold was set during DKG; the caller must collect
