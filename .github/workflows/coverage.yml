@@ -1,8 +1,9 @@
 # Coverage reporting via cargo-llvm-cov.
 #
-# Runs on every PR (informational; doesn't gate merges for the first
-# 90 days while we establish a baseline). Uploads lcov.info to
-# Codecov. Add a coverage badge to README once we have a stable number.
+# Runs on every PR and gates on line coverage: the workspace baseline is
+# 79.3% lines (measured 2026-12-18, 59,585 / 75,173 lines); the gate
+# fails below 78% to leave headroom for refactors while catching real
+# regressions. Uploads lcov.info to Codecov as well.
 
 name: Coverage
 
@@ -32,7 +33,8 @@ jobs:
         uses: taiki-e/install-action@cargo-llvm-cov
 
       - name: Generate coverage
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+        # Baseline 2026-12-18: 79.26% lines (59,585 / 75,173). Gate at 78%.
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 78
         env:
           # Skip the WASM crate (target_arch != wasm32 builds won't work here).
           CARGO_LLVM_COV_TARGET_DIRECTORY: target/cov
