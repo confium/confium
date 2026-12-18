@@ -125,12 +125,13 @@ implementations are closed for modification. Examples:
 - `OpenpgpCardBackend` — OpenPGP card hardware backends
 - `ThresholdSigner` — threshold signing protocols
 
-### No unsafe code (where possible)
+### Unsafe code is gated
 
-Most crates carry `#![forbid(unsafe_code)]` or `#![warn(unsafe_code)]`.
-Exceptions are documented with `#[allow(unsafe_code)]` and a comment
-explaining why (e.g., `confium-core` FFI entry points,
-`confium-coordinator` libc signal handling). All FFI in
+65 crates carry `#![forbid(unsafe_code)]`. The 15 crates that contain
+unsafe code carry `#![deny(unsafe_code)]` at the crate root, with
+`#[allow(unsafe_code)]` applied only at the specific FFI boundary items
+(e.g. `confium-core` plugin-loader entry points, `confium-tc` FFI
+bindings, `confium-coordinator` libc signal handling). All FFI in
 `confium-core` uses `#[unsafe(no_mangle)]` per edition 2024
 requirements.
 
