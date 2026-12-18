@@ -20,7 +20,7 @@ alone. Compromising any T-1 parties doesn't compromise the key.
 | FROST | P-256 | 2 | Shipped |
 | FROST | Ed25519 | 2 | Shipped |
 | MuSig | Schnorr | 2 | Skeleton |
-| BLS | BLS12-381 | 2 | Skeleton |
+| BLS | BLS12-381 | 1 (threshold partials) | Shipped |
 | Threshold ElGamal | P-256 | N/A (encryption) | Shipped |
 
 ## Crates
@@ -32,7 +32,7 @@ alone. Compromising any T-1 parties doesn't compromise the key.
 - `confium-tc-gg18` — GG18 threshold ECDSA
 - `confium-tc-frost-p256` — FROST over P-256
 - `confium-tc-frost-ed25519` — FROST over Ed25519
-- `confium-tc-bls` — Threshold BLS (skeleton)
+- `confium-tc-bls` — Threshold BLS over BLS12-381 (Shamir shares + Lagrange aggregation; outputs verify under `blst`)
 - `confium-tc-elgamal-p256` — Threshold ElGamal encryption
 - `confium-signerd` — production signing daemon
 

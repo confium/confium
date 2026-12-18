@@ -19,9 +19,16 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
+bls12_381 = { workspace = true }
+getrandom = { workspace = true }
 serde = { workspace = true }
+sha2-v10 = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true }
+
+[dev-dependencies]
+blst = { workspace = true }
+hex = { workspace = true }
 
 [lib]
 crate-type = ["rlib"]

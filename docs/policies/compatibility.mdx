@@ -74,7 +74,7 @@ Share files, transparency logs, and other persistent formats are NOT compatible 
 |-----------|----------------|-------|
 | Ed25519 | `ed25519-dalek` | Tier 1 |
 | ECDSA-P256 | `p256` crate | Tier 1 |
-| BLS12-381 | `blst` (in progress) | Tier 3 today |
+| BLS12-381 | `bls12_381` (zkcrypto); outputs cross-checked against `blst` | Threshold BLS (`min_pk`, 48-byte G1 keys, 96-byte G2 signatures) |
 | Paillier | `confium-crypto-vss` | 2048-4096 bit modulus |
 | ML-DSA-65 | `fips204` (in progress) | Tier 3 today; threshold via FROST-ML-DSA |
 | ML-KEM-768 | `fips203` (in progress) | Tier 3 today |
