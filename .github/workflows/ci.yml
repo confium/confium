@@ -99,6 +99,17 @@ jobs:
       - name: Check licenses and advisories
         run: cargo deny check licenses advisories sources bans
 
+      - name: Install cargo-vet
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-vet
+
+      - name: Check the supply-chain audit policy
+        # Verifies supply-chain/config.toml: every dependency is either
+        # audited or carries an explicit exemption, and no new dependency
+        # enters unchecked.
+        run: cargo vet --locked
+
   # ============================================================================
   # Format and Lint
   # ============================================================================
