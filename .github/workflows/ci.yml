@@ -132,6 +132,22 @@ jobs:
           RUSTDOCFLAGS: "-D warnings"
 
   # ============================================================================
+  # Docs Freshness — crate counts and the workspace map must match
+  # cargo metadata (no stale crate names, no stale counts).
+  # ============================================================================
+  docs-freshness:
+    name: Docs Freshness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check docs against the workspace metadata
+        run: python3 scripts/check-docs-freshness.py
+
+  # ============================================================================
   # Crypto Test Pairing — every default-API verify() in the crypto
   # crates must carry paired adversarial (rejects-forgery) tests.
   # ============================================================================
@@ -540,7 +556,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [typos, security, lint, machete, publish-check, test, cpp-tests, openpgp-rnp-pqc]
+    needs: [typos, security, lint, docs-freshness, machete, publish-check, test, cpp-tests, openpgp-rnp-pqc]
     if: always()
     steps:
       - name: Report status
