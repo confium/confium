@@ -33,6 +33,7 @@
 //! This module owns the [`KeyfmtInterface`] type and the registry kind;
 //! the user-facing [`crate::keyfmt::Key`] wrapper lives in `src/keyfmt.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::fmt;
 use std::os::raw::c_char;

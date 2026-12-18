@@ -11,6 +11,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["crypto", "registry", "plugin", "catalog", "confium"]
 description = "Client for the Confium static-site plugin catalog"
+# Dead-code archive (unreferenced by any module); keep it out of
+# the packaged crate.
+exclude = ["attic"]
 documentation = "https://docs.rs/confium-registry"
 
 [lib]

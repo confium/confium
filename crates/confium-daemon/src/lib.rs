@@ -12,6 +12,7 @@
 //! See `TODO.roadmap/16-confiumd-daemon.md` for the design and
 //! roadmap.
 
+#![forbid(unsafe_code)]
 pub mod dispatch;
 pub mod error;
 pub mod methods;

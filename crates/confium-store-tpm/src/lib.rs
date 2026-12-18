@@ -60,6 +60,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 #![allow(rustdoc::invalid_html_tags)]
 
+#![deny(unsafe_code)]
 pub mod backend;
 pub mod config;
 

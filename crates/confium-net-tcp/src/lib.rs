@@ -27,6 +27,7 @@
 //! - `tcp4` — restrict to IPv4 literals.
 //! - `tcp6` — restrict to IPv6 literals.
 
+#![forbid(unsafe_code)]
 pub mod listener;
 pub mod transport;
 

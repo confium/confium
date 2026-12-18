@@ -13,7 +13,7 @@
 //! - Admin API, diagnostics
 //! - DKG coordination, share refresh
 
-#![warn(unsafe_code)]
+#![deny(unsafe_code)]
 // The coordinator is internal infrastructure with 40+ modules extracted
 // from confium-tc. Most struct fields and methods need doc comments;
 // that's a dedicated effort tracked separately. Allow for now so the

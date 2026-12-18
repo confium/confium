@@ -16,6 +16,7 @@
 //! dependency) so this module is self-contained and compiles on any
 //! target where the symbols exist.
 
+#![allow(unsafe_code)]
 use crate::Result;
 
 /// Lock the pages backing `bytes` into RAM. Best-effort: returns `Ok`

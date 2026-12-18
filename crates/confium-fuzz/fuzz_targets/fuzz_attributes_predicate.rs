@@ -5,6 +5,7 @@
 //! Parser or evaluator must not panic on any input — syntax errors
 //! must surface as ParseError, not a panic.
 
+#![forbid(unsafe_code)]
 use confium_attributes::{SignerAttributes, evaluate, parse};
 
 fn attributes_predicate_target(data: &[u8]) {

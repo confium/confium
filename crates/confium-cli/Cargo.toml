@@ -11,6 +11,9 @@ readme = "README.md"
 repository.workspace = true
 keywords = ["crypto", "cli", "threshold", "ceremony", "confium"]
 description = "Command-line interface for the Confium threshold cryptography framework"
+# Dead-code archive (unreferenced by any module); keep it out of
+# the packaged crate.
+exclude = ["attic"]
 documentation = "https://docs.rs/confium-cli"
 
 [[bin]]

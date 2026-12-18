@@ -26,6 +26,7 @@
 //! #11) lands, the translation between its `FFIKey` and these byte blobs
 //! will move into a codec layer; the directory layout is stable.
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};

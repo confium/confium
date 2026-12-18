@@ -48,6 +48,7 @@
 //! registry kind; the user-facing [`crate::kem::KemEncapsulator`] and
 //! [`crate::kem::KemDecapsulator`] wrappers live in `src/kem.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::ffi::c_void;
 use std::os::raw::c_char;

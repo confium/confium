@@ -4,6 +4,7 @@
 //! `impl AeadPlugin for T` block. The trait lives in
 //! `confium_api::plugin::aead::AeadPlugin`.
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 

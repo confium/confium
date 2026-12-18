@@ -6,6 +6,7 @@
 //! to one symbol per the loader's per-interface vtable
 //! (`crates/confium-core/src/ffi/hash.rs`).
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 

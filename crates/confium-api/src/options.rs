@@ -11,6 +11,7 @@
 //! `*const Options` argument as `&OptionMap` (they share a layout) and
 //! hands the borrow to the trait method.
 
+#![allow(unsafe_code)]
 use std::collections::HashMap;
 use std::ffi::c_void;
 

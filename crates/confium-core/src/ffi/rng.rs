@@ -19,6 +19,7 @@
 //! This module owns the [`RngInterface`] type and the registry kind;
 //! the user-facing [`crate::rng::Rng`] wrapper lives in `src/rng.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::os::raw::c_char;
 use std::rc::Rc;

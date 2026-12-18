@@ -25,6 +25,7 @@
 //!     --poll-interval 30
 //! ```
 
+#![forbid(unsafe_code)]
 mod client;
 mod store;
 mod verify;

@@ -1,3 +1,4 @@
+#![allow(unsafe_code)]
 use crate::Result;
 use snafu::ResultExt;
 use std::os::raw::c_char;

@@ -3,6 +3,7 @@
 //! Emits the eight `cfmp_kdf_*` symbols from an
 //! `impl KdfPlugin for T` block.
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 

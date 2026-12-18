@@ -37,6 +37,7 @@
 //! - `wss` — TLS-protected WebSocket (client side only; see note
 //!   above).
 
+#![forbid(unsafe_code)]
 pub mod listener;
 pub mod transport;
 

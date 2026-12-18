@@ -13,6 +13,7 @@
 // When a symbol is absent the caller falls back to the matching CLI
 // override (`--name`, `--version`, `--interfaces`, ...).
 
+#![allow(unsafe_code)]
 use std::collections::BTreeMap;
 use std::ffi::CStr;
 use std::os::raw::c_char;

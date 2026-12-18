@@ -10,6 +10,7 @@
 //! an AEAD plugin to be loaded before initialization and is tracked as
 //! a follow-up TODO.
 
+#![allow(unsafe_code)]
 use std::fmt;
 
 use zeroize::Zeroize;

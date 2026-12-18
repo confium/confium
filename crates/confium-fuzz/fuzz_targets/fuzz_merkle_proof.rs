@@ -13,6 +13,7 @@
 //! The verifier must not panic on any input — failures must
 //! surface as `MerkleError::ConsistencyFailed`, not a panic.
 
+#![forbid(unsafe_code)]
 use confium_transparency::entry::{ArtifactType, MerkleEntry};
 use confium_transparency::merkle::{Hash, MerkleTree};
 

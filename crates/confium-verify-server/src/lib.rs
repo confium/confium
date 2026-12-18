@@ -2,6 +2,7 @@
 //! handlers and the canonical router so integrators (and tests) can
 //! mount the same routes as the binary.
 
+#![forbid(unsafe_code)]
 pub mod handlers;
 
 pub use handlers::{AppState, VerifySignatifRequest};

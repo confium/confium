@@ -27,6 +27,7 @@
 //! owns the [`KdfInterface`] type and the registry kind; the
 //! user-facing [`crate::kdf::Kdf`] wrapper lives in `src/kdf.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::os::raw::c_char;
 use std::rc::Rc;

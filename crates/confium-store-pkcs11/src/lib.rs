@@ -46,6 +46,7 @@
 //! [PKCS#11]: https://docs.oasis-open.org/pkcs11/pkcs11-base/v2.40/pkcs11-base-v2.40.html
 //! [SoftHSM2]: https://www.opendnssec.org/softhsm/
 
+#![deny(unsafe_code)]
 pub mod backend;
 pub mod config;
 pub mod error;

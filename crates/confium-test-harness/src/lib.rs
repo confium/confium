@@ -22,6 +22,7 @@
 //! framework deliberately does not score or rank — it produces raw
 //! measurements.
 
+#![forbid(unsafe_code)]
 pub mod byzantine;
 pub mod env;
 pub mod error;

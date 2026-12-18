@@ -34,6 +34,7 @@
 //! See `TODO.roadmap/08-security-model.md` § "Track B" for the
 //! motivation and the OS-level restriction roadmap.
 
+#![forbid(unsafe_code)]
 pub mod error;
 pub mod process_sandbox;
 pub mod protocol;

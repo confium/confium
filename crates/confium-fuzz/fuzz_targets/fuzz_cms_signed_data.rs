@@ -4,6 +4,7 @@
 //! must not panic on any byte sequence — malformed JSON should
 //! surface as a serde_json::Error, not a panic.
 
+#![forbid(unsafe_code)]
 use confium_pki::cms::{SignedData, verify_signed_data};
 
 fn cms_signed_data_target(data: &[u8]) {

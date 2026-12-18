@@ -24,6 +24,7 @@
 //! - `FFITcSession *` is owned by the caller; destroy with
 //!   [`cfm_tc_session_destroy`].
 
+#![allow(unsafe_code)]
 use std::ffi::CStr;
 use std::ffi::CString;
 use std::os::raw::c_char;

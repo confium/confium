@@ -10,6 +10,9 @@ repository.workspace = true
 categories.workspace = true
 readme = "README.md"
 description = "Append-only Merkle tree transparency log with OTS anchoring and ERS archival"
+# Dead-code archive (unreferenced by any module); keep it out of
+# the packaged crate.
+exclude = ["attic"]
 documentation = "https://docs.rs/confium-transparency"
 keywords = ["crypto", "merkle", "transparency", "ots", "confium"]
 

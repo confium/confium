@@ -8,6 +8,7 @@
 //! cargo run --example keystore-roundtrip
 //! ```
 
+#![allow(unsafe_code)]
 fn main() {
     println!("╔══════════════════════════════════════════════════════╗");
     println!("║   Confium Keystore Demonstration                     ║");

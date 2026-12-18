@@ -1,3 +1,4 @@
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::fmt;
 use std::os::raw::c_char;

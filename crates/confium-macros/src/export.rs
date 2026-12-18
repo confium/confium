@@ -18,6 +18,7 @@
 //! auto-discovered set — it exists for plugins that hand-roll FFI
 //! symbols without `#[plugin_interface]`.
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::Token;

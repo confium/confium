@@ -36,6 +36,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 #![allow(rustdoc::invalid_html_tags)]
 
+#![deny(unsafe_code)]
 #[macro_use]
 pub mod utils;
 pub mod aead;
@@ -95,6 +96,7 @@ impl Plugin {
     /// if the plugin doesn't export the symbol or the symbol returns a
     /// NULL pointer. The returned [`PluginMetadata`] owns its strings,
     /// so the caller can drop the plugin and still use the data.
+    #[allow(unsafe_code)]
     pub fn metadata(&self) -> Result<Option<PluginMetadata>> {
         // The symbol is optional: a missing export is a normal "no
         // metadata" answer, not an error. `Library::get` returns a
@@ -147,6 +149,7 @@ impl PluginMetadata {
     /// Copy the strings out of a plugin-owned `CFMPluginMetadata`. NULL
     /// fields become `None`. After this returns the borrowed raw struct
     /// may be invalidated — all data is owned by the returned value.
+    #[allow(unsafe_code)]
     fn from_raw(raw: &CFMPluginMetadata) -> Result<Self> {
         fn copy(ptr: *const std::os::raw::c_char) -> Result<Option<String>> {
             if ptr.is_null() {
@@ -377,6 +380,7 @@ mod metadata_tests {
     }
 
     #[test]
+    #[allow(unsafe_code)]
     fn from_raw_clones_strings_so_data_outlives_plugin() {
         let (raw, owners) = raw_metadata(
             "frost-ed25519",

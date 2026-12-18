@@ -13,6 +13,7 @@
 //! them. Ownership of the underlying memory stays with whoever produced
 //! the handle (typically the Engine's keyfmt interface).
 
+#![allow(unsafe_code)]
 use std::collections::HashMap;
 use std::ffi::c_void;
 

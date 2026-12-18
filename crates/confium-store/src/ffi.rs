@@ -11,6 +11,7 @@
 //! `u32` result encoding either `0` for success or a numeric
 //! [`crate::error::ErrorCode`].
 
+#![allow(unsafe_code)]
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::ffi::c_void;

@@ -10,6 +10,9 @@ repository.workspace = true
 categories.workspace = true
 readme = "README.md"
 description = "Core threshold cryptography session primitives — the minimal interface for scheme plugins"
+# Dead-code archive (unreferenced by any module); keep it out of
+# the packaged crate.
+exclude = ["attic"]
 documentation = "https://docs.rs/confium-tc-core"
 keywords = ["crypto", "threshold", "session", "confium"]
 

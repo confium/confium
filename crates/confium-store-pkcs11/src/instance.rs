@@ -13,6 +13,7 @@
 //! revision fills the stubs against an already-authenticated session
 //! without touching the open path.
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 
 use confium_store::backend::{Compartment, StoreInstance};

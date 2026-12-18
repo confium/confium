@@ -24,6 +24,7 @@
 //! in `TODO.roadmap/18-hardware-keystore-backends.md`. The skeleton does
 //! not yet wire this — every operation is a `NotImplemented` stub.
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 
 use confium_store::backend::{Compartment, Options, StoreBackend, StoreInstance};

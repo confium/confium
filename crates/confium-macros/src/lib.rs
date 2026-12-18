@@ -32,6 +32,7 @@
 //! See `TODO.roadmap/03-plugin-contract.md` for the wire contract and
 //! `crates/confium-api/src/` for the shared types the macros consume.
 
+#![deny(unsafe_code)]
 mod export;
 mod interface;
 mod metadata;

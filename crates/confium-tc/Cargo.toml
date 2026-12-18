@@ -10,6 +10,9 @@ repository.workspace = true
 categories.workspace = true
 readme = "README.md"
 description = "Threshold cryptography primitives: session, coordinator, reshare, KEM, TCP server"
+# Dead-code archive (unreferenced by any module); keep it out of
+# the packaged crate.
+exclude = ["attic"]
 documentation = "https://docs.rs/confium-tc"
 keywords = ["crypto", "threshold", "frost", "coordinator", "confium"]
 
