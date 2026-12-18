@@ -563,9 +563,14 @@ jobs:
         # enumerates all six groups and is #[non_exhaustive], so future
         # group additions are non-breaking. Drop this exclusion once the
         # baseline contains the non_exhaustive enum.
+        # TEMPORARY: confium-tc-bls turned its mock into a real BLS12-381
+        # implementation and gained typed BlsError variants (#527). The
+        # enum is now #[non_exhaustive], so future variants are
+        # non-breaking; drop this exclusion once the baseline contains
+        # the non_exhaustive enum.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm --exclude confium-tls-signer
+          --exclude confium-store-tpm --exclude confium-tls-signer --exclude confium-tc-bls
 
   # ============================================================================
   # Summary
