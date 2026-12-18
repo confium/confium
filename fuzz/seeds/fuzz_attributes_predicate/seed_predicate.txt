@@ -1,0 +1,1 @@
+algorithm.HSM == true && jurisdiction == "EU"

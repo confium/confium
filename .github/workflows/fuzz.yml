@@ -1,16 +1,19 @@
-# Weekly fuzz run for Confium.
+# Scheduled fuzz run for Confium.
 #
-# Runs each cargo-fuzz target for 60 seconds on a schedule (every Monday
-# 09:00 UTC) and on manual dispatch. Findings (corpus + crash artifacts)
-# are uploaded as workflow artifacts for triage. This workflow is
-# intentionally separate from CI: fuzzing is best-effort, not a gate.
+# Runs the 12 cargo-fuzz targets (the engine/plugin surfaces from the
+# original suite plus the share-envelope, protocol-message, CMS,
+# attributes-DSL, composite, COSE, inclusion-proof and consistency-proof
+# parser targets) for 300 seconds each on a daily 09:00 UTC schedule and
+# on manual dispatch. Findings (corpus + crash artifacts) are uploaded as
+# workflow artifacts for triage. This workflow is intentionally separate
+# from CI: fuzzing is best-effort, not a gate.
 
 name: Fuzz
 
 on:
   schedule:
-    # Every Monday at 09:00 UTC.
-    - cron: "0 9 * * 1"
+    # Daily at 09:00 UTC.
+    - cron: "0 9 * * *"
   workflow_dispatch:
 
 env:
@@ -29,27 +32,14 @@ jobs:
           - hash_interface
           - error_chain
           - keyfmt_parse
-        include:
-          # plugin_loader dlopen()s shared libraries; the dynamic
-          # loader + libstdc++ allocate per-library state that
-          # glibc never frees, so the exit-time LSan pass reports
-          # a leak whose stack is entirely ld-linux/libstdc++/libc
-          # — no confium frames. The libFuzzer -detect_leaks=0
-          # flag only disables per-iteration checking; the
-          # exit-time check needs LSAN_OPTIONS. Scoped to this one
-          # target; the other three keep full ASan+LSan.
-          - target: plugin_loader
-            libfuzzer_flags: "-detect_leaks=0"
-            lsan_options: "detect_leaks=0"
-          - target: hash_interface
-            libfuzzer_flags: ""
-            lsan_options: ""
-          - target: error_chain
-            libfuzzer_flags: ""
-            lsan_options: ""
-          - target: keyfmt_parse
-            libfuzzer_flags: ""
-            lsan_options: ""
+          - fuzz_share_envelope
+          - fuzz_protocol_message
+          - fuzz_cms_signed_data
+          - fuzz_attributes_predicate
+          - fuzz_composite_verify
+          - fuzz_cose_decode
+          - fuzz_inclusion_proof
+          - fuzz_merkle_proof
     steps:
       - uses: actions/checkout@v7
 
@@ -76,6 +66,16 @@ jobs:
           restore-keys: |
             fuzz-${{ matrix.target }}-
 
+      - name: Seed the corpus
+        # Seeds live outside the ignored fuzz/corpus directory and are
+        # copied in before the run (never overwriting cached corpus).
+        run: |
+          set -eu
+          mkdir -p "fuzz/corpus/${{ matrix.target }}"
+          if [ -d "fuzz/seeds/${{ matrix.target }}" ]; then
+            cp -n "fuzz/seeds/${{ matrix.target }}/"* "fuzz/corpus/${{ matrix.target }}/" || true
+          fi
+
       - name: Run fuzz target
         working-directory: fuzz
         # cargo-fuzz passes -Zsanitizer, nightly-only. The repo's
@@ -83,13 +83,20 @@ jobs:
         # default, so force nightly via RUSTUP_TOOLCHAIN. The gnu
         # target is used because musl's static libc is incompatible
         # with the sanitizer runtime.
+        # plugin_loader dlopen()s shared libraries; the dynamic loader
+        # + libstdc++ allocate per-library state that glibc never frees,
+        # so the exit-time LSan pass reports a leak whose stack is
+        # entirely ld-linux/libstdc++/libc — no confium frames. The
+        # libFuzzer -detect_leaks=0 flag only disables per-iteration
+        # checking; the exit-time check needs LSAN_OPTIONS. Scoped to
+        # that one target; every other target keeps full ASan+LSan.
         env:
           RUSTUP_TOOLCHAIN: nightly
-          LSAN_OPTIONS: ${{ matrix.lsan_options }}
+          LSAN_OPTIONS: ${{ matrix.target == 'plugin_loader' && 'detect_leaks=0' || '' }}
         run: >-
           cargo fuzz run ${{ matrix.target }}
           --target x86_64-unknown-linux-gnu
-          -- -max_total_time=60 ${{ matrix.libfuzzer_flags }}
+          -- -max_total_time=300 ${{ matrix.target == 'plugin_loader' && '-detect_leaks=0' || '' }}
 
       - name: Collect artifacts
         if: failure()
