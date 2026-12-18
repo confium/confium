@@ -10,6 +10,9 @@ use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
     if let Ok(envelope) = ShareEnvelope::from_bytes(data) {
-        let _ = envelope.verify(b"fuzz-test-key-not-secret-1234");
+        // The verification key is irrelevant to the parser fuzz surface
+        // (it only drives the HMAC comparison path) — derive it from the
+        // input rather than a hard-coded literal.
+        let _ = envelope.verify(data);
     }
 });
