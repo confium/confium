@@ -7,6 +7,7 @@
 //! overflowed the bounds check — see the checked_add fix in
 //! `CborReader::read_bytes`).
 
+#![forbid(unsafe_code)]
 use confium_composite::cose::CoseSign1;
 
 fn cose_decode_target(data: &[u8]) {

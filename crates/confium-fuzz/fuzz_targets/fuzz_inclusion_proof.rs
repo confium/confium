@@ -3,6 +3,7 @@
 //! Exercises the Merkle tree inclusion proof verification with
 //! arbitrary hash bytes. The target must not panic.
 
+#![forbid(unsafe_code)]
 use confium_transparency::entry::{ArtifactType, MerkleEntry};
 use confium_transparency::merkle::{Hash, InclusionProof, MerkleTree, ProofStep, Side};
 

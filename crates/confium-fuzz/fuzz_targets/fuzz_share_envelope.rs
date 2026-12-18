@@ -3,6 +3,7 @@
 //! Exercises the ShareEnvelope JSON parser with arbitrary byte input.
 //! The target must not panic on malformed JSON.
 
+#![forbid(unsafe_code)]
 use confium_tc::share_envelope::ShareEnvelope;
 
 fn share_envelope_target(data: &[u8]) {

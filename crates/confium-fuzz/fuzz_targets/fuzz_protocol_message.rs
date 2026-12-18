@@ -3,6 +3,7 @@
 //! Exercises the TCP protocol message JSON parser with arbitrary bytes.
 //! The target must not panic on malformed JSON.
 
+#![forbid(unsafe_code)]
 use confium_tc::coordinator::net::ProtocolMessage;
 
 fn protocol_message_target(data: &[u8]) {

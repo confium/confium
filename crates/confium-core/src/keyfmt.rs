@@ -8,6 +8,7 @@
 //! between plugins and across language boundaries without Confium
 //! needing to know any format-specific detail.
 
+#![allow(unsafe_code)]
 use std::ffi::CString;
 use std::os::raw::c_char;
 use std::rc::Rc;

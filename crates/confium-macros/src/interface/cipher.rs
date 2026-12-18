@@ -8,6 +8,7 @@
 //! `symmetric` (matching the loader-side `CipherKind`), not `cipher`.
 //! The symbol prefix is `cfmp_cipher_`.
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 

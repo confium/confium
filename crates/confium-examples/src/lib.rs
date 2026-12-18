@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Confium ecosystem demonstration programs.
 //!
 //! Each binary in `src/bin/` demonstrates one aspect of the ecosystem:

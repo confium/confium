@@ -1,3 +1,4 @@
+#![allow(unsafe_code)]
 use std::os::raw::c_char;
 use std::rc::Rc;
 

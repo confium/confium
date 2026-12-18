@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! `confium-benchmarks` — criterion benches for the confium hot paths.
 //!
 //! Run all benches:

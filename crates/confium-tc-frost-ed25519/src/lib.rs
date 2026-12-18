@@ -46,6 +46,7 @@
 //!   requires distributing per-party public shares during DKG, which is
 //!   future work.
 
+#![forbid(unsafe_code)]
 pub mod dkg;
 pub mod error;
 pub mod group;

@@ -45,6 +45,7 @@
 //! single-threaded with respect to a given instance handle in the v0
 //! contract.
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 use std::marker::PhantomData;
 

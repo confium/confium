@@ -31,6 +31,7 @@
 //! providers never export private key material, so remote sign is the
 //! only path for KMS-held keys.
 
+#![deny(unsafe_code)]
 pub mod backends;
 
 // Re-export the active backend factory types so consumers can construct

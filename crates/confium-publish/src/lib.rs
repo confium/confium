@@ -5,6 +5,7 @@
 //! without spawning a subprocess. Each module is `pub` so tests can
 //! reach the helpers directly.
 
+#![deny(unsafe_code)]
 pub mod cli;
 pub mod load;
 pub mod manifest;

@@ -37,6 +37,7 @@
 //! - `quic4` — restrict to IPv4.
 //! - `quic6` — restrict to IPv6.
 
+#![forbid(unsafe_code)]
 pub mod listener;
 pub mod runtime;
 pub mod tls;

@@ -33,6 +33,7 @@
 //! handlers in confium-core / confium-net / confium-store are wired
 //! up.
 
+#![forbid(unsafe_code)]
 pub mod error;
 pub mod imports;
 pub mod sandbox;

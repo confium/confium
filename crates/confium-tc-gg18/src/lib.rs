@@ -20,6 +20,7 @@
 //! real; the MtA sub-round is a simplified in-process stub (nonce
 //! reveal in the clear) rather than a Paillier-based homomorphic MtA.
 
+#![forbid(unsafe_code)]
 pub mod error;
 pub mod inprocess;
 pub mod keygen;

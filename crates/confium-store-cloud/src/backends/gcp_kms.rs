@@ -30,6 +30,7 @@
 //! opaque resource names (`projects/.../keyRings/.../cryptoKeys/...`)
 //! that a signature plugin must use to invoke `AsymmetricSign`.
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 
 use confium_store::backend::{Compartment, Options, StoreBackend, StoreInstance};

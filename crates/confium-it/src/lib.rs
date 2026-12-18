@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! Cross-crate integration tests for Confium.
 //!
 //! Unpublished (`publish = false`) by design: these tests exercise

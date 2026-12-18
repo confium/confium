@@ -25,6 +25,7 @@
 //! (publisher identity = PGP key registered in `publishers/`, artifact
 //! signature = detached PGP in `sigs/`).
 
+#![allow(unsafe_code)]
 use crate::error::{Error, Result};
 use crate::trust::TrustStore;
 

@@ -3,6 +3,7 @@
 //! Emits the five `cfmp_rng_*` symbols from an
 //! `impl RngPlugin for T` block.
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 

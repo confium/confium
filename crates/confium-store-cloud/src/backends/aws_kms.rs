@@ -36,6 +36,7 @@
 //! key IDs via `ListKeys` (remote keys have no local handle, so the
 //! handle slot is null and the index string is the key ID).
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 
 use aws_sdk_kms::Client as KmsClient;

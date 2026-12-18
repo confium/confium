@@ -9,6 +9,7 @@
 //! Integrate with cargo-fuzz (nightly) by wrapping in:
 //!     libfuzzer_sys::fuzz_target!(|data: &[u8]| { composite_verify_target(data); });
 
+#![forbid(unsafe_code)]
 use confium_composite::{ComponentSignature, CompositeSignature, ED25519, ed25519_verifier};
 
 fn composite_verify_target(data: &[u8]) {

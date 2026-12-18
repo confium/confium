@@ -29,6 +29,7 @@
 //! cdylib artifact and runs an end-to-end hash and cipher through the
 //! loader.
 
+#![forbid(unsafe_code)]
 use confium_api::CipherPlugin;
 use confium_api::HashPlugin;
 use confium_api::error::PluginResult;

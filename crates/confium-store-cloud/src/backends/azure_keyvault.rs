@@ -29,6 +29,7 @@
 //! raw key bytes; a signature plugin invokes `Sign` against the
 //! identifier returned by `get_secret`.
 
+#![allow(unsafe_code)]
 use std::ffi::c_void;
 
 use confium_store::backend::{Compartment, Options, StoreBackend, StoreInstance};

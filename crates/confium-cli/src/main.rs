@@ -13,6 +13,7 @@
 //
 // See `crates/confium-cli/src/commands/*.rs` for per-command status.
 
+#![deny(unsafe_code)]
 mod cli;
 mod commands;
 

@@ -56,6 +56,7 @@
 //! in the clear) rather than a Paillier-based homomorphic MtA, matching
 //! the GG18 crate's deferred-Paillier approach.
 
+#![forbid(unsafe_code)]
 pub mod curve;
 pub mod dealer;
 pub mod e2e_signing;

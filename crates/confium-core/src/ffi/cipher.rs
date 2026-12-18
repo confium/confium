@@ -29,6 +29,7 @@
 //! This module owns the [`CipherInterface`] type and the registry kind;
 //! the user-facing [`crate::cipher::Cipher`] wrapper lives in `src/cipher.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::ffi::c_void;
 use std::fmt;

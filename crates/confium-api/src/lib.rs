@@ -21,6 +21,7 @@
 //! `cfmp_metadata` boilerplate. See `TODO.roadmap/02-workspace-layout.md`
 //! and `TODO.roadmap/03-plugin-contract.md` for the design.
 
+#![deny(unsafe_code)]
 pub mod error;
 pub mod handle;
 pub mod metadata;

@@ -33,6 +33,7 @@
 //!   The crypto layer prefers in-process RNP via `libloading` and falls
 //!   back to `gpg --verify` when `librnp` isn't available.
 
+#![deny(unsafe_code)]
 pub mod client;
 pub mod error;
 pub mod install;

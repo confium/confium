@@ -30,6 +30,7 @@
 //! This module owns the [`AeadInterface`] type and the registry kind;
 //! the user-facing [`crate::aead::Aead`] wrapper lives in `src/aead.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::ffi::c_void;
 use std::os::raw::c_char;

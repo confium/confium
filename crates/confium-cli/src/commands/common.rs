@@ -13,6 +13,7 @@
 //! Keeping this here means each `commands/<name>.rs` stays focused on
 //! its own logic.
 
+#![allow(unsafe_code)]
 use std::path::PathBuf;
 
 use confium_registry::{Client, DEFAULT_REGISTRY_URL, Error, Fetcher};

@@ -55,6 +55,7 @@
 //! wrappers (`Signer`, `Verifier`, `Keypair`) live in
 //! `src/signature.rs`.
 
+#![allow(unsafe_code)]
 use std::any::Any;
 use std::ffi::c_void;
 use std::os::raw::c_char;

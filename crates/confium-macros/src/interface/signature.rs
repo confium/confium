@@ -10,6 +10,7 @@
 //! ABI; the macro emits `#[allow(clippy::too_many_arguments)]`
 //! automatically on those symbols.
 
+#![allow(unsafe_code)]
 use proc_macro2::TokenStream;
 use quote::quote;
 
