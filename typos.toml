@@ -83,6 +83,9 @@ HashiCorp  = "HashiCorp"
 Certificat = "Certificat"
 COSE       = "COSE"
 GOST       = "GOST"
+# Dependency crate names that the dictionary flags (cargo-vet supply-chain).
+flate2 = "flate2"
+writeable = "writeable"
 # Markdown (generated changelogs quote commit messages verbatim, so
 # identifier fragments like "ss_ba" in a rename message surface here).
 [type.md.extend-words]
