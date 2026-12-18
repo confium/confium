@@ -6,12 +6,13 @@
 //! This crate provides the TLS callback that routes the signature
 //! request through a Confium coordinator.
 //!
-//! The [`kex`] module adds the Mode 2 key-exchange half: ML-KEM
-//! hybrid named groups per draft-ietf-tls-ecdhe-mlkem as rustls
+//! The [`kex`] module adds the Mode 2 key-exchange half: the ML-KEM
+//! hybrid named groups per draft-ietf-tls-ecdhe-mlkem and the pure
+//! ML-KEM named groups per draft-ietf-tls-mlkem, as rustls
 //! `SupportedKxGroup` implementations, with the shared-secret
-//! derivation and share framing the draft fixes (§4.1/§4.2/§4.3) and
-//! the component cryptography running directly on the `ml-kem`,
-//! `x25519-dalek`, `p256` and `p384` crates.
+//! derivation and share framing the drafts fix and the component
+//! cryptography running directly on the `ml-kem`, `x25519-dalek`,
+//! `p256` and `p384` crates.
 //!
 //! The `sig` module (feature `ml-dsa-sig`) adds the Mode 2
 //! signature half: the ML-DSA-44/65/87 TLS signature schemes per

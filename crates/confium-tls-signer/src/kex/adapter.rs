@@ -16,7 +16,7 @@ use rustls::crypto::{ActiveKeyExchange, CompletedKeyExchange, SharedSecret, Supp
 use rustls::{Error, NamedGroup, PeerMisbehaved, ProtocolVersion};
 
 use crate::kex::flow::{ClientKeyExchange, server_encapsulate};
-use crate::kex::{HybridGroup, KexError};
+use crate::kex::{KemGroup, KexError};
 
 /// Map a KEX failure to the rustls handshake error: framing and
 /// peer-share rejections (including X25519's all-zero abort, which
@@ -40,9 +40,9 @@ fn tls_error(err: &KexError) -> Error {
 /// [`SECP256R1_ML_KEM_768`], [`SECP384R1_ML_KEM_1024`]); the type is
 /// public so downstream code can name the adapter in configuration.
 #[derive(Debug)]
-pub struct SupportedHybridGroup(HybridGroup);
+pub struct SupportedKemGroup(KemGroup);
 
-impl SupportedKxGroup for SupportedHybridGroup {
+impl SupportedKxGroup for SupportedKemGroup {
     /// Start the client-side exchange: generate the component key
     /// pairs and publish the framed client share.
     ///
@@ -118,25 +118,36 @@ impl ActiveKeyExchange for ActiveHybridExchange {
 }
 
 /// X25519MLKEM768 (`0x11EC`) — the draft group deployed at scale.
-pub static X25519_ML_KEM_768: SupportedHybridGroup =
-    SupportedHybridGroup(HybridGroup::X25519MlKem768);
+pub static X25519_ML_KEM_768: SupportedKemGroup = SupportedKemGroup(KemGroup::X25519MlKem768);
 
 /// SecP256r1MLKEM768 (`0x11EB`).
-pub static SECP256R1_ML_KEM_768: SupportedHybridGroup =
-    SupportedHybridGroup(HybridGroup::SecP256r1MlKem768);
+pub static SECP256R1_ML_KEM_768: SupportedKemGroup = SupportedKemGroup(KemGroup::SecP256r1MlKem768);
 
 /// SecP384r1MLKEM1024 (`0x11ED`).
-pub static SECP384R1_ML_KEM_1024: SupportedHybridGroup =
-    SupportedHybridGroup(HybridGroup::SecP384r1MlKem1024);
+pub static SECP384R1_ML_KEM_1024: SupportedKemGroup =
+    SupportedKemGroup(KemGroup::SecP384r1MlKem1024);
 
-/// All implemented groups as rustls key exchange entries, in draft
-/// preference order — the value for
+/// MLKEM1024 (`0x0202`) — pure ML-KEM-1024 (draft-ietf-tls-mlkem).
+pub static ML_KEM_1024: SupportedKemGroup = SupportedKemGroup(KemGroup::MlKem1024);
+
+/// MLKEM768 (`0x0201`) — pure ML-KEM-768 (draft-ietf-tls-mlkem).
+pub static ML_KEM_768: SupportedKemGroup = SupportedKemGroup(KemGroup::MlKem768);
+
+/// MLKEM512 (`0x0200`) — pure ML-KEM-512 (draft-ietf-tls-mlkem).
+pub static ML_KEM_512: SupportedKemGroup = SupportedKemGroup(KemGroup::MlKem512);
+
+/// All implemented groups as rustls key exchange entries: the hybrid
+/// draft groups in draft preference order, then the pure ML-KEM groups
+/// of draft-ietf-tls-mlkem, strongest first — the value for
 /// [`rustls::crypto::CryptoProvider::kx_groups`].
 pub fn supported_kx_groups() -> &'static [&'static dyn SupportedKxGroup] {
-    static GROUPS: [&'static dyn SupportedKxGroup; 3] = [
+    static GROUPS: [&'static dyn SupportedKxGroup; 6] = [
         &X25519_ML_KEM_768,
         &SECP256R1_ML_KEM_768,
         &SECP384R1_ML_KEM_1024,
+        &ML_KEM_1024,
+        &ML_KEM_768,
+        &ML_KEM_512,
     ];
     &GROUPS
 }
@@ -150,7 +161,7 @@ mod tests {
     #[test]
     fn kex_errors_map_to_the_right_rustls_errors() {
         let framing = KexError::InvalidShareLength {
-            group: HybridGroup::X25519MlKem768,
+            group: KemGroup::X25519MlKem768,
             side: crate::kex::ShareSide::Server,
             expected: 1120,
             found: 1119,
@@ -161,7 +172,7 @@ mod tests {
         ));
 
         let rejected_ml_kem = KexError::InvalidMlKemComponent {
-            group: HybridGroup::X25519MlKem768,
+            group: KemGroup::X25519MlKem768,
             side: crate::kex::ShareSide::Server,
         };
         assert!(matches!(
@@ -170,7 +181,7 @@ mod tests {
         ));
 
         let rejected_classical = KexError::InvalidClassicalComponent {
-            group: HybridGroup::SecP256r1MlKem768,
+            group: KemGroup::SecP256r1MlKem768,
             side: crate::kex::ShareSide::Client,
         };
         assert!(matches!(
@@ -179,7 +190,7 @@ mod tests {
         ));
 
         let degenerate = KexError::DegenerateX25519Share {
-            group: HybridGroup::X25519MlKem768,
+            group: KemGroup::X25519MlKem768,
         };
         assert!(matches!(
             tls_error(&degenerate),
@@ -193,7 +204,7 @@ mod tests {
         assert!(matches!(tls_error(&seed), Error::General(_)));
 
         let classical_secret = KexError::InvalidClassicalSecret {
-            group: HybridGroup::SecP384r1MlKem1024,
+            group: KemGroup::SecP384r1MlKem1024,
         };
         assert!(matches!(tls_error(&classical_secret), Error::General(_)));
     }
