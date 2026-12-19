@@ -8,9 +8,14 @@ use confium_tc::share_envelope::ShareEnvelope;
 
 fn share_envelope_target(data: &[u8]) {
     if let Ok(envelope) = ShareEnvelope::from_bytes(data) {
-        // Derive the verification key from the input (the key is
-        // irrelevant to the parser fuzz surface).
-        let _ = envelope.verify(data);
+        // The verification key is irrelevant to the parser fuzz surface
+        // (it only drives the HMAC comparison path). Derive a per-call
+        // non-constant key from the clock rather than a hard-coded literal.
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let _ = envelope.verify(&nanos.to_be_bytes());
     }
 }
 
