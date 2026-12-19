@@ -105,6 +105,22 @@ pub fn keygen(curve: Curve) -> Result<Keypair> {
                 .ok_or(Error::InvalidSecretKey)?;
             crate::weier::weier_public_key_for::<p384::NistP384>(&scalar)?
         }
+        #[cfg(feature = "p521")]
+        Curve::P521 => {
+            // P-521's 66-byte big-endian sample is 528 bits against a
+            // ~521-bit order, so a uniform sample is < q only about 1/128
+            // of the time. SEC1 rejection sampling: redraw until the
+            // sample is a valid non-zero scalar (expected ~128 draws).
+            let scalar = loop {
+                if let Some(s) = crate::field::FieldScalar::from_canonical(&secret)
+                    .filter(|s| *s != crate::field::FieldScalar::zero())
+                {
+                    break s;
+                }
+                random_bytes(&mut secret)?;
+            };
+            crate::weier::weier_public_key_for::<p521::NistP521>(&scalar)?
+        }
         #[cfg(feature = "bp512")]
         Curve::Bp512 => {
             // brainpoolP512r1's order q starts 0xAADD…, so a uniform
@@ -164,6 +180,8 @@ pub fn dh(curve: Curve, secret_key: &[u8], peer: &[u8]) -> Result<Vec<u8>> {
         Curve::P256 => dh_weier::<p256::NistP256>(&key, peer),
         #[cfg(feature = "p384")]
         Curve::P384 => dh_weier::<p384::NistP384>(&key, peer),
+        #[cfg(feature = "p521")]
+        Curve::P521 => dh_weier::<p521::NistP521>(&key, peer),
         #[cfg(feature = "bp512")]
         Curve::Bp512 => dh_weier::<confium_bp512::BrainpoolP512r1>(&key, peer),
     };
@@ -173,7 +191,12 @@ pub fn dh(curve: Curve, secret_key: &[u8], peer: &[u8]) -> Result<Vec<u8>> {
 
 /// P-curve one-shot via the standard `ecdh` module: the shared secret
 /// is the x-coordinate of `[s]·Y`.
-#[cfg(any(feature = "p256", feature = "p384"))]
+#[cfg(any(
+    feature = "p256",
+    feature = "p384",
+    feature = "bp512",
+    feature = "p521"
+))]
 fn dh_weier<C>(key: &[u8], peer: &[u8]) -> Result<Vec<u8>>
 where
     C: elliptic_curve::Curve + elliptic_curve::CurveArithmetic,

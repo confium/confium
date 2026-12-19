@@ -49,9 +49,7 @@
 //! ML-KEM implicit rejection. Both component ceremonies are
 //! **control-grade**: the dealer is trusted, below-threshold
 //! coalitions cannot decapsulate, and the combiners transiently hold
-//! reconstructed component keys (see the `threshold` module). P-521 has
-//! no `confium-tc-ecdh` support yet, so its threshold methods return
-//! [`Error::ThresholdUnsupportedGroup`].
+//! reconstructed component keys (see the `threshold` module).
 //!
 //! # Example
 //!

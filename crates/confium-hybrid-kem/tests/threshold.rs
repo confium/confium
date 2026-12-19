@@ -238,33 +238,5 @@ fn foreign_curve_shares_are_component_mismatches() {
     assert_eq!(err.code(), confium_hybrid_kem::HYBRID_KEM_ERROR_BASE | 0x0A,);
 }
 
-/// P-521 has no threshold support yet: every threshold entry point
-/// returns the typed `ThresholdUnsupportedGroup` error while the
-/// single-holder path works.
 #[cfg(feature = "p521")]
-mod mlkem1024_p521 {
-    use super::randomness_for;
-    use confium_hybrid_kem::{Error, MlKem1024P521 as inst};
-
-    #[test]
-    fn threshold_is_explicitly_unsupported() {
-        let (_, ek) = inst::derive_key_pair(&[0x11u8; 32]).expect("single keygen");
-        let err = inst::threshold_derive_key_pair(&[0x11u8; 32], 2, 3)
-            .expect_err("P-521 has no threshold support");
-        assert!(matches!(err, Error::ThresholdUnsupportedGroup));
-        let err = inst::threshold_encapsulate(&ek, 2, 3).expect_err("P-521 has no threshold");
-        assert!(matches!(err, Error::ThresholdUnsupportedGroup));
-        let err = inst::threshold_decapsulate(&[Vec::new()], &[Vec::new()], 1, &ek)
-            .expect_err("P-521 has no threshold");
-        assert!(matches!(err, Error::ThresholdUnsupportedGroup));
-    }
-
-    #[test]
-    fn single_holder_round_trip_still_works() {
-        let (dk, ek) = inst::derive_key_pair(&[0x11u8; 32]).expect("keygen");
-        let randomness = randomness_for(inst::NRANDOM_SIZE);
-        let (ss, ct) = inst::encapsulate_derand(&ek, &randomness).expect("encaps");
-        let back = inst::decapsulate(&dk, &ct).expect("decaps");
-        assert_eq!(back, ss);
-    }
-}
+threshold_suite!(mlkem1024_p521, MlKem1024P521);
