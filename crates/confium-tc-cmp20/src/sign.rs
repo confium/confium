@@ -73,6 +73,10 @@ pub type Cmp20SignP521 = Cmp20Sign<p521::NistP521>;
 /// `CMP20-ECDSA-BP512-SIGN`.
 pub type Cmp20SignBp512 = Cmp20Sign<confium_bp512::BrainpoolP512r1>;
 
+/// CMP20 signing protocol over secp256k1 (registered as
+/// `CMP20-ECDSA-SECP256K1-SIGN`).
+pub type Cmp20SignSecp256k1 = Cmp20Sign<k256::Secp256k1>;
+
 /// CMP20 signing scheme over curve `C`.
 pub struct Cmp20Sign<C: Cmp20Curve = p256::NistP256> {
     _curve: std::marker::PhantomData<C>,

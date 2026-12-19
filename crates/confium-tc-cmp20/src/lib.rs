@@ -47,7 +47,9 @@
 //! - the `P384_*` / `P521_*` scheme names below repeat the triple for
 //!   P-384 and P-521 (96- and 132-byte signatures respectively), and the
 //!   `BP512_*` names repeat it for brainpoolP512r1 (RFC 5639, 128-byte
-//!   signatures, BSI TR-03111 ecosystems; issue #461).
+//!   signatures, BSI TR-03111 ecosystems; issue #461), and the
+//!   `SECP256K1_*` names for secp256k1 (64-byte signatures, the
+//!   blockchain-custody curve).
 //!
 //! See the module-level docs of [`keygen`], [`sign`], [`mta`] for what
 //! is implemented and what is omitted. In short: the Feldman VSS,
@@ -125,3 +127,12 @@ pub const BP512_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-BP512-SIGN";
 
 /// Canonical scheme name for dealer-based sharing of a brainpoolP512r1 scalar.
 pub const BP512_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-BP512-Dealer";
+
+/// Canonical scheme name for CMP20 DKG over secp256k1.
+pub const SECP256K1_DKG_SCHEME_NAME: &str = "CMP20-ECDSA-SECP256K1";
+
+/// Canonical scheme name for CMP20 signing over secp256k1.
+pub const SECP256K1_SIGN_SCHEME_NAME: &str = "CMP20-ECDSA-SECP256K1-SIGN";
+
+/// Canonical scheme name for dealer-based sharing of a secp256k1 scalar.
+pub const SECP256K1_DEALER_SCHEME_NAME: &str = "CMP20-ECDSA-SECP256K1-Dealer";
