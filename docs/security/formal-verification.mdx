@@ -1,0 +1,41 @@
+---
+title: Formal verification
+description: Machine-checked Kani proofs — what is covered and how to run them.
+audience: security-engineer, compliance
+status: draft
+---
+
+# Formal verification
+
+Confium carries machine-checked proofs with
+[Kani](https://model-checking.github.io/kani/): bounded model checking of
+Rust functions, written as `#[kani::proof]` harnesses under
+`#[cfg(kani)]` modules next to the functions they prove.
+
+## Proof harnesses
+
+| Function | Property | Harness |
+|----------|----------|---------|
+| `confium-transparency::merkle::largest_pow2_strictly_less_than` | Total (no overflow, no panic) for every `usize`, and returns the largest power of two strictly below `n` (0 for `n <= 1`) | `crates/confium-transparency/src/merkle.rs` → `kani_proofs::largest_pow2_strictly_less_than_is_total_and_correct` |
+
+The Merkle split function is the index arithmetic behind RFC 6962
+consistency-proof decomposition — an off-by-one or overflow there would
+corrupt every consistency proof.
+
+## Running
+
+```sh
+cargo install --locked kani-verifier
+cargo kani setup
+cargo kani -p confium-transparency
+```
+
+The `kani.yml` workflow runs the same command on pull requests that touch
+the harnesses, weekly, and on manual dispatch.
+
+## Scope
+
+This is the first slice of the formal-verification programme (commented
+on in the SOTA-2027 audit): more parser and state-machine harnesses are
+planned. Where a proof needs a bound, the harness documents the bound and
+the reason (e.g. an unwind limit chosen for the loop's iteration count).

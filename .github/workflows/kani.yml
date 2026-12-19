@@ -1,0 +1,37 @@
+# Kani formal-verification proofs.
+#
+# Runs the Kani proof harnesses (currently the Merkle pow2 split in
+# confium-transparency) on pull requests that touch them, weekly, and on
+# manual dispatch.
+
+name: Kani
+
+on:
+  pull_request:
+    paths:
+      - "crates/confium-transparency/src/merkle.rs"
+      - ".github/workflows/kani.yml"
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  kani:
+    name: Kani proofs (confium-transparency)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier
+          cargo kani setup
+
+      - name: Run Kani proofs
+        run: cargo kani -p confium-transparency

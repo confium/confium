@@ -107,10 +107,34 @@ fn largest_pow2_strictly_less_than(n: usize) -> usize {
         return 0;
     }
     let mut k = 1usize;
-    while k * 2 < n {
+    // `k <= (n - 1) / 2` is `k * 2 < n` without the multiplication
+    // overflow at `n > 2^63` (where `k * 2` would wrap).
+    while k <= (n - 1) / 2 {
         k *= 2;
     }
     k
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// For every `usize` `n` the split is total (no overflow, no panic)
+    /// and returns the largest power of two strictly below `n`:
+    /// `is_power_of_two() && k < n` and no larger power of two fits.
+    #[kani::proof]
+    #[kani::unwind(70)]
+    fn largest_pow2_strictly_less_than_is_total_and_correct() {
+        let n: usize = kani::any();
+        let k = largest_pow2_strictly_less_than(n);
+        if n <= 1 {
+            assert_eq!(k, 0);
+        } else {
+            assert!(k.is_power_of_two());
+            assert!(k < n);
+            assert!(k >= n.div_ceil(2));
+        }
+    }
 }
 
 impl MerkleTree {
