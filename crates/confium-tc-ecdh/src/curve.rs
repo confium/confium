@@ -29,12 +29,13 @@ pub enum Curve {
     /// NIST P-384 (secp384r1) — feature `p384`.
     #[cfg(feature = "p384")]
     P384,
-    /// NIST P-521 (secp521r1) — feature `p521`.
-    #[cfg(feature = "p521")]
-    P521,
     /// brainpoolP512r1 (RFC 5639) — feature `bp512`.
     #[cfg(feature = "bp512")]
     Bp512,
+    /// NIST P-521 (secp521r1) — feature `p521`. Appended last so the
+    /// earlier variants keep their implicit discriminants.
+    #[cfg(feature = "p521")]
+    P521,
 }
 
 impl Curve {
