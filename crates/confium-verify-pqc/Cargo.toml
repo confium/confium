@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 homepage.workspace = true
 publish = false
-description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, MAYO, SQIsign)"
+description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, MAYO, SQIsign) and FN-DSA (Falcon)"
 
 [lib]
 crate-type = ["rlib"]
@@ -23,6 +23,9 @@ mayo = ["dep:mayo-sys"]
 # FAEST (NIST Round 3 on-ramp, categories 1/3/5) via the maintained
 # pure-Rust `faest` crate.
 faest = ["dep:faest"]
+# FN-DSA (Falcon, the remaining NIST signature standard track):
+# verify-only on the pure-Rust `fn-dsa` crate.
+fn-dsa = ["dep:fn-dsa"]
 # Umbrella: everything needed to verify standard artifacts from the
 # NIST on-ramp Round 3 candidates Confium covers.
 onramp = ["sqisign", "mayo", "faest"]
@@ -31,6 +34,7 @@ onramp = ["sqisign", "mayo", "faest"]
 sqisign-sys = { workspace = true, optional = true }
 mayo-sys = { workspace = true, optional = true }
 faest = { workspace = true, optional = true }
+fn-dsa = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
