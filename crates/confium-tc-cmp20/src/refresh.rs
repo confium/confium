@@ -214,6 +214,103 @@ fn bytes_to_scalar(bytes: &[u8; 32]) -> Scalar {
     reduce_to_scalar(*bytes)
 }
 
+// ---------------------------------------------------------------------------
+// Generic refresh over any `Cmp20Curve`
+// ---------------------------------------------------------------------------
+
+/// One party's refresh contribution over an arbitrary CMP20 curve:
+/// `(source, destination, g_i(j))` with the scalar in the curve's
+/// canonical scalar encoding.
+#[derive(Debug, Clone)]
+pub struct CurveRefreshContribution {
+    /// Source party index (1-based).
+    pub from_party: u32,
+    /// Destination party index (1-based).
+    pub to_party: u32,
+    /// The refresh scalar `g_i(j)` in the curve's canonical scalar encoding.
+    pub bytes: Vec<u8>,
+}
+
+/// Generate refresh contributions for all `N x N` party pairs over `C`.
+///
+/// Each party `i` samples a random polynomial `g_i` of degree `T-1` with
+/// `g_i(0) = 0`, evaluates it at every party index `1..=N`, and emits a
+/// [`CurveRefreshContribution`] per pair.
+pub fn generate_refresh_contributions_for<C: crate::curve::Cmp20Curve>(
+    threshold: u32,
+    party_count: u32,
+) -> Vec<CurveRefreshContribution> {
+    use crate::curve::{ScalarOf, scalar_from_index, scalar_to_repr};
+    use elliptic_curve::Field;
+    use elliptic_curve::rand_core::UnwrapErr;
+
+    let t = threshold as usize;
+    let n = party_count as usize;
+    let mut out = Vec::with_capacity(n * n);
+
+    for i in 1..=n {
+        let mut coeffs: Vec<ScalarOf<C>> = Vec::with_capacity(t.max(1));
+        coeffs.push(ScalarOf::<C>::ZERO); // g_i(0) = 0
+        for _ in 1..t {
+            let mut rng = UnwrapErr(SysRng);
+            loop {
+                let scalar = ScalarOf::<C>::random(&mut rng);
+                if !bool::from(scalar.is_zero()) {
+                    coeffs.push(scalar);
+                    break;
+                }
+            }
+        }
+        for j in 1..=n {
+            let x = scalar_from_index::<C>(j as u64);
+            let mut eval = ScalarOf::<C>::ZERO;
+            for c in coeffs.iter().rev() {
+                eval = eval * x + *c;
+            }
+            out.push(CurveRefreshContribution {
+                from_party: i as u32,
+                to_party: j as u32,
+                bytes: scalar_to_repr::<C>(&eval),
+            });
+        }
+    }
+    out
+}
+
+/// Apply refresh contributions to a `Cmp20Share<C>` blob over `C`
+/// (any of the CMP20 curves): the share scalar `x_i` becomes
+/// `x_i + sum_{contributions to party_index} g_j(i)`.
+pub fn apply_to_share_for<C: crate::curve::Cmp20Curve>(
+    share_blob: &[u8],
+    party_index: u32,
+    contributions: &[CurveRefreshContribution],
+) -> crate::error::Result<Vec<u8>>
+where
+    C::FieldBytesSize: elliptic_curve::sec1::ModulusSize,
+    crate::curve::AffineOf<C>:
+        elliptic_curve::sec1::ToSec1Point<C> + elliptic_curve::sec1::FromSec1Point<C>,
+{
+    use crate::curve::{NonZeroScalarOf, ScalarOf, scalar_from_repr};
+    use crate::share::Cmp20Share;
+    use elliptic_curve::Field;
+
+    let share = Cmp20Share::<C>::from_bytes(share_blob)?;
+    let mut refresh_sum = ScalarOf::<C>::ZERO;
+    for c in contributions {
+        if c.to_party == party_index {
+            let s = scalar_from_repr::<C>(&c.bytes).ok_or_else(|| {
+                crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE)
+            })?;
+            refresh_sum += s;
+        }
+    }
+    let new_scalar = share.scalar() + refresh_sum;
+    let new_x = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(new_scalar))
+        .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))?;
+    let refreshed = Cmp20Share::<C>::from_parts(new_x, share.public_key, share.party_idx);
+    Ok(refreshed.to_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +347,113 @@ mod tests {
         let vk = VerifyingKey::from_affine(pk).expect("vk");
         let s = Signature::from_slice(&sig).expect("sig");
         vk.verify(b"after refresh", &s).expect("verify");
+    }
+
+    /// Generic refresh over the other CMP20 curves: refreshed shares
+    /// change, and they still sign under the original joint public key.
+    #[test]
+    fn generic_refresh_preserves_public_key_and_signing_across_curves() {
+        // P-384
+        {
+            let kg = inprocess::keygen_p384(2, 3).expect("p384 dkg");
+            let pk = kg.public_key.clone();
+            let contributions = generate_refresh_contributions_for::<p384::NistP384>(2, 3);
+            let refreshed: Vec<Vec<u8>> = kg
+                .shares
+                .iter()
+                .enumerate()
+                .map(|(i, share)| {
+                    apply_to_share_for::<p384::NistP384>(share, i as u32 + 1, &contributions)
+                        .expect("apply")
+                })
+                .collect();
+            assert_ne!(refreshed[0], kg.shares[0]);
+            let sig = inprocess::sign_p384(&refreshed[..2], 2, b"after refresh").expect("sign");
+            assert_eq!(sig.len(), 96);
+            use p384::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+            let point = inprocess::decode_public_key_p384(&pk).expect("pk");
+            let vk = VerifyingKey::from_affine(point).expect("vk");
+            let s = Signature::from_slice(&sig).expect("sig");
+            vk.verify(b"after refresh", &s).expect("verify p384");
+        }
+
+        // P-521
+        {
+            let kg = inprocess::keygen_p521(2, 3).expect("p521 dkg");
+            let pk = kg.public_key.clone();
+            let contributions = generate_refresh_contributions_for::<p521::NistP521>(2, 3);
+            let refreshed: Vec<Vec<u8>> = kg
+                .shares
+                .iter()
+                .enumerate()
+                .map(|(i, share)| {
+                    apply_to_share_for::<p521::NistP521>(share, i as u32 + 1, &contributions)
+                        .expect("apply")
+                })
+                .collect();
+            assert_ne!(refreshed[0], kg.shares[0]);
+            let sig = inprocess::sign_p521(&refreshed[..2], 2, b"after refresh").expect("sign");
+            assert_eq!(sig.len(), 132);
+            use p521::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+            let point = inprocess::decode_public_key_p521(&pk).expect("pk");
+            let vk = VerifyingKey::from_affine(point).expect("vk");
+            let s = Signature::from_slice(&sig).expect("sig");
+            vk.verify(b"after refresh", &s).expect("verify p521");
+        }
+
+        // brainpoolP512r1
+        {
+            let kg = inprocess::keygen_bp512(2, 3).expect("bp512 dkg");
+            let pk = kg.public_key.clone();
+            let contributions =
+                generate_refresh_contributions_for::<confium_bp512::BrainpoolP512r1>(2, 3);
+            let refreshed: Vec<Vec<u8>> = kg
+                .shares
+                .iter()
+                .enumerate()
+                .map(|(i, share)| {
+                    apply_to_share_for::<confium_bp512::BrainpoolP512r1>(
+                        share,
+                        i as u32 + 1,
+                        &contributions,
+                    )
+                    .expect("apply")
+                })
+                .collect();
+            assert_ne!(refreshed[0], kg.shares[0]);
+            let sig = inprocess::sign_bp512(&refreshed[..2], 2, b"after refresh").expect("sign");
+            assert_eq!(sig.len(), 128);
+            use confium_bp512::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+            let point = inprocess::decode_public_key_bp512(&pk).expect("pk");
+            let vk = VerifyingKey::from_affine(point).expect("vk");
+            let s = Signature::from_slice(&sig).expect("sig");
+            vk.verify(b"after refresh", &s).expect("verify bp512");
+        }
+
+        // secp256k1
+        {
+            let kg = inprocess::keygen_secp256k1(2, 3).expect("secp256k1 dkg");
+            let pk = kg.public_key.clone();
+            let contributions = generate_refresh_contributions_for::<k256::Secp256k1>(2, 3);
+            let refreshed: Vec<Vec<u8>> = kg
+                .shares
+                .iter()
+                .enumerate()
+                .map(|(i, share)| {
+                    apply_to_share_for::<k256::Secp256k1>(share, i as u32 + 1, &contributions)
+                        .expect("apply")
+                })
+                .collect();
+            assert_ne!(refreshed[0], kg.shares[0]);
+            let sig =
+                inprocess::sign_secp256k1(&refreshed[..2], 2, b"after refresh").expect("sign");
+            assert_eq!(sig.len(), 64);
+            use k256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+            let point = inprocess::decode_public_key_secp256k1(&pk).expect("pk");
+            let vk = VerifyingKey::from_affine(point).expect("vk");
+            let s = Signature::from_slice(&sig).expect("sig");
+            vk.verify(b"after refresh", &s).expect("verify secp256k1");
+        }
     }
 
     #[test]
