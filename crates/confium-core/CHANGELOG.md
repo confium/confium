@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Cargo fmt after the unsafe_code attribute insertions by @[object]
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
+### Other
+
 - Advertise AES-GCM-SIV for the AEAD interface and botan plugin by @[object]
 
 ### Fixed
