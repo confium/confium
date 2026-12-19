@@ -1,0 +1,32 @@
+# Constant-time timing harness (dudect-style Welch t-test) on the
+# CT-claimed operations.
+#
+# Scheduled weekly and on manual dispatch — deliberately NOT a gating
+# check: a shared CI runner is noisy and a timing screen is statistical,
+# not a proof.
+
+name: Constant-time timing
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ct-timing:
+    name: CT timing harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run the dudect-style timing checks (release)
+        run: cargo run --release -p confium-benchmarks --example ct_timing

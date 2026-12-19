@@ -14,3 +14,11 @@
 //! HTML reports land in `target/criterion/`. Open `report/index.html`
 //! to see per-iteration timings, regression detection, and outlier
 //! analysis.
+//!
+//! The [`ct`] module is the dudect-style constant-time timing harness;
+//! its example runs the timing checks:
+//! ```sh
+//! cargo run --release -p confium-benchmarks --example ct_timing
+//! ```
+
+pub mod ct;
