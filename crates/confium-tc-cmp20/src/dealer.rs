@@ -47,6 +47,10 @@ pub type DealerDkgP521 = DealerDkg<p521::NistP521>;
 /// `CMP20-ECDSA-BP512-Dealer`.
 pub type DealerDkgBp512 = DealerDkg<confium_bp512::BrainpoolP512r1>;
 
+/// Dealer-DKG over secp256k1 (registered as
+/// `CMP20-ECDSA-SECP256K1-Dealer`).
+pub type DealerDkgSecp256k1 = DealerDkg<k256::Secp256k1>;
+
 /// Dealer-based DKG scheme over curve `C`.
 pub struct DealerDkg<C: Cmp20Curve = p256::NistP256> {
     _curve: std::marker::PhantomData<C>,

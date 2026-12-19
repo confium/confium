@@ -73,6 +73,11 @@ impl Cmp20Curve for confium_bp512::BrainpoolP512r1 {
     const NAME: &'static str = "brainpoolP512r1";
 }
 
+impl Cmp20Curve for k256::Secp256k1 {
+    type Hash = Sha256;
+    const NAME: &'static str = "secp256k1";
+}
+
 /// Curve's scalar type.
 pub type ScalarOf<C> = <C as CurveArithmetic>::Scalar;
 

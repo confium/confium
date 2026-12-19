@@ -263,6 +263,7 @@ slh-dsa = { version = "=0.2.0" }
 p256 = { version = "0.14", features = ["ecdsa", "pem", "arithmetic"] }
 p384 = "0.14"
 p521 = "0.14"
+k256 = { version = "0.14", features = ["ecdsa"] }
 ecdsa = "0.17"
 signature = "3"
 elliptic-curve = { version = "0.14", features = ["getrandom"] }

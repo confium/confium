@@ -2205,6 +2205,7 @@ dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
  "inventory",
+ "k256",
  "num-bigint",
  "num-traits",
  "p256",
@@ -4721,6 +4722,21 @@ dependencies = [
  "signature",
  "simple_asn1",
  "zeroize",
+]
+
+[[package]]
+name = "k256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93f50113171a713f4a4231ef82eb26703607139b35dcb56241f0ceab2ae1f7d8"
+dependencies = [
+ "cpubits",
+ "ecdsa",
+ "elliptic-curve",
+ "primeorder",
+ "sha2 0.11.3",
+ "signature",
+ "wnaf",
 ]
 
 [[package]]

@@ -83,6 +83,15 @@ pub fn keygen_bp512(threshold: u32, party_count: usize) -> Result<KeygenOutput> 
     )
 }
 
+/// Non-interactive CMP20 DKG over secp256k1.
+///
+/// # Errors
+///
+/// See [`keygen_p256`].
+pub fn keygen_secp256k1(threshold: u32, party_count: usize) -> Result<KeygenOutput> {
+    keygen_for::<k256::Secp256k1>(crate::SECP256K1_DKG_SCHEME_NAME, threshold, party_count)
+}
+
 fn keygen_for<C: Cmp20Curve>(
     scheme: &str,
     threshold: u32,
@@ -145,6 +154,20 @@ pub fn dealer_share_bp512(
 ) -> Result<KeygenOutput> {
     dealer_share_for::<confium_bp512::BrainpoolP512r1>(
         crate::BP512_DEALER_SCHEME_NAME,
+        secret,
+        threshold,
+        party_count,
+    )
+}
+
+/// Share an existing secp256k1 scalar (32-byte big-endian scalar).
+pub fn dealer_share_secp256k1(
+    secret: &[u8],
+    threshold: u32,
+    party_count: usize,
+) -> Result<KeygenOutput> {
+    dealer_share_for::<k256::Secp256k1>(
+        crate::SECP256K1_DEALER_SCHEME_NAME,
         secret,
         threshold,
         party_count,
@@ -255,6 +278,16 @@ pub fn sign_bp512(share_blobs: &[Vec<u8>], threshold: u32, message: &[u8]) -> Re
     )
 }
 
+/// secp256k1 signing counterpart of [`sign`].
+pub fn sign_secp256k1(share_blobs: &[Vec<u8>], threshold: u32, message: &[u8]) -> Result<Vec<u8>> {
+    driver::run_sign(
+        crate::SECP256K1_SIGN_SCHEME_NAME,
+        share_blobs,
+        threshold,
+        message,
+    )
+}
+
 /// Sign `messages.len()` messages against the same joint key without
 /// re-running DKG. Reuses the same `share_blobs` for every message.
 ///
@@ -318,6 +351,12 @@ pub fn decode_public_key_p521(bytes: &[u8]) -> Result<AffineOf<p521::NistP521>> 
 /// Decode a SEC1 compressed brainpoolP512r1 public key.
 pub fn decode_public_key_bp512(bytes: &[u8]) -> Result<AffineOf<confium_bp512::BrainpoolP512r1>> {
     crate::curve::decode_affine::<confium_bp512::BrainpoolP512r1>(bytes)
+        .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))
+}
+
+/// Decode a SEC1 compressed secp256k1 public key.
+pub fn decode_public_key_secp256k1(bytes: &[u8]) -> Result<AffineOf<k256::Secp256k1>> {
+    crate::curve::decode_affine::<k256::Secp256k1>(bytes)
         .ok_or_else(|| crate::error::scheme_error(crate::error::Cmp20ErrorCode::BAD_SHARE))
 }
 

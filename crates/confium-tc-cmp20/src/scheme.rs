@@ -176,6 +176,9 @@ confium_tc::register_tc_scheme!(Cmp20DealerP521);
 confium_tc::register_tc_scheme!(Cmp20EcdsaBp512);
 confium_tc::register_tc_scheme!(Cmp20EcdsaBp512Sign);
 confium_tc::register_tc_scheme!(Cmp20DealerBp512);
+confium_tc::register_tc_scheme!(Cmp20EcdsaSecp256k1);
+confium_tc::register_tc_scheme!(Cmp20EcdsaSecp256k1Sign);
+confium_tc::register_tc_scheme!(Cmp20DealerSecp256k1);
 
 /// CMP20 DKG scheme over brainpoolP512r1 (registered as
 /// `CMP20-ECDSA-BP512`).
@@ -222,5 +225,53 @@ impl TcScheme for Cmp20DealerBp512 {
     }
     fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
         DealerDkg::<confium_bp512::BrainpoolP512r1>::build_session(params)
+    }
+}
+
+/// CMP20 DKG scheme over secp256k1 (registered as
+/// `CMP20-ECDSA-SECP256K1`).
+pub struct Cmp20EcdsaSecp256k1;
+
+impl TcScheme for Cmp20EcdsaSecp256k1 {
+    fn name(&self) -> &'static str {
+        crate::SECP256K1_DKG_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Dkg::<k256::Secp256k1>::build_session(params)
+    }
+}
+
+/// CMP20 signing scheme over secp256k1 (registered as
+/// `CMP20-ECDSA-SECP256K1-SIGN`).
+pub struct Cmp20EcdsaSecp256k1Sign;
+
+impl TcScheme for Cmp20EcdsaSecp256k1Sign {
+    fn name(&self) -> &'static str {
+        crate::SECP256K1_SIGN_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Signature
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        Cmp20Sign::<k256::Secp256k1>::build_session(params)
+    }
+}
+
+/// CMP20 dealer scheme over secp256k1 (registered as
+/// `CMP20-ECDSA-SECP256K1-Dealer`).
+pub struct Cmp20DealerSecp256k1;
+
+impl TcScheme for Cmp20DealerSecp256k1 {
+    fn name(&self) -> &'static str {
+        crate::SECP256K1_DEALER_SCHEME_NAME
+    }
+    fn kind(&self) -> TcSchemeKind {
+        TcSchemeKind::Dkg
+    }
+    fn create_session(&self, params: &SessionParams) -> Result<Box<dyn SessionImpl>> {
+        DealerDkg::<k256::Secp256k1>::build_session(params)
     }
 }
