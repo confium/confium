@@ -31,9 +31,8 @@ fn main() {
     println!("Step 2: Splitting secret into 5 shares with threshold T=3...");
     let shares = shamir::split_secret(&keypair.secret_scalar, 3, 5);
     for s in &shares {
-        let bytes = confium_tc_frost_p256::scalar::scalar_to_bytes(&s.y);
         // Never print share material: shares are secret.
-        println!("  Share {}: <{} bytes, redacted>", s.x, bytes.len());
+        println!("  Share {}: <redacted>", s.x);
     }
     println!();
 
