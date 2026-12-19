@@ -266,6 +266,8 @@ p521 = "0.14"
 k256 = { version = "0.14", features = ["ecdsa"] }
 # FN-DSA (Falcon / FIPS 206 track) verify-only support (MSRV 1.82).
 fn-dsa = "0.4"
+# HAWK-512 verify-only support (NIST Round 3 on-ramp candidate).
+hawk512 = "0.1"
 ecdsa = "0.17"
 signature = "3"
 elliptic-curve = { version = "0.14", features = ["getrandom"] }

@@ -2553,6 +2553,7 @@ version = "0.10.13"
 dependencies = [
  "faest",
  "fn-dsa",
+ "hawk512",
  "hex",
  "mayo-sys",
  "sqisign-sys",
@@ -4099,6 +4100,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
 dependencies = [
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "hawk512"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a3125f908b316b3a9a1513b3f095e8722a7d4d3db65065a315783d473a2c7dd"
+dependencies = [
+ "aes",
+ "num-bigint",
+ "num-integer",
+ "shake",
 ]
 
 [[package]]
