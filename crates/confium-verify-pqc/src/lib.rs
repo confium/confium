@@ -166,7 +166,7 @@ pub fn supported_fndsa_algorithms() -> Vec<&'static str> {
 /// are raw bytes in the scheme's standard encoding. Returns `true` iff
 /// the signature verifies; unknown algorithms, malformed artifacts and
 /// failed verification all yield `false`. For typed errors use the
-/// [`fndsa`] module.
+/// `fndsa` module directly.
 #[must_use]
 pub fn verify_fndsa(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
     #[cfg(not(feature = "fn-dsa"))]
