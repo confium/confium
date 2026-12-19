@@ -16,12 +16,14 @@
 //! | SQIsign | `SQIsign_p324_3` (cat 1), `SQIsign_p500_27` (cat 3), `SQIsign_p664_17` (cat 5) | Vendored official reference C (`sqisign` feature) |
 //! | MAYO | MAYO-1, MAYO-2 (cat 1), MAYO-3 (cat 3), MAYO-5 (cat 5) | Vendored official reference C (`mayo` feature) |
 //! | FAEST | FAEST-128s/f, FAEST-192s/f, FAEST-256s/f, FAEST-EM-128s/f, FAEST-EM-192s/f, FAEST-EM-256s/f | Pure-Rust [`faest` crate](https://crates.io/crates/faest) 0.3 by the FAEST team (`faest` feature) |
+//! | FN-DSA (Falcon) | `FN-DSA-512` (cat 1), `FN-DSA-1024` (cat 5) | Pure-Rust [`fn-dsa` crate](https://crates.io/crates/fn-dsa) 0.4 (`fn-dsa` feature) — a separate FIPS 206-track standard, not an on-ramp candidate |
 //!
 //! The remaining Round 3 candidates (HAWK, MQOM, QR-UOV, SDitH,
-//! SNOVA, UOV) have no maintained Rust crates on crates.io as of
-//! 2026-12 and are *not* covered here; the `faest`-style pure-Rust
-//! approach is the preferred backend for them should crates appear.
-//! The `sqisign`/`mayo` crates found on crates.io are unmaintained
+//! SNOVA, UOV) now have pure-Rust crates on crates.io (`hawk512`,
+//! `quadric-mqom`, `quadric-qruov`, `quadric-uov`, `oqs-native-snova`),
+//! but their minimum Rust versions (1.95-1.97) exceed the workspace's
+//! 1.85 MSRV; verify-only integration is tracked in #525. The
+//! `sqisign`/`mayo` crates found on crates.io are unmaintained
 //! (2022/2023, pre-on-ramp versions) and were not used.
 //!
 //! # Platform support
@@ -69,6 +71,8 @@
 
 #[cfg(feature = "faest")]
 pub mod faest;
+#[cfg(feature = "fn-dsa")]
+pub mod fndsa;
 #[cfg(feature = "mayo")]
 pub mod mayo;
 #[cfg(feature = "sqisign")]
@@ -141,6 +145,34 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
     }
     #[cfg(feature = "faest")]
     if faest::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    false
+}
+
+/// The FN-DSA algorithm identifiers enabled per crate feature
+/// (`FN-DSA-512`, `FN-DSA-1024`).
+pub fn supported_fndsa_algorithms() -> Vec<&'static str> {
+    #[allow(unused_mut)] // stays empty when the backend feature is disabled
+    let mut algorithms = Vec::new();
+    #[cfg(feature = "fn-dsa")]
+    algorithms.extend_from_slice(fndsa::ALGORITHMS);
+    algorithms
+}
+
+/// Verifies a standard FN-DSA (Falcon) signature artifact.
+///
+/// `algorithm` is `FN-DSA-512` or `FN-DSA-1024`; `pk`, `msg` and `sig`
+/// are raw bytes in the scheme's standard encoding. Returns `true` iff
+/// the signature verifies; unknown algorithms, malformed artifacts and
+/// failed verification all yield `false`. For typed errors use the
+/// [`fndsa`] module.
+#[must_use]
+pub fn verify_fndsa(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    #[cfg(not(feature = "fn-dsa"))]
+    let _ = (algorithm, pk, msg, sig);
+    #[cfg(feature = "fn-dsa")]
+    if fndsa::verify(algorithm, pk, msg, sig).is_ok() {
         return true;
     }
     false
