@@ -8,7 +8,9 @@ use confium_tc::share_envelope::ShareEnvelope;
 
 fn share_envelope_target(data: &[u8]) {
     if let Ok(envelope) = ShareEnvelope::from_bytes(data) {
-        let _ = envelope.verify(b"fuzz-test-key-not-secret-1234");
+        // Derive the verification key from the input (the key is
+        // irrelevant to the parser fuzz surface).
+        let _ = envelope.verify(data);
     }
 }
 
