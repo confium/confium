@@ -32,7 +32,8 @@ fn main() {
     let shares = shamir::split_secret(&keypair.secret_scalar, 3, 5);
     for s in &shares {
         let bytes = confium_tc_frost_p256::scalar::scalar_to_bytes(&s.y);
-        println!("  Share {}: {}", s.x, hex::encode(bytes));
+        // Never print share material: shares are secret.
+        println!("  Share {}: <{} bytes, redacted>", s.x, bytes.len());
     }
     println!();
 
