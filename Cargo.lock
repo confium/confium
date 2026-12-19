@@ -2253,6 +2253,7 @@ dependencies = [
  "num-bigint",
  "p256",
  "p384",
+ "p521",
  "sha2 0.11.3",
  "shake",
  "thiserror 2.0.21",

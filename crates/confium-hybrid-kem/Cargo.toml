@@ -15,15 +15,13 @@ keywords = ["crypto", "threshold", "kem", "hybrid", "post-quantum"]
 
 [features]
 default = ["x25519", "p256", "p384", "p521"]
-# Each instance is gated by its traditional-component feature. The
-# X25519/P-256/P-384 features also switch on the matching curve in
-# `confium-tc-ecdh` (its one-shot DH and threshold agreement are the
-# traditional-side drivers); P-521 has no `confium-tc-ecdh` support yet
-# and runs entirely on the `p521` crate (see the README).
+# Each instance is gated by its traditional-component feature. Every
+# feature also switches on the matching curve in `confium-tc-ecdh` (its
+# one-shot DH and threshold agreement are the traditional-side drivers).
 x25519 = ["confium-tc-ecdh/x25519"]
 p256 = ["confium-tc-ecdh/p256", "dep:p256", "dep:elliptic-curve"]
 p384 = ["confium-tc-ecdh/p384", "dep:p384", "dep:elliptic-curve"]
-p521 = ["dep:p521", "dep:elliptic-curve"]
+p521 = ["confium-tc-ecdh/p521", "dep:p521", "dep:elliptic-curve"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -31,7 +29,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
 # The traditional-component drivers. `confium-tc-ecdh` is inherited
-# with its workspace defaults (all four curves), so the matching curve
+# with its workspace defaults (all curves), so the matching curve
 # feature always exists for the instances backed by it; this crate's
 # own features gate which instances are compiled.
 confium-tc-ecdh = { workspace = true }

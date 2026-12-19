@@ -333,7 +333,12 @@ pub(crate) use x448_scalar::L448Scalar;
 // NIST P-curve scalars (p256 / p384), big-endian canonical encoding.
 // ---------------------------------------------------------------------------
 
-#[cfg(any(feature = "p256", feature = "p384", feature = "bp512"))]
+#[cfg(any(
+    feature = "p256",
+    feature = "p384",
+    feature = "bp512",
+    feature = "p521"
+))]
 macro_rules! impl_weier_field_scalar {
     ($scalar:ty, $hash:ty, $len:expr) => {
         impl FieldScalar for $scalar {
@@ -386,8 +391,18 @@ macro_rules! impl_weier_field_scalar {
                     let mut h = <$hash>::new();
                     sha2::Digest::update(&mut h, b"confium-tc-ecdh/scalar-reduce/v1");
                     sha2::Digest::update(&mut h, &fb[..]);
-                    let out: [u8; Self::BYTE_LEN] = h.finalize().into();
-                    fb.copy_from_slice(&out);
+                    let digest = h.finalize();
+                    let out: &[u8] = &digest[..];
+                    // The hash output may be shorter than the scalar
+                    // repr (SHA-512 -> 64 bytes against P-521's 66-byte
+                    // scalars): zero the repr and right-align the digest
+                    // so the reduced value stays below the modulus.
+                    for b in fb.iter_mut() {
+                        *b = 0;
+                    }
+                    let take = out.len().min(Self::BYTE_LEN);
+                    let offset = Self::BYTE_LEN - take;
+                    fb[offset..offset + take].copy_from_slice(&out[..take]);
                 }
             }
 
@@ -424,6 +439,8 @@ impl_weier_field_scalar!(p256::Scalar, sha2::Sha256, 32);
 impl_weier_field_scalar!(p384::Scalar, sha2::Sha384, 48);
 #[cfg(feature = "bp512")]
 impl_weier_field_scalar!(confium_bp512::Scalar, sha2::Sha512, 64);
+#[cfg(feature = "p521")]
+impl_weier_field_scalar!(p521::Scalar, sha2::Sha512, 66);
 
 #[cfg(test)]
 mod tests {

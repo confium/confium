@@ -359,14 +359,19 @@ fn mask_p521_chunk(chunk: &[u8]) -> Vec<u8> {
     masked
 }
 
-// P-521 follows the P-384 construction pattern with two documented
-// deviations (see the crate README): scalars are derived from
-// masked 66-byte chunks (rejection probability ~2^-258 per chunk
-// instead of ~99.2%), and the one-shot DH runs on the `p521` crate
-// because `confium-tc-ecdh` does not carry P-521 yet (so the group
-// has no threshold support either).
+// P-521 follows the P-384 construction pattern with one documented
+// deviation (see the crate README): scalars are derived from masked
+// 66-byte chunks (rejection probability ~2^-258 per chunk instead of
+// ~99.2%).
 #[cfg(feature = "p521")]
-nist_group!(P521Group, p521::NistP521, 132, 66, None, mask_p521_chunk);
+nist_group!(
+    P521Group,
+    p521::NistP521,
+    132,
+    66,
+    Some(confium_tc_ecdh::Curve::P521),
+    mask_p521_chunk
+);
 
 #[cfg(test)]
 mod tests {

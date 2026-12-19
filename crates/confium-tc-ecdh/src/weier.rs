@@ -188,6 +188,31 @@ impl WeierFamily for Bp512Family {
 }
 
 // ---------------------------------------------------------------------------
+// P-521
+// ---------------------------------------------------------------------------
+
+/// P-521 family: SHA-512 truncated to 32 bytes for both binding and
+/// commitment-list digests.
+#[cfg(feature = "p521")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct P521Family;
+
+#[cfg(feature = "p521")]
+impl WeierFamily for P521Family {
+    const TAG: u8 = 6;
+    type C = p521::NistP521;
+    type S = p521::Scalar;
+
+    fn bind_digest(parts: &[&[u8]]) -> [u8; 32] {
+        crate::hash::sha512_truncated_32(parts)
+    }
+
+    fn list_digest(parts: &[&[u8]]) -> [u8; 32] {
+        crate::hash::sha512_truncated_32(parts)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Family-generic Feldman verification, partials, and combination
 // ---------------------------------------------------------------------------
 

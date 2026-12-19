@@ -415,7 +415,7 @@ hybrid_instance!(
     crate::pq::MlKem1024Q,
     crate::group::P521Group,
     b"MLKEM1024-P521",
-    "MLKEM1024-P521 — ML-KEM-1024 + P-521. A Confium extension\nfollowing the draft's P-384 construction pattern (the concrete draft\ndoes not define a P-521 instance; see the crate README for the two\ndocumented deviations). The threshold methods return\n[`crate::Error::ThresholdUnsupportedGroup`]: P-521 has no\n`confium-tc-ecdh` support yet."
+    "MLKEM1024-P521 — ML-KEM-1024 + P-521. A Confium extension\nfollowing the draft's P-384 construction pattern (the concrete draft\ndoes not define a P-521 instance; see the crate README for the\ndocumented deviation)."
 );
 
 #[cfg(test)]

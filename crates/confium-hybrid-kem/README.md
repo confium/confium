@@ -43,8 +43,8 @@ libraries).
 ### P-521: a documented extension
 
 The concrete draft defines no P-521 instance. `MlKem1024P521` follows
-its P-384 construction pattern with the draft's CG combiner and two
-**documented deviations**:
+its P-384 construction pattern with the draft's CG combiner and one
+**documented deviation**:
 
 1. **Scalar derivation.** The draft's `RandomScalar` walks the seed in
    `Nscalar`-byte chunks, rejecting candidates ≥ the group order. For
@@ -55,10 +55,6 @@ its P-384 construction pattern with the draft's CG combiner and two
    ~2^-258 per chunk and `Nseed = 132` makes derivation failure
    cryptographically unreachable. This is the standard P-521
    implementation practice (mask, then reject).
-2. **No threshold support (yet).** `confium-tc-ecdh` does not carry
-   P-521 (see its gap table), so the traditional one-shot DH runs on
-   the `p521` crate directly and the threshold methods return
-   `Error::ThresholdUnsupportedGroup`.
 
 The label `MLKEM1024-P521` follows the draft's naming convention and is
 **not** registered in the draft's IANA table.

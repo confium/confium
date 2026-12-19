@@ -14,18 +14,19 @@ Supported groups (one feature each, all enabled by default):
 | X448 | `x448` | `Threshold-ECDH-X448` | `Threshold-ECDH-X448-DEALER` | 56-byte u-coordinate |
 | P-256 | `p256` | `Threshold-ECDH-P256` | `Threshold-ECDH-P256-DEALER` | 32-byte x-coordinate |
 | P-384 | `p384` | `Threshold-ECDH-P384` | `Threshold-ECDH-P384-DEALER` | 48-byte x-coordinate |
+| brainpoolP512r1 | `bp512` | `Threshold-ECDH-BP512` | `Threshold-ECDH-BP512-DEALER` | 64-byte x-coordinate |
+| P-521 | `p521` | `Threshold-ECDH-P521` | `Threshold-ECDH-P521-DEALER` | 66-byte x-coordinate |
 
 Gap table:
 
 | Group | Status |
 |-------|--------|
-| X25519, X448, P-256, P-384 | Supported |
-| P-521 | **Unsupported** — no mature Rust crate; the curve family (feature plumbing, SEC1 helpers) is in place for an instantiation |
+| X25519, X448, P-256, P-384, brainpoolP512r1, P-521 | Supported |
 | X25519+ML-KEM-768 / X448+ML-KEM-1024 hybrid KEM | Out of scope here — compose this crate with `confium-tc-ml-kem` |
 
 ## Combiner model (per family)
 
-- **P-256 / P-384 — in-group combining (T-of-N computation).** Party
+- **P-256 / P-384 / brainpoolP512r1 / P-521 — in-group combining (T-of-N computation).** Party
   `i` publishes only the partial point `Xᵢ = [xᵢ]·Y`; the combiner
   Lagrange-combines partials in the group (`Σ [λᵢ]·Xᵢ = [x]·Y` by
   linearity of scalar multiplication) and outputs the x-coordinate.

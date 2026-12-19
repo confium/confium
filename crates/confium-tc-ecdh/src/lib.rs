@@ -1,6 +1,6 @@
 //! Threshold ECDH — dealer-based threshold Diffie-Hellman key
-//! agreement for Confium, over X25519, X448, P-256, and P-384 (each
-//! behind its feature; all four by default).
+//! agreement for Confium, over X25519, X448, P-256, P-384,
+//! brainpoolP512r1, and P-521 (each behind its feature; all by default).
 //!
 //! A trusted dealer Shamir-splits an **existing** static private
 //! scalar with a degree-(T−1) polynomial over the scalar field; any
@@ -22,6 +22,10 @@
 //! | `Threshold-ECDH-P256-DEALER` | `Dkg` | per-party share + public key |
 //! | `Threshold-ECDH-P384` | `Kem` | 48-byte shared secret |
 //! | `Threshold-ECDH-P384-DEALER` | `Dkg` | per-party share + public key |
+//! | `Threshold-ECDH-BP512` | `Kem` | 64-byte shared secret |
+//! | `Threshold-ECDH-BP512-DEALER` | `Dkg` | per-party share + public key |
+//! | `Threshold-ECDH-P521` | `Kem` | 66-byte shared secret |
+//! | `Threshold-ECDH-P521-DEALER` | `Dkg` | per-party share + public key |
 //!
 //! X25519 and X448 are the Montgomery KEM components of the RNP 0.19
 //! hybrid KEMs (X25519+ML-KEM-768, X448+ML-KEM-1024); this crate
@@ -147,7 +151,12 @@ pub mod inprocess;
 pub mod mont;
 pub mod scheme;
 pub mod session;
-#[cfg(any(feature = "p256", feature = "p384", feature = "bp512"))]
+#[cfg(any(
+    feature = "p256",
+    feature = "p384",
+    feature = "bp512",
+    feature = "p521"
+))]
 pub mod weier;
 
 pub use crate::curve::Curve;
@@ -160,6 +169,8 @@ pub use crate::scheme::{ThresholdEcdhBp512, ThresholdEcdhBp512Dealer};
 pub use crate::scheme::{ThresholdEcdhP256, ThresholdEcdhP256Dealer};
 #[cfg(feature = "p384")]
 pub use crate::scheme::{ThresholdEcdhP384, ThresholdEcdhP384Dealer};
+#[cfg(feature = "p521")]
+pub use crate::scheme::{ThresholdEcdhP521, ThresholdEcdhP521Dealer};
 #[cfg(feature = "x448")]
 pub use crate::scheme::{ThresholdEcdhX448, ThresholdEcdhX448Dealer};
 #[cfg(feature = "x25519")]

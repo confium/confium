@@ -1,6 +1,6 @@
 //! Registry registration for the threshold ECDH schemes.
 //!
-//! Eight schemes are registered at link time — one agreement scheme
+//! Twelve schemes are registered at link time — one agreement scheme
 //! and one dealer ceremony per curve, each behind its curve feature:
 //!
 //! | Name | Kind | Produces |
@@ -15,6 +15,8 @@
 //! | `Threshold-ECDH-P384-DEALER` | `Dkg` | per-party share + public key |
 //! | `Threshold-ECDH-BP512` | `Kem` | 64-byte shared secret |
 //! | `Threshold-ECDH-BP512-DEALER` | `Dkg` | per-party share + public key |
+//! | `Threshold-ECDH-P521` | `Kem` | 66-byte shared secret |
+//! | `Threshold-ECDH-P521-DEALER` | `Dkg` | per-party share + public key |
 //!
 //! Kind choice: `TcSchemeKind::Kem` is documented as "threshold key
 //! encapsulation — parties cooperatively derive a shared secret",
@@ -111,6 +113,14 @@ register_pair!(
     "Threshold-ECDH-BP512-DEALER"
 );
 
+#[cfg(feature = "p521")]
+register_pair!(
+    ThresholdEcdhP521,
+    ThresholdEcdhP521Dealer,
+    "Threshold-ECDH-P521",
+    "Threshold-ECDH-P521-DEALER"
+);
+
 #[cfg(test)]
 mod tests {
     use confium_tc::registry::{TcSchemeKind, find};
@@ -138,6 +148,10 @@ mod tests {
             ("Threshold-ECDH-BP512", TcSchemeKind::Kem),
             #[cfg(feature = "bp512")]
             ("Threshold-ECDH-BP512-DEALER", TcSchemeKind::Dkg),
+            #[cfg(feature = "p521")]
+            ("Threshold-ECDH-P521", TcSchemeKind::Kem),
+            #[cfg(feature = "p521")]
+            ("Threshold-ECDH-P521-DEALER", TcSchemeKind::Dkg),
         ] {
             let scheme = find(name).unwrap_or_else(|| panic!("{name} must be registered"));
             assert_eq!(scheme.name(), name);
