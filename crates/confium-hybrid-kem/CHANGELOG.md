@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- P-521 threshold ECDH; threshold hybrid KEM for every instance ([#531](https://github.com/confium/confium/pull/531)) by @[object]
+
+### Added
+
 - CFRG concrete hybrid KEM combiners with threshold variants by @[object]
 
 ### Fixed
