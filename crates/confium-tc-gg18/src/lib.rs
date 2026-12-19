@@ -26,6 +26,7 @@ pub mod inprocess;
 pub mod keygen;
 pub mod lagrange;
 pub mod mta;
+pub mod refresh;
 pub mod scheme;
 pub mod share;
 pub mod sign;
