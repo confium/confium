@@ -17,12 +17,13 @@
 //! | MAYO | MAYO-1, MAYO-2 (cat 1), MAYO-3 (cat 3), MAYO-5 (cat 5) | Vendored official reference C (`mayo` feature) |
 //! | FAEST | FAEST-128s/f, FAEST-192s/f, FAEST-256s/f, FAEST-EM-128s/f, FAEST-EM-192s/f, FAEST-EM-256s/f | Pure-Rust [`faest` crate](https://crates.io/crates/faest) 0.3 by the FAEST team (`faest` feature) |
 //! | FN-DSA (Falcon) | `FN-DSA-512` (cat 1), `FN-DSA-1024` (cat 5) | Pure-Rust [`fn-dsa` crate](https://crates.io/crates/fn-dsa) 0.4 (`fn-dsa` feature) — a separate FIPS 206-track standard, not an on-ramp candidate |
+//! | HAWK | `HAWK-512` (cat 1) | Pure-Rust [`hawk512` crate](https://crates.io/crates/hawk512) 0.1 (`hawk` feature) |
 //!
-//! The remaining Round 3 candidates (HAWK, MQOM, QR-UOV, SDitH,
-//! SNOVA, UOV) now have pure-Rust crates on crates.io (`hawk512`,
-//! `quadric-mqom`, `quadric-qruov`, `quadric-uov`, `oqs-native-snova`),
-//! but their minimum Rust versions (1.95-1.97) exceed the workspace's
-//! 1.85 MSRV; verify-only integration is tracked in #525. The
+//! The remaining Round 3 candidates (MQOM, QR-UOV, SDitH, SNOVA, UOV)
+//! now have pure-Rust crates on crates.io (`quadric-mqom`,
+//! `quadric-qruov`, `quadric-uov`, `oqs-native-snova`), but their
+//! minimum Rust versions (1.95-1.97) exceed the workspace's 1.85
+//! MSRV; verify-only integration is tracked in #525. The
 //! `sqisign`/`mayo` crates found on crates.io are unmaintained
 //! (2022/2023, pre-on-ramp versions) and were not used.
 //!
@@ -73,6 +74,8 @@
 pub mod faest;
 #[cfg(feature = "fn-dsa")]
 pub mod fndsa;
+#[cfg(feature = "hawk")]
+pub mod hawk;
 #[cfg(feature = "mayo")]
 pub mod mayo;
 #[cfg(feature = "sqisign")]
@@ -119,6 +122,8 @@ pub fn supported_algorithms() -> Vec<&'static str> {
     algorithms.extend_from_slice(mayo::ALGORITHMS);
     #[cfg(feature = "faest")]
     algorithms.extend_from_slice(faest::ALGORITHMS);
+    #[cfg(feature = "hawk")]
+    algorithms.extend_from_slice(hawk::ALGORITHMS);
     algorithms
 }
 
@@ -133,7 +138,12 @@ pub fn supported_algorithms() -> Vec<&'static str> {
 /// modules.
 #[must_use]
 pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
-    #[cfg(not(any(feature = "sqisign", feature = "mayo", feature = "faest")))]
+    #[cfg(not(any(
+        feature = "sqisign",
+        feature = "mayo",
+        feature = "faest",
+        feature = "hawk"
+    )))]
     let _ = (algorithm, pk, msg, sig);
     #[cfg(feature = "sqisign")]
     if sqisign::verify(algorithm, pk, msg, sig).is_ok() {
@@ -145,6 +155,10 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
     }
     #[cfg(feature = "faest")]
     if faest::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    #[cfg(feature = "hawk")]
+    if hawk::verify(algorithm, pk, msg, sig).is_ok() {
         return true;
     }
     false

@@ -1554,6 +1554,10 @@ criteria = "safe-to-deploy"
 version = "0.12.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.hawk512]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.heck]]
 version = "0.5.0"
 criteria = "safe-to-deploy"
