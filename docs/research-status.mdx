@@ -1,0 +1,94 @@
+---
+title: "Research frontier: threshold FHE and threshold ring signatures"
+description: What ships today in the two research-prototype crates (confium-tc-fhe-bfv, confium-ring), what is missing, and the plan to close the gap.
+audience: researcher, security-engineer
+---
+
+# Research frontier: threshold FHE and threshold ring signatures
+
+Two Confium crates sit at the research frontier: threshold BFV
+fully-homomorphic encryption (`confium-tc-fhe-bfv`) and threshold ring
+signatures (`confium-ring`). Both are **research prototypes (P3)** —
+type-level skeletons, not cryptography — and are tracked as long-horizon
+work. This page records their exact status and the plan.
+
+## What ships today
+
+### `confium-tc-fhe-bfv` — threshold BFV
+
+| Piece | Status |
+|-------|--------|
+| `BfvParams` (polynomial degree, plaintext modulus, coefficient-modulus chain, security level) + `recommended_128()` | Defined |
+| `validate_params` (degree ≥ 1024 and a power of two, ≥ 128-bit security) | Implemented |
+| `BfvPublicKey`, `BfvSecretKeyShare`, `BfvCiphertext` data shapes | Defined (opaque byte blobs) |
+| `BfvError::ResearchOnly` | Implemented |
+| Polynomial arithmetic, NTT, RLWE encrypt/decrypt, BFV multiply | **Not implemented** |
+| Threshold key generation (DKG over RLWE shares) | **Not implemented** |
+| Threshold decryption (partial decryption + combination) | **Not implemented** |
+
+The only tests are on parameter validation. The crates exist so that
+callers can shape their storage/API ahead of a real construction; no
+security claim is made.
+
+### `confium-ring` — threshold ring signatures
+
+| Piece | Status |
+|-------|--------|
+| `RingSignature` (ring members, signature bytes, `signer_count`, optional auditor evidence) | Defined |
+| `RingError` (`RingTooSmall`, `SignerCountExceeds`, `ResearchOnly`) | Implemented |
+| `validate_structure` (structural checks only — not verification) | Implemented |
+| Ring signing / verification cryptography | **Not implemented** |
+| Threshold ring construction (a T-of-N subgroup signs anonymously) | **Not implemented** |
+| Auditor evidence encryption | **Not implemented** |
+
+## What is needed
+
+### Threshold BFV
+
+1. **RLWE / polynomial layer** — ring arithmetic modulo the coefficient
+   modulus chain (NTT + RNS), ciphertext operations and the BFV noise
+   budget, with a parameter set whose (N, q, plaintext modulus) is
+   consistent with the claimed 128-bit security.
+2. **Single-holder BFV** first: encrypt, decrypt, add, multiply
+   (with relinearisation), verified against an independent reference.
+3. **Threshold key generation** — the secret key exists as Shamir (or
+   RLWE) shares over the ring and is produced by a distributed key
+   generation.
+4. **Threshold decryption** — partial decryptions combined by the
+   quorum, with flooding/smudging noise so the combined result is safe
+   to publish, and proofs that each partial decryption is correct
+   (identifiable abort).
+5. **Cross-check** — ciphertexts decrypted by the threshold path must
+   equal a standard BFV implementation's output.
+
+### Threshold ring signatures
+
+1. **Ring signatures proper** — a linkable / non-linkable ring
+   signature construction over an existing group (Ed25519 or secp256k1),
+   verified by an independent ring-signature verifier.
+2. **Threshold variant** — a T-of-N subgroup produces one anonymous
+   signature, with unlinkability across rings (or explicit linkability
+   where the scheme requires it).
+3. **Auditor evidence** — identity evidence encrypted to a designated
+   auditor so that anonymity can be lifted under process.
+4. **Cross-check** — standard ring-signature verification for the
+   non-threshold path; property tests for anonymity/unlinkability
+   invariants.
+
+## Plan
+
+1. **Design notes** — pick the constructions (BFV threshold decryption
+   from the literature; the ring/threshold-ring signature scheme) and
+   record the exact security assumptions and API shape.
+2. **BFV single-holder baseline** — arithmetic + NTT, test vectors from
+   a reference implementation.
+3. **Threshold BFV** — DKG, threshold decryption, correctness proofs,
+   noise accounting; evaluation against a real parameter set.
+4. **Ring signatures** — AOS-style ring signature over Ed25519, then the
+   threshold extension and auditor-evidence path.
+5. **Promotion criteria** — external security review, constant-time
+   review, and standard-verifier cross-checks before either crate loses
+   its `ResearchOnly` signpost.
+
+Both crates stay `ResearchOnly` until these steps land; nothing in them
+is suitable for protecting real assets today.
