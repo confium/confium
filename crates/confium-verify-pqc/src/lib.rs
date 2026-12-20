@@ -20,11 +20,14 @@
 //! | HAWK | `HAWK-512` (cat 1) | Pure-Rust [`hawk512` crate](https://crates.io/crates/hawk512) 0.1 (`hawk` feature) |
 //! | MQOM | 18 instances (`MQOM3-L1-gf16-fast-ct`, …) | Pure-Rust [`quadric-mqom` crate](https://crates.io/crates/quadric-mqom) 0.2 (`mqom` feature) |
 //! | QR-UOV | 30 instances (`QRUOV1_Q127_L3_AES`, …) | Pure-Rust [`quadric-qruov` crate](https://crates.io/crates/quadric-qruov) 0.2 (`qruov` feature) |
-//! | SNOVA | 18 instances (`SNOVA_I_K`, …, `SNOVA_V_S_AES`) | Pure-Rust [`snova` crate](https://crates.io/crates/snova) 0.1 (`snova` feature) |
 //! | UOV | uov-Ip, uov-Is, uov-III, uov-V | Pure-Rust [`quadric-uov` crate](https://crates.io/crates/quadric-uov) 0.3 (`uov` feature) |
 //!
-//! SDitH is the only Round 3 candidate not covered here: it has no Rust
-//! crate. The `sqisign`/`mayo` crates found on crates.io are unmaintained
+//! SDitH is the remaining Round 3 candidate not covered here: it has no
+//! Rust crate. SNOVA is not covered either: `snova` 0.1.2 fails to
+//! compile on x86_64 stable (`#[inline(always)]` with
+//! `#[target_feature]` is a hard error) and `oqs-native-snova` needs
+//! Rust 1.97, above the workspace MSRV; tracked in #525. The
+//! `sqisign`/`mayo` crates found on crates.io are unmaintained
 //! (2022/2023, pre-on-ramp versions) and were not used.
 //!
 //! # Platform support
@@ -82,8 +85,6 @@ pub mod mayo;
 pub mod mqom;
 #[cfg(feature = "qruov")]
 pub mod qruov;
-#[cfg(feature = "snova")]
-pub mod snova;
 #[cfg(feature = "sqisign")]
 pub mod sqisign;
 #[cfg(feature = "uov")]
@@ -136,8 +137,6 @@ pub fn supported_algorithms() -> Vec<&'static str> {
     algorithms.extend(mqom::algorithms());
     #[cfg(feature = "qruov")]
     algorithms.extend(qruov::algorithms());
-    #[cfg(feature = "snova")]
-    algorithms.extend_from_slice(snova::ALGORITHMS);
     #[cfg(feature = "uov")]
     algorithms.extend(uov::algorithms());
     algorithms
@@ -161,7 +160,6 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
         feature = "hawk",
         feature = "mqom",
         feature = "qruov",
-        feature = "snova",
         feature = "uov"
     )))]
     let _ = (algorithm, pk, msg, sig);
@@ -187,10 +185,6 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
     }
     #[cfg(feature = "qruov")]
     if qruov::verify(algorithm, pk, msg, sig).is_ok() {
-        return true;
-    }
-    #[cfg(feature = "snova")]
-    if snova::verify(algorithm, pk, msg, sig).is_ok() {
         return true;
     }
     #[cfg(feature = "uov")]

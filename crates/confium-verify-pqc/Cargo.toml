@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 homepage.workspace = true
 publish = false
-description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, HAWK, MAYO, MQOM, QR-UOV, SNOVA, SQIsign, UOV) and FN-DSA (Falcon)"
+description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, HAWK, MAYO, MQOM, QR-UOV, SQIsign, UOV) and FN-DSA (Falcon)"
 
 [lib]
 crate-type = ["rlib"]
@@ -34,11 +34,9 @@ mqom = ["dep:quadric-mqom"]
 qruov = ["dep:quadric-qruov"]
 # UOV (NIST Round 3 on-ramp, 4 parameter sets) via the pure-Rust `quadric-uov` crate.
 uov = ["dep:quadric-uov"]
-# SNOVA (NIST Round 3 on-ramp, 18 instances) via the pure-Rust `snova` crate.
-snova = ["dep:snova"]
 # Umbrella: everything needed to verify standard artifacts from the
 # NIST on-ramp Round 3 candidates Confium covers.
-onramp = ["sqisign", "mayo", "faest", "hawk", "mqom", "qruov", "uov", "snova"]
+onramp = ["sqisign", "mayo", "faest", "hawk", "mqom", "qruov", "uov"]
 
 [dependencies]
 sqisign-sys = { workspace = true, optional = true }
@@ -49,7 +47,6 @@ hawk512 = { workspace = true, optional = true }
 quadric-mqom = { workspace = true, optional = true }
 quadric-qruov = { workspace = true, optional = true }
 quadric-uov = { workspace = true, optional = true }
-snova = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
