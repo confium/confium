@@ -1,0 +1,33 @@
+[package]
+name = "confium-tc-frost-secp256k1"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "FROST threshold signature with real Shamir and ECDSA over secp256k1"
+documentation = "https://docs.rs/confium-tc-frost-secp256k1"
+keywords = ["crypto", "frost", "ecdsa", "shamir", "k256"]
+
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+sha2 = { workspace = true }
+getrandom = { workspace = true }
+thiserror = { workspace = true }
+k256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+elliptic-curve = { workspace = true, features = ["pkcs8", "sec1"] }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]

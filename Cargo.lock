@@ -2357,6 +2357,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-tc-frost-secp256k1"
+version = "0.10.13"
+dependencies = [
+ "elliptic-curve",
+ "getrandom 0.4.4",
+ "k256",
+ "proptest",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "confium-tc-gg18"
 version = "0.10.13"
 dependencies = [
@@ -2494,6 +2507,7 @@ dependencies = [
  "confium-tc-frost-ml-dsa-65",
  "confium-tc-frost-ml-dsa-87",
  "confium-tc-frost-p256",
+ "confium-tc-frost-secp256k1",
  "confium-tc-gg18",
  "confium-tc-keys",
  "confium-tc-rsa",
