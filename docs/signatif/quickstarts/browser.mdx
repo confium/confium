@@ -1,6 +1,6 @@
 ---
 title: "Quickstart: verify in the browser"
-description: Verify a SIGNATIF trusted artifact in a browser or Node.js with @confium/confium-wasm — no phone-home, everything runs client-side.
+description: Verify a SIGNATIF trusted artifact in a browser or Node.js with confium-wasm — no phone-home, everything runs client-side.
 audience: devsecops
 ---
 
@@ -11,11 +11,11 @@ coverage report, classification, acceptance — against a trust anchor
 bundle your app ships or caches.
 
 ```sh
-npm install @confium/confium-wasm
+npm install confium-wasm
 ```
 
 ```js
-import init, { verifyTrustedArtifact } from "@confium/confium-wasm";
+import init, { verifyTrustedArtifact } from "confium-wasm";
 
 await init();
 

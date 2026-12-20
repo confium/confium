@@ -1,4 +1,4 @@
-# Publish @confium/confium-node to npm (issue #455; version law below).
+# Publish confium to npm (issue #455; version law below).
 #
 # Matrix builds the napi binary on each target platform, the assemble
 # job collects every binary into the package's binaries/ directory (the
@@ -143,10 +143,10 @@ jobs:
         working-directory: crates/confium-node
         run: |
           WS=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
-          PUBLISHED=$(npm view @confium/confium-node version 2>/dev/null || echo "none")
+          PUBLISHED=$(npm view confium version 2>/dev/null || echo "none")
           echo "workspace=$WS npm=$PUBLISHED"
           if [ "$PUBLISHED" = "$WS" ]; then
-            echo "::notice::@confium/confium-node@$WS is already on npm; skipping (release did not change this package)."
+            echo "::notice::confium@$WS is already on npm; skipping (release did not change this package)."
             echo "SKIP=1" >> "$GITHUB_ENV"
           fi
 

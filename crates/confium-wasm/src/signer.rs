@@ -32,7 +32,7 @@
 //! ## Quickstart (Cloudflare Workers shape)
 //!
 //! ```typescript
-//! import { Cmp20Signer } from "@confium/confium-wasm/signer";
+//! import { Cmp20Signer } from "confium-wasm/signer";
 //!
 //! export default {
 //!   async fetch(req: Request): Promise<Response> {

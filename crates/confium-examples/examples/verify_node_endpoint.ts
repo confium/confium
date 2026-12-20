@@ -1,10 +1,10 @@
-// Node.js Express endpoint wrapping @confium/confium-wasm.
+// Node.js Express endpoint wrapping confium-wasm.
 //
-//   npm install express @confium/confium-wasm
+//   npm install express confium-wasm
 //   npx tsx verify_node_endpoint.ts
 
 import express from 'express';
-import init, { CompositeSignature } from '@confium/confium-wasm';
+import init, { CompositeSignature } from 'confium-wasm';
 
 const app = express();
 app.use(express.json());

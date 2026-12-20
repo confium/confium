@@ -1,4 +1,4 @@
-# Build and publish `@confium/confium-wasm` to npm via **trusted publishing**.
+# Build and publish `confium-wasm` to npm via **trusted publishing**.
 #
 # npm trusted publishing uses OIDC: no long-lived NPM_TOKEN secret.
 # Setup per https://docs.npmjs.com/trusted-publishers:
@@ -8,7 +8,7 @@
 #        - `cd crates/confium-wasm/pkg && npm publish --access public`
 #
 #   2. **Trusted publishing setup** (one-time, on npm side) at
-#      https://www.npmjs.com/package/@confium/confium-wasm/access:
+#      https://www.npmjs.com/package/confium-wasm/access:
 #        - Organization/user: confium
 #        - Repository: confium
 #        - Workflow filename: wasm.yml
@@ -66,7 +66,7 @@ jobs:
         with:
           node-version: "24"
 
-      # The JS side of @confium/confium-wasm is canonical in
+      # The JS side of confium-wasm is canonical in
       # confium/confium-ts (which also owns the npm release — see its
       # release.yml); overlay it onto the engine checkout for the build
       # and corpus gates.

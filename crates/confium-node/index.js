@@ -18,7 +18,7 @@ if (!bindingPath) {
     ? readdirSync(join(__dirname, "binaries")).join(", ")
     : "(none)";
   throw new Error(
-    `@confium/confium-node: no native binary for ${platform}. Shipped: ${shipped}. ` +
+    `confium: no native binary for ${platform}. Shipped: ${shipped}. ` +
       "Build locally with `cargo build --release -p confium-node` and copy " +
       "target/release/libconfium_node.* to confium-node.node.",
   );

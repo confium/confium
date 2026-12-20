@@ -24,7 +24,7 @@ crate-type = ["cdylib", "rlib"]
 default = ["verify-composite", "verify-transparency", "verify-attributes", "verify-pki"]
 # Each verify-* flag gates a subtree of the verifier surface. Off by default
 # would let consumers tree-shake aggressively; we ship them all on by default
-# so `@confium/confium-wasm` works out of the box.
+# so `confium-wasm` works out of the box.
 verify-composite = ["dep:confium-composite"]
 verify-transparency = ["dep:confium-transparency"]
 verify-attributes = ["dep:confium-attributes"]

@@ -4,9 +4,9 @@
 |---|---|---|
 | **Ruby gem** | `gem install confium` | You're in Ruby. Includes CMP20, GG18, FROST-P256, transparency, audit, all examples. |
 | **Python wheel** | `pip install confium` | You're in Python. Same surface as Ruby. |
-| **Node.js package** | `npm install @confium/confium-node` | You're in Node. Server-side signing. |
-| **WASM (browser)** | `npm install @confium/confium-wasm` | Browser verifier. No signing surface. |
-| **WASM (WASI)** | `npm install @confium/confium-wasm` + build with `--features sign` for `wasm32-wasip1` | Edge compute (Cloudflare Workers, Fastly, Vercel Edge, Deno, Bun). |
+| **Node.js package** | `npm install confium` | You're in Node. Server-side signing. |
+| **WASM (browser)** | `npm install confium-wasm` | Browser verifier. No signing surface. |
+| **WASM (WASI)** | `npm install confium-wasm` + build with `--features sign` for `wasm32-wasip1` | Edge compute (Cloudflare Workers, Fastly, Vercel Edge, Deno, Bun). |
 | **Homebrew (macOS)** | `brew install confium/tap/confium` | You want the CLI on macOS without installing Rust. |
 | **Nix** | `nix profile install github:confium/confium#confium` | You're in Nix. Single static binary. |
 | **Cargo (Rust)** | `cargo install confium-cli` | You're already in Rust. |
@@ -58,6 +58,6 @@ Install Xcode CLT (`xcode-select --install`) or `build-essential`
 **`cargo: command not found`** (any)
 Install Rust via [rustup](https://rustup.rs/).
 
-**`cannot find module '@confium/confium-wasm'`** (Node)
-The npm package is published as `@confium/confium-wasm`, not
+**`cannot find module 'confium-wasm'`** (Node)
+The npm package is published as `confium-wasm`, not
 `confium-wasm`. Make sure your `package.json` uses the scoped name.

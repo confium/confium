@@ -8,7 +8,7 @@
 //!
 //! ## Why Node.js when WASM exists?
 //!
-//! The [`@confium/confium-wasm`](https://www.npmjs.com/package/@confium/confium-wasm)
+//! The [`confium-wasm`](https://www.npmjs.com/package/confium-wasm)
 //! package is **verifier-only by design** — browsers verify,
 //! servers sign. Node.js is server-side. This binding exposes the
 //! *signing* surface for Node consumers: CI release pipelines,
