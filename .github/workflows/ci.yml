@@ -558,22 +558,13 @@ jobs:
         # are non-breaking; verified: all three check 208/208 against the
         # v0.10.11 baseline.)
         #
-        # TEMPORARY: confium-tls-signer gained the draft-ietf-tls-mlkem
-        # pure ML-KEM groups (#526); KemGroup (was HybridGroup) now
-        # enumerates all six groups and is #[non_exhaustive], so future
-        # group additions are non-breaking. Drop this exclusion once the
-        # baseline contains the non_exhaustive enum.
-        # TEMPORARY: confium-tc-bls turned its mock into a real BLS12-381
-        # implementation and gained typed BlsError variants (#527). The
-        # enum is now #[non_exhaustive], so future variants are
-        # non-breaking; drop this exclusion once the baseline contains
-        # the non_exhaustive enum.
-        # TEMPORARY: confium-tc-frost-secp256k1 is a new crate with no
-        # baseline yet; drop this exclusion once a release publishes it.
+        # The temporary exclusions for confium-tls-signer (#526),
+        # confium-tc-bls (#527) and the new confium-tc-frost-secp256k1
+        # crate were dropped after v0.10.14 shipped: the baseline now
+        # contains the #[non_exhaustive] enums and the new crate.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm --exclude confium-tls-signer
-          --exclude confium-tc-bls --exclude confium-tc-frost-secp256k1
+          --exclude confium-store-tpm
 
   # ============================================================================
   # Summary
