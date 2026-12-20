@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Proactive share refresh ([#530](https://github.com/confium/confium/pull/530)) by @[object]
+
+### Other
+
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]

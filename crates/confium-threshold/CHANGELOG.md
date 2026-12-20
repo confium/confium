@@ -9,6 +9,10 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- Add confium-tc-frost-secp256k1 (Shamir + secp256k1 ECDSA FROST) by @[object]
+
+### Added
+
 - BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
 
 ### Fixed

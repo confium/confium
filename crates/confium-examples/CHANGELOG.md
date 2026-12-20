@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Drop the per-share identifier log line by @[object]
+- Do not derive the logged share length from split_secret output by @[object]
+
+### Other
+
+- CodeQL triage fixes (example share logging, fuzz key) by @[object]
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
 ### Other
 
 - Release v0.10.6 by @[object]

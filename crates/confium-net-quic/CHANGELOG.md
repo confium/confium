@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
 ### Fixed
 
 - Select the rustls crypto provider explicitly by @[object]

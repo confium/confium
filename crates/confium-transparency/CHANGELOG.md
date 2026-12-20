@@ -9,6 +9,14 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- First machine-checked proof — Merkle pow2 split total+correct ([#521](https://github.com/confium/confium/pull/521)) by @[object]
+
+### Other
+
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
+### Added
+
 - ML-DSA checkpoint and manifest signing; keyless quorum option by @[object]
 
 ### Fixed

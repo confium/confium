@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Pure ML-KEM TLS 1.3 named groups (MLKEM512/768/1024) by @[object]
+
+### Fixed
+
+- Non_exhaustive KemGroup + temporary semver exclusion by @[object]
+
 ### Other
 
 - Release v0.10.6 by @[object]

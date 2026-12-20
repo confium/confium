@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
+### Other
+
 - Update Cargo.lock dependencies by @[object]
 
 ### Other

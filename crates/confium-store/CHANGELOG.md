@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Cargo fmt after the unsafe_code attribute insertions by @[object]
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
 ### Added
 
 - The sign-with-handle contract — remote signing for KMS backends by @[object]
