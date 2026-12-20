@@ -73,6 +73,7 @@ pub mod inprocess;
 pub mod lagrange;
 pub mod params;
 pub mod poly;
+pub mod refresh;
 pub mod sampling;
 pub mod scheme;
 pub mod sign;

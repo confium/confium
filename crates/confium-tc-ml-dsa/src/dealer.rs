@@ -44,11 +44,11 @@ pub const SHARE_VERSION: u8 = 1;
 const DOMAIN_COMMIT: &[u8] = b"confium-tc-ml-dsa/share-commit/v1";
 
 /// Domain-separation prefix for the commitment-list digest.
-const DOMAIN_DIGEST: &[u8] = b"confium-tc-ml-dsa/commitment-digest/v1";
+pub(crate) const DOMAIN_DIGEST: &[u8] = b"confium-tc-ml-dsa/commitment-digest/v1";
 
 /// Byte offset of the fixed share-blob header (everything before the
 /// public key).
-const HEADER_LEN: usize = 77;
+pub(crate) const HEADER_LEN: usize = 77;
 
 /// A parsed, validated share blob: one party's Shamir shares of s1, s2
 /// and t0 plus the shared public material.
@@ -198,18 +198,18 @@ fn derive_public_key(params: &Params, rho: &[u8; 32], s1: &[Poly], s2: &[Poly]) 
 }
 
 /// OS-seeded random source for Shamir coefficients.
-struct RandomCoefficients {
+pub(crate) struct RandomCoefficients {
     buf: [u8; 4],
 }
 
 impl RandomCoefficients {
-    fn new() -> Result<Self> {
+    pub(crate) fn new() -> Result<Self> {
         let mut buf = [0u8; 4];
         getrandom::fill(&mut buf).map_err(|e| Error::Randomness(e.to_string()))?;
         Ok(RandomCoefficients { buf })
     }
 
-    fn next_coefficient(&mut self) -> Result<u32> {
+    pub(crate) fn next_coefficient(&mut self) -> Result<u32> {
         getrandom::fill(&mut self.buf).map_err(|e| Error::Randomness(e.to_string()))?;
         Ok(u32::from_le_bytes(self.buf) % Q)
     }
@@ -217,7 +217,7 @@ impl RandomCoefficients {
 
 /// Share one vector of polynomials coefficient-wise across the parties:
 /// `shares[party][poly]` holds party `party`'s polynomials.
-fn share_vector(
+pub(crate) fn share_vector(
     polys: &[Poly],
     threshold: u32,
     party_count: u32,
@@ -242,7 +242,7 @@ fn share_vector(
 }
 
 /// Pack one party's share vector for the wire (uniform field elements).
-fn encode_share_vector(params: &Params, polys: &[Poly]) -> Vec<u8> {
+pub(crate) fn encode_share_vector(params: &Params, polys: &[Poly]) -> Vec<u8> {
     let flat: Vec<u32> = polys.iter().flat_map(|p| p.iter().copied()).collect();
     pack_bits(params.share_bits, &flat)
 }
@@ -260,7 +260,7 @@ fn decode_share_vector(params: &Params, polys: usize, bytes: &[u8]) -> Result<Ve
 }
 
 #[allow(clippy::too_many_arguments)] // each argument is a distinct wire field
-fn commitment_for(
+pub(crate) fn commitment_for(
     tag: u8,
     threshold: u32,
     party_count: u32,
