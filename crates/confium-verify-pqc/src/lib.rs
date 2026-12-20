@@ -18,12 +18,13 @@
 //! | FAEST | FAEST-128s/f, FAEST-192s/f, FAEST-256s/f, FAEST-EM-128s/f, FAEST-EM-192s/f, FAEST-EM-256s/f | Pure-Rust [`faest` crate](https://crates.io/crates/faest) 0.3 by the FAEST team (`faest` feature) |
 //! | FN-DSA (Falcon) | `FN-DSA-512` (cat 1), `FN-DSA-1024` (cat 5) | Pure-Rust [`fn-dsa` crate](https://crates.io/crates/fn-dsa) 0.4 (`fn-dsa` feature) — a separate FIPS 206-track standard, not an on-ramp candidate |
 //! | HAWK | `HAWK-512` (cat 1) | Pure-Rust [`hawk512` crate](https://crates.io/crates/hawk512) 0.1 (`hawk` feature) |
+//! | MQOM | 18 instances (`MQOM3-L1-gf16-fast-ct`, …) | Pure-Rust [`quadric-mqom` crate](https://crates.io/crates/quadric-mqom) 0.2 (`mqom` feature) |
 //!
-//! The remaining Round 3 candidates (MQOM, QR-UOV, SDitH, SNOVA, UOV)
-//! now have pure-Rust crates on crates.io (`quadric-mqom`,
-//! `quadric-qruov`, `quadric-uov`, `oqs-native-snova`), but their
-//! minimum Rust versions (1.95-1.97) exceed the workspace's 1.85
-//! MSRV; verify-only integration is tracked in #525. The
+//! The remaining Round 3 candidates (QR-UOV, SDitH, SNOVA, UOV) are not
+//! covered here: SDitH has no Rust crate, and the pure-Rust crates for
+//! the other three (`quadric-qruov`, `quadric-uov`, `oqs-native-snova`)
+//! need a newer Rust than the workspace's 1.95 MSRV (1.97 for the
+//! `oqs-native` family); tracked in #525. The
 //! `sqisign`/`mayo` crates found on crates.io are unmaintained
 //! (2022/2023, pre-on-ramp versions) and were not used.
 //!
@@ -78,6 +79,8 @@ pub mod fndsa;
 pub mod hawk;
 #[cfg(feature = "mayo")]
 pub mod mayo;
+#[cfg(feature = "mqom")]
+pub mod mqom;
 #[cfg(feature = "sqisign")]
 pub mod sqisign;
 
@@ -124,6 +127,8 @@ pub fn supported_algorithms() -> Vec<&'static str> {
     algorithms.extend_from_slice(faest::ALGORITHMS);
     #[cfg(feature = "hawk")]
     algorithms.extend_from_slice(hawk::ALGORITHMS);
+    #[cfg(feature = "mqom")]
+    algorithms.extend(mqom::algorithms());
     algorithms
 }
 
@@ -142,7 +147,8 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
         feature = "sqisign",
         feature = "mayo",
         feature = "faest",
-        feature = "hawk"
+        feature = "hawk",
+        feature = "mqom"
     )))]
     let _ = (algorithm, pk, msg, sig);
     #[cfg(feature = "sqisign")]
@@ -159,6 +165,10 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
     }
     #[cfg(feature = "hawk")]
     if hawk::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    #[cfg(feature = "mqom")]
+    if mqom::verify(algorithm, pk, msg, sig).is_ok() {
         return true;
     }
     false

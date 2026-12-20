@@ -103,7 +103,7 @@ exclude = [
 [workspace.package]
 version = "0.10.14"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 authors = ["Ribose Open <open.source@ribose.com>"]
 license = "BSD-2-Clause"
 homepage = "https://www.confium.org/"
@@ -270,6 +270,8 @@ k256 = { version = "0.14", features = ["ecdsa"] }
 fn-dsa = "0.4"
 # HAWK-512 verify-only support (NIST Round 3 on-ramp candidate).
 hawk512 = "0.1"
+# MQOM on-ramp verify-only support (quadric-mqom; rust-version 1.95).
+quadric-mqom = "0.2"
 ecdsa = "0.17"
 signature = "3"
 elliptic-curve = { version = "0.14", features = ["getrandom"] }
