@@ -565,9 +565,11 @@ jobs:
         # TEMPORARY: confium-tc removed its mock byte-XOR reshare module
         # (#553); real proactive refresh lives in the scheme crates. Drop
         # this exclusion once the baseline no longer contains the module.
+        # TEMPORARY: confium-hqc is a new crate with no baseline yet;
+        # drop this exclusion once a release publishes it.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm --exclude confium-tc
+          --exclude confium-store-tpm --exclude confium-tc --exclude confium-hqc
 
   # ============================================================================
   # Summary

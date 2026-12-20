@@ -1655,6 +1655,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-hqc"
+version = "0.10.14"
+dependencies = [
+ "hqc-kem",
+ "rand 0.10.5",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "confium-hybrid-kem"
 version = "0.10.14"
 dependencies = [
@@ -4183,6 +4192,22 @@ name = "hostname-validator"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f558a64ac9af88b5ba400d99b579451af0d39c6d360980045b91aac966d705e2"
+
+[[package]]
+name = "hqc-kem"
+version = "0.1.0-rc.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "567c018731a79927e95c4dd5ff3e0e51b495c12c809d36c6e45d14cfab52ff9d"
+dependencies = [
+ "ctutils",
+ "pkcs8",
+ "rand 0.10.5",
+ "sha3 0.12.0",
+ "shake",
+ "subtle",
+ "thiserror 2.0.21",
+ "zeroize",
+]
 
 [[package]]
 name = "http"
