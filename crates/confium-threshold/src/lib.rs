@@ -41,6 +41,10 @@ pub use confium_tc_frost_ed25519 as frost_ed25519;
 /// FROST over Ed448.
 pub use confium_tc_frost_ed448 as frost_ed448;
 
+#[cfg(feature = "frost-secp256k1")]
+/// FROST over secp256k1.
+pub use confium_tc_frost_secp256k1 as frost_secp256k1;
+
 #[cfg(feature = "frost-ml-dsa-65")]
 /// Threshold ML-DSA-65 (FIPS 204, category 3) — research scheme,
 /// opt-in and excluded from `full` (same policy as the

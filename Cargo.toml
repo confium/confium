@@ -50,6 +50,7 @@ members = [
     "crates/confium-tc-fhe-bfv",
     "crates/confium-tc-frost-ed25519",
     "crates/confium-tc-frost-ed448",
+    "crates/confium-tc-frost-secp256k1",
     "crates/confium-tc-frost-ml-dsa-65",
     "crates/confium-tc-frost-ml-dsa-87",
     "crates/confium-tc-frost-p256",
@@ -150,6 +151,7 @@ confium-tc-elgamal-p256 = { path = "crates/confium-tc-elgamal-p256", version = "
 confium-tc-fhe-bfv = { path = "crates/confium-tc-fhe-bfv", version = "0.10.13" }
 confium-tc-frost-ed25519 = { path = "crates/confium-tc-frost-ed25519", version = "0.10.13" }
 confium-tc-frost-ed448 = { path = "crates/confium-tc-frost-ed448", version = "0.10.13" }
+confium-tc-frost-secp256k1 = { path = "crates/confium-tc-frost-secp256k1", version = "0.10.13" }
 confium-tc-frost-ml-dsa-65 = { path = "crates/confium-tc-frost-ml-dsa-65", version = "0.10.13" }
 confium-tc-frost-ml-dsa-87 = { path = "crates/confium-tc-frost-ml-dsa-87", version = "0.10.13" }
 confium-tc-frost-p256 = { path = "crates/confium-tc-frost-p256", version = "0.10.13" }
