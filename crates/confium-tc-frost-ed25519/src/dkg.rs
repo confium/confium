@@ -474,7 +474,7 @@ pub fn parse_output(
 }
 
 /// Encode the DKG output blob.
-fn encode_dkg_output(
+pub(crate) fn encode_dkg_output(
     pubkey: &[u8; group::ELEMENT_BYTES],
     share: &[u8; group::SCALAR_BYTES],
 ) -> Vec<u8> {

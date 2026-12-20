@@ -52,6 +52,7 @@ pub mod error;
 pub mod group;
 pub mod inprocess;
 pub mod polynomial;
+pub mod refresh;
 pub mod sign;
 pub mod transcript;
 
