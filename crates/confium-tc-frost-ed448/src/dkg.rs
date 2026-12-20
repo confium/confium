@@ -539,7 +539,7 @@ pub fn parse_share_blob(blob: &[u8]) -> Result<DealtRound1> {
 }
 
 /// Encode the DKG output blob.
-fn encode_dkg_output(
+pub(crate) fn encode_dkg_output(
     pubkey: &[u8; group::ELEMENT_BYTES],
     share: &[u8; group::SCALAR_BYTES],
 ) -> Vec<u8> {
