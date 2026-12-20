@@ -5,226 +5,226 @@
 version = "0.10"
 
 [policy.confium-api]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-attributes]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-bp512]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-cbom]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-ceremony]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-cli]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-composite]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-composite-threshold]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-coordinator]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-core]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-crypto-vss]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-crypto-zk]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-daemon]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-deployment]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-examples]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-hybrid-kem]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-jce-provider]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-keyless]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-log-monitor]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-log-server]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-macros]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-mock-plugin]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-net]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-net-noise]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-net-quic]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-net-tcp]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-net-ws]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-node]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-observability]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-oidc]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-openssl-provider]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-operator]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-patterns]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-pkcs11-server]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-pki]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-pki-tc]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-privacy]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-publish]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-registry]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-ring]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-sandbox-process]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-sandbox-wasm]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-signatif]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-store]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-store-cloud]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-store-openpgp-card]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-store-pkcs11]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-store-tpm]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-bls]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-cmp20]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-core]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-ecdh]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-ecies-p256]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-elgamal-p256]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-fhe-bfv]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-frost-ed25519]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-frost-ed448]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-frost-ml-dsa-65]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-frost-ml-dsa-87]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-frost-p256]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-gg18]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-keys]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-ml-dsa]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-ml-kem]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-rsa]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tc-slh-dsa]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-test-harness]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-threshold]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-tls-signer]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-transparency]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-verify]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-verify-server]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [policy.confium-wasm]
-audit-as-crates-io = true
+audit-as-crates-io = false
 
 [[exemptions.addchain]]
 version = "0.3.1"
@@ -688,302 +688,6 @@ criteria = "safe-to-deploy"
 
 [[exemptions.concurrent-queue]]
 version = "2.5.0"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-api]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-attributes]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-bp512]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-cbom]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-ceremony]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-cli]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-composite]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-composite-threshold]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-coordinator]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-core]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-crypto-vss]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-crypto-zk]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-daemon]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-deployment]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-examples]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-hybrid-kem]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-jce-provider]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-keyless]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-log-monitor]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-log-server]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-macros]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-mock-plugin]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-net]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-net-noise]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-net-quic]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-net-tcp]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-net-ws]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-node]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-observability]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-oidc]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-openssl-provider]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-operator]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-patterns]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-pkcs11-server]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-pki]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-pki-tc]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-privacy]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-publish]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-registry]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-ring]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-sandbox-process]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-sandbox-wasm]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-signatif]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-store]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-store-cloud]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-store-openpgp-card]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-store-pkcs11]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-store-tpm]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-bls]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-cmp20]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-core]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-ecdh]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-ecies-p256]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-elgamal-p256]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-fhe-bfv]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-frost-ed25519]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-frost-ed448]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-frost-ml-dsa-65]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-frost-ml-dsa-87]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-frost-p256]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-gg18]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-keys]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-ml-dsa]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-ml-kem]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-rsa]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tc-slh-dsa]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-test-harness]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-threshold]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-tls-signer]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-transparency]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-verify]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-verify-server]]
-version = "0.10.13"
-criteria = "safe-to-deploy"
-
-[[exemptions.confium-wasm]]
-version = "0.10.13"
 criteria = "safe-to-deploy"
 
 [[exemptions.const-oid]]
