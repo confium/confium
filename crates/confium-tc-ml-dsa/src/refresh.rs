@@ -3,7 +3,7 @@
 //! Each party contributes, for every coefficient of its shared s1, s2 and
 //! t0 polynomials, a degree-(T−1) polynomial over Z_q with zero constant
 //! term (the coefficient-wise share of the all-zero vectors, via
-//! [`crate::dealer`]'s [`share_vector`]). Contributions are added
+//! [`crate::dealer`]'s internal `share_vector`). Contributions are added
 //! coefficient-wise (mod q) to the destination party's share polynomials.
 //! Because every polynomial evaluates to zero at x = 0, the aggregate key
 //! — and the standard ML-DSA public key — are unchanged, while a
