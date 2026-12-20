@@ -170,7 +170,7 @@ fn hash_leaf(entry_hash: Hash) -> Hash {
 /// # Example
 ///
 /// ```js
-/// import init, { compute_artifact_hash } from "@confium/confium-wasm";
+/// import init, { compute_artifact_hash } from "confium-wasm";
 /// await init();
 /// const h = compute_artifact_hash(certDerBytes);  // Uint8Array(32)
 /// ```

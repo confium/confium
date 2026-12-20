@@ -1,4 +1,4 @@
-# Releasing `@confium/confium-wasm`
+# Releasing `confium-wasm`
 
 This package uses npm's **trusted publishing** model — no long-lived
 `NPM_TOKEN` secret. The setup is a one-time per-package ritual; subsequent
@@ -22,7 +22,7 @@ releases happen automatically from the `wasm.yml` workflow on tag push.
    This must be done by an owner of the `@confium` scope on npm.
 
 3. **Configure trusted publishing** on npm:
-   - Visit <https://www.npmjs.com/package/@confium/confium-wasm/access>
+   - Visit <https://www.npmjs.com/package/confium-wasm/access>
    - Under **Configured GitHub Actions**, add:
      - **Repository**: `confium/confium`
      - **Workflow**: `.github/workflows/wasm.yml`
@@ -54,13 +54,13 @@ The `wasm.yml` workflow will:
 Once published, consumers can install:
 
 ```sh
-npm install @confium/confium-wasm
+npm install confium-wasm
 ```
 
 And check provenance:
 
 ```sh
-npm view @confium/confium-wasm --json | jq '.dist.attestation'
+npm view confium-wasm --json | jq '.dist.attestation'
 ```
 
 ## Why trusted publishing?

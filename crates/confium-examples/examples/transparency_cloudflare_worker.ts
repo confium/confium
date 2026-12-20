@@ -3,7 +3,7 @@
 //
 //   wrangler deploy
 
-import init, { verifyInclusionWithHead } from '@confium/confium-wasm';
+import init, { verifyInclusionWithHead } from 'confium-wasm';
 
 export default {
   async fetch(req: Request): Promise<Response> {

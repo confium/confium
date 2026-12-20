@@ -1,11 +1,11 @@
 ---
 title: "WASM binding guide"
-description: Installation, feature flags, and end-to-end usage of @confium/confium-wasm in browser and Node.js.
+description: Installation, feature flags, and end-to-end usage of confium-wasm in browser and Node.js.
 ---
 
 # WASM binding guide
 
-`@confium/confium-wasm` is the browser/Node.js verifier package for
+`confium-wasm` is the browser/Node.js verifier package for
 Confium. It targets `wasm32-unknown-unknown` and is verifier-only by
 design — see [WASM verifier-only explainer](./wasm-verifier-only.mdx)
 for the threat model.
@@ -13,11 +13,11 @@ for the threat model.
 ## Install
 
 ```bash
-npm install @confium/confium-wasm
+npm install confium-wasm
 # or
-yarn add @confium/confium-wasm
+yarn add confium-wasm
 # or
-pnpm add @confium/confium-wasm
+pnpm add confium-wasm
 ```
 
 Pre-built wheels are published for:
@@ -45,7 +45,7 @@ npm package ships with all features on.
 ## Quickstart: verify a composite signature
 
 ```typescript
-import { CompositeSignature } from "@confium/confium-wasm";
+import { CompositeSignature } from "confium-wasm";
 
 const json = await (await fetch("/api/sig.json")).text();
 const sig = new CompositeSignature(json);
@@ -69,7 +69,7 @@ import {
   MerkleTree,
   InclusionProof,
   verify_inclusion_with_head,
-} from "@confium/confium-wasm";
+} from "confium-wasm";
 
 // Server-provided proof + tree head.
 const proofJson = await (await fetch("/api/proof.json")).text();
@@ -86,7 +86,7 @@ if (!ok) throw new Error("inclusion proof failed");
 ## Quickstart: evaluate an attribute predicate
 
 ```typescript
-import { Predicate } from "@confium/confium-wasm";
+import { Predicate } from "confium-wasm";
 
 const pred = new Predicate(
   'and(min_count("role:director", 3), min_distinct("region", 2))',
@@ -108,7 +108,7 @@ method has a TypeScript signature. The Rust doc comments surface as
 JSDoc in your IDE.
 
 ```typescript
-import type { CompositeSignature as ICompositeSignature } from "@confium/confium-wasm";
+import type { CompositeSignature as ICompositeSignature } from "confium-wasm";
 
 const sig: ICompositeSignature = new CompositeSignature(json);
 //        ^? CompositeSignature with full method type info

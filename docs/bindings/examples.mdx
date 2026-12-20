@@ -57,10 +57,10 @@ result = cs.verify(message)
 assert result.all_verified is True
 ```
 
-**WASM** (`@confium/confium-wasm`):
+**WASM** (`confium-wasm`):
 
 ```js
-import { CompositeSignature, ED25519 } from "@confium/confium-wasm";
+import { CompositeSignature, ED25519 } from "confium-wasm";
 
 const seed = new Uint8Array(32).fill(0x42);
 const message = new TextEncoder().encode("hello confium");
@@ -122,10 +122,10 @@ proof = tree.inclusion_proof(seq)
 tree.verify_inclusion(seq, proof, root)
 ```
 
-**WASM** (`@confium/confium-wasm`):
+**WASM** (`confium-wasm`):
 
 ```js
-import { MerkleTree, ARTIFACT_TYPES } from "@confium/confium-wasm";
+import { MerkleTree, ARTIFACT_TYPES } from "confium-wasm";
 
 const tree = new MerkleTree();
 const hash = new Uint8Array(32);
@@ -184,10 +184,10 @@ signers = [
 assert pred.evaluate(signers) is True
 ```
 
-**WASM** (`@confium/confium-wasm`):
+**WASM** (`confium-wasm`):
 
 ```js
-import { Predicate } from "@confium/confium-wasm";
+import { Predicate } from "confium-wasm";
 
 const pred = new Predicate(
   'and(min_count("role:director", 3), min_distinct("region", 3))'

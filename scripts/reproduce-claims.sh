@@ -56,7 +56,7 @@ echo "OK: generated surfaces match committed stubs"
 step "Claim 7: threshold WASM verifier replays the corpus in Node"
 node crates/confium-wasm/scripts/build-package.mjs >/dev/null
 node --test crates/confium-wasm/test/facade.test.mjs || fail "WASM facade corpus replay failed"
-echo "OK: 24/24 corpus vectors verify in Node via @confium/confium-wasm"
+echo "OK: 24/24 corpus vectors verify in Node via confium-wasm"
 
 step "Claim 8: hybrid PQ transport between coordinator endpoints"
 cargo test -q -p confium-net-noise hybrid || fail "hybrid:// transport tests failed"

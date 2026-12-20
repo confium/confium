@@ -153,7 +153,7 @@ fn algorithm_matches(requested: &str, component_algorithm: &str) -> bool {
 fn print_version() {
     println!("confium-verify: product umbrella");
     println!("  crates:");
-    println!("    confium-wasm          (@confium/confium-wasm on npm)");
+    println!("    confium-wasm          (confium-wasm on npm)");
     println!("    confium-verify-server (https://docs.rs/confium-verify-server)");
     println!("    confium-composite     (https://docs.rs/confium-composite)");
     println!("    confium-python        (PyPI: confium)");

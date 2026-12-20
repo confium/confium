@@ -1,5 +1,5 @@
 {
-  "name": "@confium/confium-node",
+  "name": "confium",
   "version": "0.10.6",
   "description": "Node.js bindings for the Confium threshold cryptography framework (CMP20 + GG18 + FROST-P256 + ElGamal-P256)",
   "main": "index.js",

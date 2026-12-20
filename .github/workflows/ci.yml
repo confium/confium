@@ -455,7 +455,7 @@ jobs:
         with:
           node-version: "24"
 
-      # The JS side of @confium/confium-wasm (facades, types, build and
+      # The JS side of confium-wasm (facades, types, build and
       # size-budget scripts, corpus tests) is canonical in
       # confium/confium-ts; overlay it onto the engine checkout so this
       # job exercises exactly what that repository ships.

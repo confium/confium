@@ -21,7 +21,7 @@ WASM-bindgen surface, verifier-only by design.
 ## Usage (from JS/TS)
 
 ```js
-import init, { CompositeSignature, verify_ed25519 } from "@confium/confium-wasm";
+import init, { CompositeSignature, verify_ed25519 } from "confium-wasm";
 
 await init();
 
@@ -48,7 +48,7 @@ wasm-pack build crates/confium-wasm --target web --release --scope confium
 ```
 
 Output lands in `crates/confium-wasm/pkg/`, ready for npm publish as
-`@confium/confium-wasm`.
+`confium-wasm`.
 
 ## License
 

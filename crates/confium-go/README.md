@@ -83,4 +83,4 @@ BSD-2-Clause, same as the rest of Confium.
 - [Go package reference](https://pkg.go.dev/github.com/confium/confium-go)
 - [Ruby binding](https://github.com/confium/confium-ruby)
 - [Python binding](https://pypi.org/project/confium/)
-- [Node.js binding](https://www.npmjs.com/package/@confium/confium-node)
+- [Node.js binding](https://www.npmjs.com/package/confium)

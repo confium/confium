@@ -1,6 +1,6 @@
-# `@confium/confium-node` — Node.js bindings for Confium
+# `confium` — Node.js bindings for Confium
 
-[![npm version](https://img.shields.io/npm/v/@confium/confium-node.svg)](https://www.npmjs.com/package/@confium/confium-node)
+[![npm version](https://img.shields.io/npm/v/confium.svg)](https://www.npmjs.com/package/confium)
 [![license](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
 
 Server-side Node.js bindings for the
@@ -11,7 +11,7 @@ bindings — full parity across all three languages.
 ## Why Node.js when WASM exists?
 
 The companion package
-[`@confium/confium-wasm`](https://www.npmjs.com/package/@confium/confium-wasm)
+[`confium-wasm`](https://www.npmjs.com/package/confium-wasm)
 is **verifier-only by design** — browsers verify, servers sign.
 Node.js is server-side. This binding exposes the *signing* surface
 for Node consumers: CI release pipelines, signing microservices,
@@ -20,11 +20,11 @@ scheduled-ceremony workers.
 ## Install
 
 ```sh
-npm install @confium/confium-node
+npm install confium
 # or
-yarn add @confium/confium-node
+yarn add confium
 # or
-pnpm add @confium/confium-node
+pnpm add confium
 ```
 
 Pre-built wheels ship for:
@@ -36,7 +36,7 @@ Pre-built wheels ship for:
 ## Quickstart
 
 ```javascript
-const { Cmp20, Gg18 } = require("@confium/confium-node");
+const { Cmp20, Gg18 } = require("confium");
 const { createVerify, createPublicKey } = require("node:crypto");
 
 // 1. Threshold keygen (2-of-3 CMP20).
@@ -111,6 +111,6 @@ BSD-2-Clause, same as the rest of Confium.
 ## See also
 
 - [Confium project](https://www.confium.org/)
-- [`@confium/confium-wasm`](https://www.npmjs.com/package/@confium/confium-wasm) — browser verifier.
+- [`confium-wasm`](https://www.npmjs.com/package/confium-wasm) — browser verifier.
 - [Ruby binding](https://github.com/confium/confium-ruby)
 - [Python binding](https://pypi.org/project/confium/)

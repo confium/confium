@@ -165,7 +165,7 @@ jobs:
           '
 
   npm:
-    name: npm (@confium/confium-wasm)
+    name: npm (confium-wasm)
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     steps:
@@ -183,7 +183,7 @@ jobs:
         run: |
           mkdir audit && cd audit
           npm init -y >/dev/null
-          npm install @confium/confium-wasm
+          npm install confium-wasm
           npm audit signatures
 
       - name: Assert exact workspace version and replay conformance corpus
@@ -195,15 +195,15 @@ jobs:
           node - <<'JS'
           const fs = require("node:fs");
           const path = require("node:path");
-          const pkg = require("@confium/confium-wasm/package.json");
+          const pkg = require("confium-wasm/package.json");
           const ws = fs.readFileSync(process.env.WORKSPACE_TOML, "utf8").match(/^version\s*=\s*"([^"]+)"/m)[1];
-          console.log(`@confium/confium-wasm=${pkg.version} workspace=${ws}`);
+          console.log(`confium-wasm=${pkg.version} workspace=${ws}`);
           if (pkg.version !== ws) {
-            console.error(`::error::@confium/confium-wasm on npm is ${pkg.version}, workspace is ${ws} (https://www.npmjs.com/package/@confium/confium-wasm)`);
+            console.error(`::error::confium-wasm on npm is ${pkg.version}, workspace is ${ws} (https://www.npmjs.com/package/confium-wasm)`);
             process.exit(1);
           }
 
-          const wasm = require("@confium/confium-wasm");
+          const wasm = require("confium-wasm");
           if (typeof wasm.verify === "function") {
             const dir = process.env.CONFIUM_CONFORMANCE_DIR;
             let checked = 0;
