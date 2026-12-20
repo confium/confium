@@ -1,0 +1,26 @@
+[package]
+name = "confium-hqc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "HQC (FIPS 207) post-quantum KEM support — the standard parameter sets HQC-128/192/256"
+documentation = "https://docs.rs/confium-hqc"
+keywords = ["crypto", "hqc", "kem", "post-quantum", "fips-207"]
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+hqc-kem = { workspace = true }
+rand-v10 = { workspace = true }
+thiserror = { workspace = true }

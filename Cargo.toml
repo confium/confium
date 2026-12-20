@@ -89,6 +89,8 @@ members = [
     "crates/confium-verify",
     # NIST on-ramp Round 3 verify-only support (issue #419).
     "crates/confium-verify-pqc",
+    # HQC (FIPS 207) standard KEM support (issue #523).
+    "crates/confium-hqc",
 ]
 exclude = [
     # The vendored NIST reference C in these crates does not compile
@@ -195,6 +197,7 @@ confium-verify = { path = "crates/confium-verify", version = "0.10.14" }
 sqisign-sys = { path = "crates/sqisign-sys" }
 mayo-sys = { path = "crates/mayo-sys" }
 confium-verify-pqc = { path = "crates/confium-verify-pqc" }
+confium-hqc = { path = "crates/confium-hqc", version = "0.10.14" }
 
 cc = "1"
 faest = { version = "0.3", default-features = false, features = ["std"] }
@@ -272,6 +275,10 @@ fn-dsa = "0.4"
 hawk512 = "0.1"
 # MQOM on-ramp verify-only support (quadric-mqom; rust-version 1.95).
 quadric-mqom = "0.2"
+# HQC (FIPS 207) standard KEM support (hqc-kem; rust-version 1.89).
+hqc-kem = { version = "0.1.0-rc.3", default-features = false, features = ["kgen", "ecap", "dcap", "std"] }
+# rand 0.10 for the hqc-kem API (the workspace main line is rand 0.8).
+rand-v10 = { package = "rand", version = "0.10" }
 ecdsa = "0.17"
 signature = "3"
 elliptic-curve = { version = "0.14", features = ["getrandom"] }
