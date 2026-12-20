@@ -863,17 +863,22 @@ mod tests {
     // RNG testing
     #[test]
     fn frequency_test_random_data() {
-        use rand_core::RngCore;
-        let mut data = vec![0u8; 1000];
-        rand_core::OsRng.fill_bytes(&mut data);
+        // Deterministic pseudo-random sample (splitmix64): an OS-random
+        // sample fails this threshold ~1-in-1000 runs by construction.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^ (z >> 31)
+        };
+        let data: Vec<u8> = (0..125).flat_map(|_| next().to_le_bytes()).collect();
         let p_value = frequency_test(&data);
-        // p-value threshold 0.001 (1 in 1000) — at 0.01 the test would
-        // flap ~1% of runs by definition. Even at 0.001 the test is
-        // probabilistic; treat values in the borderline range as
-        // informational rather than a hard failure.
-        if p_value <= 0.001 {
-            panic!("p-value {p_value} is far below the random-data expectation");
-        }
+        assert!(
+            p_value > 0.001,
+            "p-value {p_value} is far below the random-data expectation"
+        );
     }
 
     #[test]
