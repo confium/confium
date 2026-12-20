@@ -23,6 +23,7 @@ use confium_tc_cmp20::BP512_DKG_SCHEME_NAME;
 use confium_tc_cmp20::DKG_SCHEME_NAME;
 use confium_tc_cmp20::P384_DKG_SCHEME_NAME;
 use confium_tc_cmp20::P521_DKG_SCHEME_NAME;
+use confium_tc_cmp20::SECP256K1_DKG_SCHEME_NAME;
 use confium_tc_ml_dsa::scheme::SchemeSet;
 use ml_dsa::MlDsa44;
 use ml_dsa::MlDsa65;
@@ -128,6 +129,7 @@ fn cmp20_scheme_for_group(group: &str) -> Option<&'static str> {
         "P-384" | "secp384r1" => Some(P384_DKG_SCHEME_NAME),
         "P-521" | "secp521r1" => Some(P521_DKG_SCHEME_NAME),
         "brainpoolP512r1" | "BP512" => Some(BP512_DKG_SCHEME_NAME),
+        "secp256k1" | "SECP256K1" => Some(SECP256K1_DKG_SCHEME_NAME),
         _ => None,
     }
 }
@@ -213,6 +215,10 @@ pub fn sign(
                     confium_tc_cmp20::inprocess::sign_bp512(&key.shares, key.threshold, digest)
                         .map_err(|e| ProviderError::Ceremony(e.to_string()))
                 }
+                "secp256k1" | "SECP256K1" => {
+                    confium_tc_cmp20::inprocess::sign_secp256k1(&key.shares, key.threshold, digest)
+                        .map_err(|e| ProviderError::Ceremony(e.to_string()))
+                }
                 "P-521" | "secp521r1" => {
                     confium_tc_cmp20::inprocess::sign_p521(&key.shares, key.threshold, digest)
                         .map_err(|e| ProviderError::Ceremony(e.to_string()))
@@ -282,6 +288,16 @@ pub fn verify(
                         return Ok(false);
                     };
                     use confium_bp512::ecdsa::signature::Verifier as _;
+                    Ok(vk.verify(digest, &sig).is_ok())
+                }
+                "secp256k1" | "SECP256K1" => {
+                    let Ok(vk) = k256::ecdsa::VerifyingKey::from_sec1_bytes(public_key) else {
+                        return Err(ProviderError::BadInput("SEC1 public key"));
+                    };
+                    let Ok(sig) = k256::ecdsa::Signature::from_slice(signature) else {
+                        return Ok(false);
+                    };
+                    use k256::ecdsa::signature::Verifier as _;
                     Ok(vk.verify(digest, &sig).is_ok())
                 }
                 "P-521" | "secp521r1" => {

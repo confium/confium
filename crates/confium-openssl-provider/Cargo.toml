@@ -30,10 +30,11 @@ p256 = { workspace = true, features = ["ecdsa"] }
 p384 = { workspace = true, features = ["ecdsa"] }
 confium-bp512 = { workspace = true, features = ["ecdsa"] }
 p521 = { workspace = true, features = ["ecdsa"] }
+k256 = { workspace = true, features = ["ecdsa"] }
 
 [package.metadata.cargo-machete]
 # Scheme crates are exercised by dispatch.rs and the corpus test.
-ignored = ["confium-tc-cmp20", "confium-tc-ml-dsa", "ml-dsa", "p256", "p384", "p521"]
+ignored = ["confium-tc-cmp20", "confium-tc-ml-dsa", "ml-dsa", "p256", "p384", "p521", "k256"]
 
 [lib]
 crate-type = ["rlib"]

@@ -98,14 +98,14 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "confium-attributes"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "confium-bp512"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "confium-composite"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "ed25519-dalek",
  "ed448-goldilocks",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "confium-deployment"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "confium-signatif",
  "hex",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "confium-pki"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "data-encoding",
  "der",
@@ -180,6 +180,7 @@ dependencies = [
  "getrandom 0.4.4",
  "hex",
  "jiff",
+ "k256",
  "ml-dsa",
  "p256",
  "p384",
@@ -193,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signatif"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "base64ct",
  "confium-composite",
@@ -211,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "confium-tc-core",
  "hmac",
@@ -231,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-cmp20"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "confium-bp512",
  "confium-tc",
@@ -239,6 +240,7 @@ dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
  "inventory",
+ "k256",
  "num-bigint",
  "num-traits",
  "p256",
@@ -251,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-core"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
@@ -271,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-elgamal-p256"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "getrandom 0.4.4",
  "p256",
@@ -283,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-p256"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
@@ -295,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-gg18"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "confium-tc",
  "crypto-bigint",
@@ -309,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-dsa"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
@@ -323,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-kem"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "aes-gcm",
  "confium-tc",
@@ -339,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "confium-transparency"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -802,6 +804,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
 dependencies = [
  "jiff-tzdb",
+]
+
+[[package]]
+name = "k256"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93f50113171a713f4a4231ef82eb26703607139b35dcb56241f0ceab2ae1f7d8"
+dependencies = [
+ "cpubits",
+ "ecdsa",
+ "elliptic-curve",
+ "primeorder",
+ "sha2 0.11.0",
+ "signature",
+ "wnaf",
 ]
 
 [[package]]

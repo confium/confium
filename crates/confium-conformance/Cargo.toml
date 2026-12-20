@@ -22,6 +22,7 @@ p256 = { workspace = true, features = ["ecdsa"] }
 p384 = { workspace = true, features = ["ecdsa"] }
 p521 = { workspace = true, features = ["ecdsa"] }
 confium-bp512 = { workspace = true, features = ["ecdsa"] }
+k256 = { workspace = true, features = ["ecdsa"] }
 hex = { workspace = true }
 
 [package.metadata.cargo-machete]
@@ -34,6 +35,7 @@ ignored = [
     "p384",
     "p521",
     "confium-bp512",
+    "k256",
     "hex",
 ]
 
