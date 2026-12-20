@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 homepage.workspace = true
 publish = false
-description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, HAWK, MAYO, SQIsign) and FN-DSA (Falcon)"
+description = "Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, HAWK, MAYO, MQOM, SQIsign) and FN-DSA (Falcon)"
 
 [lib]
 crate-type = ["rlib"]
@@ -28,9 +28,11 @@ faest = ["dep:faest"]
 fn-dsa = ["dep:fn-dsa"]
 # HAWK (NIST Round 3 on-ramp, HAWK-512) via the pure-Rust `hawk512` crate.
 hawk = ["dep:hawk512"]
+# MQOM (NIST Round 3 on-ramp, 18 instances) via the pure-Rust `quadric-mqom` crate.
+mqom = ["dep:quadric-mqom"]
 # Umbrella: everything needed to verify standard artifacts from the
 # NIST on-ramp Round 3 candidates Confium covers.
-onramp = ["sqisign", "mayo", "faest", "hawk"]
+onramp = ["sqisign", "mayo", "faest", "hawk", "mqom"]
 
 [dependencies]
 sqisign-sys = { workspace = true, optional = true }
@@ -38,6 +40,7 @@ mayo-sys = { workspace = true, optional = true }
 faest = { workspace = true, optional = true }
 fn-dsa = { workspace = true, optional = true }
 hawk512 = { workspace = true, optional = true }
+quadric-mqom = { workspace = true, optional = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

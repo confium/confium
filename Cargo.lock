@@ -2570,6 +2570,7 @@ dependencies = [
  "hawk512",
  "hex",
  "mayo-sys",
+ "quadric-mqom",
  "sqisign-sys",
  "thiserror 2.0.21",
 ]
@@ -5955,6 +5956,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
+name = "quadric-mqom"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ff53aa8afc643651ace49d7f9d925ab593e943b0bf002445ef8ddf8d98ef6d1"
+dependencies = [
+ "rand_core 0.10.1",
+ "shake",
+ "side-channel-toolkit",
+ "zeroize",
+]
+
+[[package]]
 name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6959,6 +6972,15 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "side-channel-toolkit"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc3729e2f68fc8302d4e753753002288e0b5f187629afd47bbfc7680700aacdb"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "signal-hook-registry"

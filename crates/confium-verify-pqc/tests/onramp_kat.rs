@@ -243,20 +243,22 @@ fn typed_length_mismatch_errors() {
 
 #[test]
 fn supported_algorithms_is_complete() {
-    use confium_verify_pqc::{faest, hawk, mayo, sqisign, supported_algorithms};
+    use confium_verify_pqc::{faest, hawk, mayo, mqom, sqisign, supported_algorithms};
 
     let algorithms = supported_algorithms();
+    let mqom_algorithms = mqom::algorithms();
     for expected in sqisign::ALGORITHMS
         .iter()
         .chain(mayo::ALGORITHMS)
         .chain(faest::ALGORITHMS)
         .chain(hawk::ALGORITHMS)
+        .chain(mqom_algorithms.iter())
     {
         assert!(
             algorithms.contains(expected),
             "{expected} missing from supported_algorithms()"
         );
     }
-    // 3 SQIsign + 4 MAYO + 12 FAEST + 1 HAWK.
-    assert_eq!(algorithms.len(), 20);
+    // 3 SQIsign + 4 MAYO + 12 FAEST + 1 HAWK + 18 MQOM.
+    assert_eq!(algorithms.len(), 38);
 }

@@ -29,7 +29,7 @@ and exposes the `cfm_*` C ABI.
 ## Option 2: Nix flake (recommended for development)
 
 A fully reproducible dev shell is provided via `flake.nix`. It pins
-Rust 1.85+ (edition 2024), cbindgen, CMake, Boost, asciidoctor, and
+Rust 1.95+ (edition 2024), cbindgen, CMake, Boost, asciidoctor, and
 everything else required to build the workspace and run CI locally.
 
 ```sh
@@ -47,7 +47,7 @@ cargo test --workspace
 
 ### Prerequisites
 
-- Rust stable 1.85+ via [rustup](https://rustup.rs/). The toolchain is
+- Rust stable 1.95+ via [rustup](https://rustup.rs/). The toolchain is
   pinned in `rust-toolchain.toml`.
 - CMake 3.15+ (only required for the C-binding tests under `cpp-tests/`).
 - `cbindgen` 0.29+ (`cargo install cbindgen`) — only required to

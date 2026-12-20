@@ -2,7 +2,7 @@
 name = "confium-python"
 version = "0.10.13"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.95"
 authors = ["Ribose Open <open.source@ribose.com>"]
 license = "BSD-2-Clause"
 homepage = "https://www.confium.org/"
