@@ -116,6 +116,7 @@ pub mod hash;
 pub mod inprocess;
 pub mod mpc_prf;
 pub mod params;
+pub mod refresh;
 pub mod scheme;
 pub mod session;
 pub mod shamir;

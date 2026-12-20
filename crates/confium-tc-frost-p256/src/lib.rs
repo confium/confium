@@ -40,6 +40,7 @@
 #![allow(missing_docs)] // TODO: document before 1.0
 
 pub mod keys;
+pub mod refresh;
 pub mod scalar;
 pub mod shamir;
 pub mod sign;

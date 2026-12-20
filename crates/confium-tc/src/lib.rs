@@ -11,16 +11,20 @@
 //!
 //! - the `cfm_tc_*` FFI surface for threshold sessions
 //! - async session coordinator (for globally distributed signers)
-//! - share re-sharing + proactive refresh (committee evolution without
-//!   changing public key)
 //! - threshold KEM session interface (parallel to signing session)
 //! - Paillier encryption (used by CMP20 / GG18 MtA)
+//!
+//! Proactive share refresh lives in the scheme crates
+//! (`confium_tc_cmp20::refresh`, `confium_tc_gg18::refresh`,
+//! `confium_tc_frost_ed25519::refresh`, `confium_tc_frost_ed448::refresh`,
+//! `confium_tc_frost_p256::refresh`), where the field arithmetic of the
+//! scheme is known.
 //!
 //! ## Migration: `confium-tc` → `confium-tc-core`
 //!
 //! New consumers should depend on `confium-tc-core` directly for the
 //! session primitives (Session, SessionParams, Party, PartyList, Share,
-//! TcScheme, etc.). The coordinator, KEM, Paillier, and reshare modules
+//! TcScheme, etc.). The coordinator, KEM, and Paillier modules
 //! are still being extracted and remain in this crate temporarily.
 //!
 //! See `TODO.roadmap/04-threshold-cryptography.md` — this is the entire
@@ -59,7 +63,6 @@ pub mod ffi;
 pub mod inprocess;
 pub mod kem;
 pub mod paillier;
-pub mod reshare;
 pub mod schemes;
 
 // The register_tc_scheme! macro is #[macro_export]'d from tc-core,

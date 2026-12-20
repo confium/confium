@@ -1,6 +1,6 @@
 # confium-tc
 
-Threshold cryptography primitives: session, coordinator, reshare, KEM, TCP server
+Threshold cryptography primitives: session, coordinator, KEM, TCP server
 
 ## Installation
 
