@@ -36,10 +36,11 @@ impl DistributedLockManager {
         let mut leases = self.leases.lock().unwrap();
         let now = Timestamp::now();
 
-        if let Some(existing) = leases.get(resource) {
-            if existing.holder != holder && existing.expires_at > now {
-                return None;
-            }
+        if let Some(existing) = leases.get(resource)
+            && existing.holder != holder
+            && existing.expires_at > now
+        {
+            return None;
         }
 
         let mut next = self.next_token.lock().unwrap();
@@ -62,11 +63,11 @@ impl DistributedLockManager {
     /// Release a lock. Only the holder can release.
     pub fn release(&self, resource: &str, holder: &str) -> bool {
         let mut leases = self.leases.lock().unwrap();
-        if let Some(lease) = leases.get(resource) {
-            if lease.holder == holder {
-                leases.remove(resource);
-                return true;
-            }
+        if let Some(lease) = leases.get(resource)
+            && lease.holder == holder
+        {
+            leases.remove(resource);
+            return true;
         }
         false
     }

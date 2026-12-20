@@ -219,10 +219,10 @@ pub fn encrypt_with(
     let r = loop {
         let mut buf = [0u8; 32];
         rand_core::UnwrapErr(getrandom::SysRng).fill_bytes(&mut buf);
-        if let Some(s) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(buf))) {
-            if s != Scalar::ZERO {
-                break s;
-            }
+        if let Some(s) = Option::<Scalar>::from(Scalar::from_repr(FieldBytes::from(buf)))
+            && s != Scalar::ZERO
+        {
+            break s;
         }
     };
 

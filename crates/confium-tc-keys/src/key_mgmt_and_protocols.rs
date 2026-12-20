@@ -414,7 +414,7 @@ pub fn threshold_median(shares: &[i64]) -> Option<f64> {
     let mut sorted = shares.to_vec();
     sorted.sort();
     let mid = sorted.len() / 2;
-    if sorted.len() % 2 == 0 {
+    if sorted.len().is_multiple_of(2) {
         Some((sorted[mid - 1] as f64 + sorted[mid] as f64) / 2.0)
     } else {
         Some(sorted[mid] as f64)

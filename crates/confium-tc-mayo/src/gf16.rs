@@ -153,7 +153,11 @@ pub fn shamir_share_slice(
     for (elem_idx, &s) in secret.iter().enumerate() {
         for c in &mut coeffs {
             let b = rand_bytes[r_idx / 2];
-            *c = if r_idx % 2 == 0 { b & 0x0f } else { b >> 4 };
+            *c = if r_idx.is_multiple_of(2) {
+                b & 0x0f
+            } else {
+                b >> 4
+            };
             r_idx += 1;
         }
         for (p, party_share) in shares.iter_mut().enumerate() {

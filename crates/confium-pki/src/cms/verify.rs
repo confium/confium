@@ -61,10 +61,10 @@ pub fn resolve_signer_certificate(
             // we parse the cert via x509-cert and look for it; if the
             // extension is absent, fall through to "not found".
             for (i, cert_der) in certificates.iter().enumerate() {
-                if let Some(ski) = extract_ski_extension(cert_der) {
-                    if ski.as_slice() == key_identifier.as_slice() {
-                        return Ok(i);
-                    }
+                if let Some(ski) = extract_ski_extension(cert_der)
+                    && ski.as_slice() == key_identifier.as_slice()
+                {
+                    return Ok(i);
                 }
             }
         }

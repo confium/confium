@@ -211,13 +211,13 @@ impl TestVector {
                 .build());
             }
         }
-        if let Some(rc) = self.expected_round_count {
-            if rc == 0 {
-                return Err(VectorSnafu {
-                    message: "expected_round_count must be at least 1".to_string(),
-                }
-                .build());
+        if let Some(rc) = self.expected_round_count
+            && rc == 0
+        {
+            return Err(VectorSnafu {
+                message: "expected_round_count must be at least 1".to_string(),
             }
+            .build());
         }
         Ok(())
     }
@@ -286,7 +286,7 @@ fn decode_hex_u64(s: &str) -> Option<u64> {
 /// odd length or non-hex digits.
 fn decode_hex_bytes(s: &str) -> Option<Vec<u8>> {
     let s = s.trim();
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(s.len() / 2);

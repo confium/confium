@@ -128,17 +128,17 @@ impl ScopeDimensions {
     /// `parent`, if any — used to produce precise hard-failure errors.
     pub fn first_widened_dimension(&self, parent: &ScopeDimensions) -> Option<String> {
         for (name, child_value) in self.dimensions() {
-            if let Some(parent_value) = parent.get(name) {
-                if !child_value.narrows_within(parent_value) {
-                    return Some(name.to_string());
-                }
+            if let Some(parent_value) = parent.get(name)
+                && !child_value.narrows_within(parent_value)
+            {
+                return Some(name.to_string());
             }
         }
         for (name, child_value) in &self.extra {
-            if let Some(parent_value) = parent.get(name) {
-                if !child_value.narrows_within(parent_value) {
-                    return Some(name.clone());
-                }
+            if let Some(parent_value) = parent.get(name)
+                && !child_value.narrows_within(parent_value)
+            {
+                return Some(name.clone());
             }
         }
         None

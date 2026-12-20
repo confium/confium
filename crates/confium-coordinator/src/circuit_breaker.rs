@@ -37,10 +37,10 @@ impl CircuitBreaker {
         let state = *self.state.lock().unwrap();
         match state {
             CircuitState::Open => {
-                if let Some(last) = *self.last_failure.lock().unwrap() {
-                    if last.elapsed() >= self.timeout {
-                        return CircuitState::HalfOpen;
-                    }
+                if let Some(last) = *self.last_failure.lock().unwrap()
+                    && last.elapsed() >= self.timeout
+                {
+                    return CircuitState::HalfOpen;
                 }
                 CircuitState::Open
             }

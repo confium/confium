@@ -864,14 +864,14 @@ pub fn wire_request(mechanism: MechanismKind, digest: &[u8]) -> Result<Vec<u8>, 
     }
     // Mechanisms naming a hash pin the input length; ML-DSA signs a
     // variable-length message (`digest_len` is `None` there).
-    if let Some(expected) = mechanism.digest_len() {
-        if digest.len() != expected {
-            return Err(MechanismError::DigestLengthMismatch {
-                kind: mechanism,
-                expected,
-                got: digest.len(),
-            });
-        }
+    if let Some(expected) = mechanism.digest_len()
+        && digest.len() != expected
+    {
+        return Err(MechanismError::DigestLengthMismatch {
+            kind: mechanism,
+            expected,
+            got: digest.len(),
+        });
     }
     match mechanism.family() {
         KeyFamily::Rsa => {

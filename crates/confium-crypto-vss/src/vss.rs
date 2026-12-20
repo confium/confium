@@ -74,11 +74,11 @@ impl VssCommitment {
     /// Decode commitments from concatenated SEC1 compressed points.
     /// Each point is 33 bytes. Returns `None` if any point is invalid.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.is_empty() || bytes.len() % 33 != 0 {
+        if bytes.is_empty() || !bytes.len().is_multiple_of(33) {
             return None;
         }
         let mut commitments = Vec::with_capacity(bytes.len() / 33);
-        for chunk in bytes.chunks_exact(33) {
+        for chunk in bytes.as_chunks::<33>().0 {
             let point =
                 p256::elliptic_curve::sec1::Sec1Point::<p256::NistP256>::from_bytes(chunk).ok()?;
             let affine = Option::<AffinePoint>::from(AffinePoint::from_sec1_point(&point))?;

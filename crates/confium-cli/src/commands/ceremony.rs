@@ -407,11 +407,10 @@ fn write_transcript(path: &Path, transcript: &Transcript) -> Result<(), String> 
 fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let mut json = serde_json::to_string_pretty(value).map_err(|e| format!("encode: {e}"))?;
     json.push('\n');
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("create {}: {e}", parent.display()))?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
     std::fs::write(path, json).map_err(|e| format!("write {}: {e}", path.display()))
 }

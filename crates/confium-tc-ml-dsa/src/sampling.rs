@@ -103,7 +103,7 @@ fn rej_ntt_poly(rho: &[u8], row: u8, col: u8) -> Poly {
     xof.squeeze(&mut buf);
 
     let mut a = [0u32; N];
-    for chunk in buf.chunks_exact(3) {
+    for chunk in buf.as_chunks::<3>().0 {
         if let Some(x) = coeff_from_three_bytes([chunk[0], chunk[1], chunk[2]]) {
             a[j] = x;
             j += 1;

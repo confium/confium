@@ -179,7 +179,7 @@ impl MerkleTree {
         loop {
             let n = self.levels[j].len();
             // Value that must be the tail of level j+1.
-            let up = if n % 2 == 0 {
+            let up = if n.is_multiple_of(2) {
                 let lvl = &self.levels[j];
                 hash_internal(lvl[n - 2], lvl[n - 1])
             } else {
@@ -282,7 +282,7 @@ impl MerkleTree {
         let mut steps = Vec::new();
         let mut idx = sequence as usize;
         for current in self.levels.iter().take(self.levels.len().saturating_sub(1)) {
-            if idx % 2 == 0 {
+            if idx.is_multiple_of(2) {
                 // Current is left child; sibling (if exists) is right
                 let sibling_idx = idx + 1;
                 if sibling_idx < current.len() {
@@ -440,7 +440,7 @@ impl MerkleTree {
             "perfect_subtree_root: size must be pow2"
         );
         debug_assert!(
-            start % size == 0,
+            start.is_multiple_of(size),
             "perfect_subtree_root: start must be size-aligned"
         );
         if size == 1 {

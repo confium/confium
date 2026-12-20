@@ -273,7 +273,7 @@ fn fits(v: Scalar, bits: u32) -> bool {
     repr.as_slice()[..(256 - bits) as usize / 8]
         .iter()
         .all(|&b| b == 0)
-        && (((256 - bits) % 8) == 0
+        && ((256 - bits).is_multiple_of(8)
             || repr.as_slice()[(256 - bits) as usize / 8] < (1u8 << ((256 - bits) % 8)))
 }
 

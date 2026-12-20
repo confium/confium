@@ -32,7 +32,7 @@ pub fn mod_pow(base: u32, mut exp: u64) -> u32 {
 /// Multiplicative inverse mod q (q prime, x ≠ 0).
 #[must_use]
 pub fn mod_inverse(x: u32) -> u32 {
-    debug_assert!(x % Q != 0, "0 has no inverse mod q");
+    debug_assert!(!x.is_multiple_of(Q), "0 has no inverse mod q");
     mod_pow(x, u64::from(Q) - 2)
 }
 

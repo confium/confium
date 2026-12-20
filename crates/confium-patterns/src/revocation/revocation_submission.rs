@@ -71,10 +71,10 @@ impl Submission {
         if self.state != SubmissionState::FirstConfirmedDelay {
             return Err(format!("invalid state: {:?}", self.state));
         }
-        if let Some(until) = self.delay_until {
-            if Timestamp::now() < until {
-                return Err("24h delay not yet elapsed".into());
-            }
+        if let Some(until) = self.delay_until
+            && Timestamp::now() < until
+        {
+            return Err("24h delay not yet elapsed".into());
         }
         self.state = SubmissionState::SecondConfirmed;
         Ok(())
