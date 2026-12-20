@@ -20,14 +20,16 @@ that promise — there is no signing path here, by design.
 | HAWK | `HAWK-512` (cat 1) | Pure-Rust [`hawk512`](https://crates.io/crates/hawk512) 0.1 | `hawk` |
 | MQOM | 18 instances (`MQOM3-L1-gf16-fast-ct`, …) | Pure-Rust [`quadric-mqom`](https://crates.io/crates/quadric-mqom) 0.2 | `mqom` |
 | QR-UOV | 30 instances (`QRUOV1_Q127_L3_AES`, …) | Pure-Rust [`quadric-qruov`](https://crates.io/crates/quadric-qruov) 0.2 | `qruov` |
-| SNOVA | 18 instances (`SNOVA_I_K`, …, `SNOVA_V_S_AES`) | Pure-Rust [`snova`](https://crates.io/crates/snova) 0.1 | `snova` |
 | UOV | uov-Ip, uov-Is, uov-III, uov-V (classic and compressed public keys) | Pure-Rust [`quadric-uov`](https://crates.io/crates/quadric-uov) 0.3 | `uov` |
 
 The `onramp` feature enables every on-ramp candidate above (SQIsign,
-MAYO, FAEST, HAWK, MQOM, QR-UOV, SNOVA, UOV). FN-DSA is a separate
+MAYO, FAEST, HAWK, MQOM, QR-UOV, UOV). FN-DSA is a separate
 standard-track (FIPS 206) scheme and has its own `fn-dsa` feature.
 
-SDitH is the only Round 3 candidate not covered: it has no Rust crate.
+SDitH is the remaining Round 3 candidate not covered: it has no Rust
+crate. SNOVA is not covered either: `snova` 0.1.2 fails to compile on
+x86_64 stable (`#[inline(always)]` with `#[target_feature]` is a hard
+error) and `oqs-native-snova` needs Rust 1.97, above the workspace MSRV.
 The unmaintained `sqisign` (2022) and `mayo` (2023) crates found on
 crates.io were deliberately avoided in favour of the vendored official
 reference C.
@@ -42,7 +44,7 @@ let ok = verify_nist_round3("SQIsign_p324_3", &pk, &msg, &sig);
 
 `true` iff the signature verifies. Unknown algorithms and
 wrong-length artifacts are also `false`; use the typed per-scheme
-APIs (`confium_verify_pqc::{sqisign, mayo, faest, hawk, mqom, qruov, snova, uov}`)
+APIs (`confium_verify_pqc::{sqisign, mayo, faest, hawk, mqom, qruov, uov}`)
 to distinguish failure modes.
 
 ## OIDs
@@ -56,7 +58,7 @@ upstream `CRYPTO_ALGNAME` strings from the submission reference code.
 This crate carries `#![forbid(unsafe_code)]`. All `unsafe` is
 confined to the dedicated `-sys` crates (`sqisign-sys`, `mayo-sys`)
 that vendor the upstream reference C with documented safety
-invariants; the FAEST, FN-DSA, HAWK, MQOM, QR-UOV, SNOVA and UOV
+invariants; the FAEST, FN-DSA, HAWK, MQOM, QR-UOV and UOV
 paths are pure Rust end to end.
 
 ## Tests

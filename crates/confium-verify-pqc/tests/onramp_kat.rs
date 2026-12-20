@@ -243,9 +243,7 @@ fn typed_length_mismatch_errors() {
 
 #[test]
 fn supported_algorithms_is_complete() {
-    use confium_verify_pqc::{
-        faest, hawk, mayo, mqom, qruov, snova, sqisign, supported_algorithms, uov,
-    };
+    use confium_verify_pqc::{faest, hawk, mayo, mqom, qruov, sqisign, supported_algorithms, uov};
 
     let algorithms = supported_algorithms();
     let mqom_algorithms = mqom::algorithms();
@@ -258,7 +256,6 @@ fn supported_algorithms_is_complete() {
         .chain(hawk::ALGORITHMS)
         .chain(mqom_algorithms.iter())
         .chain(qruov_algorithms.iter())
-        .chain(snova::ALGORITHMS.iter())
         .chain(uov_algorithms.iter())
     {
         assert!(
@@ -267,6 +264,6 @@ fn supported_algorithms_is_complete() {
         );
     }
     // 3 SQIsign + 4 MAYO + 12 FAEST + 1 HAWK + 18 MQOM + 30 QR-UOV
-    // + 18 SNOVA + 4 UOV.
-    assert_eq!(algorithms.len(), 90);
+    // + 4 UOV.
+    assert_eq!(algorithms.len(), 72);
 }
