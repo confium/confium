@@ -2583,6 +2583,9 @@ dependencies = [
  "hex",
  "mayo-sys",
  "quadric-mqom",
+ "quadric-qruov",
+ "quadric-uov",
+ "snova",
  "sqisign-sys",
  "thiserror 2.0.21",
 ]
@@ -3033,6 +3036,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea691ed9f36489d087419b8b2ba3ef27d89621380b4178c73e2445a379e4e0f4"
 dependencies = [
  "link-section",
+ "linktime-proc-macro",
 ]
 
 [[package]]
@@ -3508,6 +3512,12 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fearless_simd"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
 
 [[package]]
 name = "ff"
@@ -4941,6 +4951,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c"
 
 [[package]]
+name = "linktime-proc-macro"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e57c38c1e860fd37c604281cdfb1dd2216977fd76a50f85ba2f388ef3219616"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5993,6 +6009,33 @@ dependencies = [
  "rand_core 0.10.1",
  "shake",
  "side-channel-toolkit",
+ "zeroize",
+]
+
+[[package]]
+name = "quadric-qruov"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "860e5919bfc8c4e5fa43de8f65b3737e193d7e813354ebd4350a09053327e1d8"
+dependencies = [
+ "aes",
+ "rand_core 0.10.1",
+ "shake",
+ "side-channel-toolkit",
+ "zeroize",
+]
+
+[[package]]
+name = "quadric-uov"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b99faf690b99ce28328014c4199aba81badfbb8c0344d285e5109d38ee554369"
+dependencies = [
+ "aes",
+ "rand_core 0.10.1",
+ "shake",
+ "side-channel-toolkit",
+ "subtle",
  "zeroize",
 ]
 
@@ -7140,6 +7183,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "snova"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "623b0f956aa810d2506db99cfc9ac51e9bde3329ef13706e0c9ee1ea25fe2ea0"
+dependencies = [
+ "aes",
+ "ctor",
+ "ctr",
+ "fearless_simd",
+ "getrandom 0.4.4",
+ "shake",
+ "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
