@@ -55,7 +55,7 @@ impl Family {
 }
 
 /// A concrete backend scheme named by a profile. The set is open:
-/// new schemes are appended (brainpoolP512r1 most recently), so match
+/// new schemes are appended (secp256k1 most recently), so match
 /// it with a wildcard arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -96,6 +96,13 @@ pub enum Scheme {
     /// TR-03111 ecosystems). Appended last so existing variants keep
     /// their discriminants.
     Cmp20Bp512,
+    /// CMP20 threshold ECDSA over secp256k1 (the blockchain custody
+    /// curve). Appended last so existing variants keep their
+    /// discriminants.
+    Cmp20Secp256k1,
+    /// FROST threshold Schnorr over secp256k1 (library API; registers no
+    /// session scheme).
+    FrostSecp256k1,
 }
 
 impl Scheme {
@@ -107,7 +114,9 @@ impl Scheme {
             Scheme::Cmp20P384 => "CMP20-ECDSA-P384",
             Scheme::Cmp20P521 => "CMP20-ECDSA-P521",
             Scheme::Cmp20Bp512 => "CMP20-ECDSA-BP512",
+            Scheme::Cmp20Secp256k1 => "CMP20-ECDSA-SECP256K1",
             Scheme::FrostP256 => "FROST-P256",
+            Scheme::FrostSecp256k1 => "FROST-secp256k1",
             Scheme::FrostEd25519 => "FROST-ed25519",
             Scheme::FrostEd448 => "FROST-ed448",
             Scheme::ThresholdMlDsa44 => "Threshold-ML-DSA-44",
@@ -151,6 +160,11 @@ impl Scheme {
                 "CMP20-ECDSA-BP512-SIGN",
                 "CMP20-ECDSA-BP512-Dealer",
             ],
+            Scheme::Cmp20Secp256k1 => &[
+                "CMP20-ECDSA-SECP256K1",
+                "CMP20-ECDSA-SECP256K1-SIGN",
+                "CMP20-ECDSA-SECP256K1-Dealer",
+            ],
             Scheme::FrostEd25519 => &["FROST-ed25519", "FROST-ed25519-dkg"],
             Scheme::FrostEd448 => &["FROST-ed448", "FROST-ed448-dkg"],
             Scheme::ThresholdMlDsa44 => &["Threshold-ML-DSA-44", "Threshold-ML-DSA-44-DEALER"],
@@ -165,6 +179,7 @@ impl Scheme {
                 "Shoup-RSA4096-Dealer",
             ],
             Scheme::FrostP256
+            | Scheme::FrostSecp256k1
             | Scheme::CompositeMlDsa44EcdsaP256
             | Scheme::CompositeMlDsa65EcdsaP384
             | Scheme::CompositeMlDsa87EcdsaP521
@@ -232,6 +247,13 @@ pub const PROFILES: &[Profile] = &[
         family: Family::Classical,
         security_bits: 128,
         scheme: Scheme::Cmp20P256,
+        capabilities: FULL,
+    },
+    Profile {
+        name: "classical-secp256k1",
+        family: Family::Classical,
+        security_bits: 128,
+        scheme: Scheme::Cmp20Secp256k1,
         capabilities: FULL,
     },
     Profile {
@@ -341,12 +363,13 @@ mod tests {
         for family in [Family::Classical, Family::PostQuantum, Family::Hybrid] {
             let levels: Vec<u16> = for_family(family).map(|p| p.security_bits).collect();
             if family == Family::Classical {
-                // classical-bsi-256 (brainpoolP512r1) is a second 256-bit
-                // profile for BSI TR-03111 ecosystems.
+                // classical-secp256k1 is a second 128-bit profile (blockchain
+                // custody curve); classical-bsi-256 (brainpoolP512r1) is a
+                // second 256-bit profile for BSI TR-03111 ecosystems.
                 assert_eq!(
                     levels,
-                    vec![128, 192, 256, 256],
-                    "{family:?} covers 128/192/256 plus the BSI 256 variant"
+                    vec![128, 128, 192, 256, 256],
+                    "{family:?} covers 128/192/256 plus the secp256k1 and BSI 256 variants"
                 );
             } else {
                 assert_eq!(levels, vec![128, 192, 256], "{family:?} covers 128/192/256");
@@ -366,6 +389,10 @@ mod tests {
             find("classical-bsi-256").map(|p| p.scheme),
             Some(Scheme::Cmp20Bp512)
         );
+        assert_eq!(
+            find("classical-secp256k1").map(|p| p.scheme),
+            Some(Scheme::Cmp20Secp256k1)
+        );
         assert!(find("hybrid-999").is_none());
         assert!(find("").is_none());
     }
@@ -376,6 +403,8 @@ mod tests {
             Scheme::Cmp20P256,
             Scheme::Cmp20P384,
             Scheme::Cmp20P521,
+            Scheme::Cmp20Bp512,
+            Scheme::Cmp20Secp256k1,
             Scheme::FrostEd25519,
             Scheme::FrostEd448,
             Scheme::ThresholdMlDsa44,
@@ -391,6 +420,7 @@ mod tests {
         }
         for scheme in [
             Scheme::FrostP256,
+            Scheme::FrostSecp256k1,
             Scheme::CompositeMlDsa44EcdsaP256,
             Scheme::CompositeMlDsa87Ed448,
             Scheme::RnpOpenPgP,

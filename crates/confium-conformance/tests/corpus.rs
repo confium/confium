@@ -49,6 +49,16 @@ fn verify(scheme: &str, public_key: &[u8], message: &[u8], signature: &[u8]) -> 
             use confium_bp512::ecdsa::signature::Verifier as _;
             vk.verify(message, &sig).is_ok()
         }
+        "CMP20-ECDSA-SECP256K1" => {
+            let Ok(vk) = k256::ecdsa::VerifyingKey::from_sec1_bytes(public_key) else {
+                return false;
+            };
+            let Ok(sig) = k256::ecdsa::Signature::from_slice(signature) else {
+                return false;
+            };
+            use k256::ecdsa::signature::Verifier as _;
+            vk.verify(message, &sig).is_ok()
+        }
         "Threshold-ML-DSA-44" => ml_dsa_verify::<ml_dsa::MlDsa44>(public_key, message, signature),
         "Threshold-ML-DSA-65" => ml_dsa_verify::<ml_dsa::MlDsa65>(public_key, message, signature),
         "Threshold-ML-DSA-87" => ml_dsa_verify::<ml_dsa::MlDsa87>(public_key, message, signature),
@@ -77,8 +87,8 @@ where
 fn every_fixture_replays_with_the_standard_verifier() {
     let corpora = load_dir(corpus_dir()).expect("load corpus");
     assert!(
-        corpora.len() >= 6,
-        "corpus must cover the six production signature schemes, found {}",
+        corpora.len() >= 8,
+        "corpus must cover the eight production signature schemes, found {}",
         corpora.len()
     );
     let mut checked = 0usize;
@@ -96,5 +106,5 @@ fn every_fixture_replays_with_the_standard_verifier() {
             checked += 1;
         }
     }
-    assert!(checked >= 20, "expected at least 20 cases, ran {checked}");
+    assert!(checked >= 32, "expected at least 32 cases, ran {checked}");
 }

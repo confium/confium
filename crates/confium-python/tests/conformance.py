@@ -39,6 +39,8 @@ def verify_case(scheme: str, public_key: bytes, message: bytes, signature: bytes
         return confium.tc.Cmp20.verify(public_key, message, signature, "P-384")
     if scheme == "CMP20-ECDSA-BP512":
         return confium.tc.Cmp20.verify(public_key, message, signature, "BP512")
+    if scheme == "CMP20-ECDSA-SECP256K1":
+        return confium.tc.Cmp20.verify(public_key, message, signature, "SECP256K1")
     if scheme == "CMP20-ECDSA-P521":
         return confium.tc.Cmp20.verify(public_key, message, signature, "P-521")
     if scheme == "Threshold-ML-DSA-44":

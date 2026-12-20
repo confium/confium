@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "generator": "generate-conformance-fixtures 0.10.14",
+  "scheme": "CMP20-ECDSA-SECP256K1",
+  "public_key_hex": "034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+  "cases": [
+    {
+      "name": "valid",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "bc2915b378ca38483d7ac4b0fe24e755654fc2cbf635b11d5da59422953018394ab47164d9cbb2f6d56fc3566b11e2931ee6daee6e547c7d870a460ccadea8cd",
+      "verdict": true
+    },
+    {
+      "name": "tampered-message",
+      "message_hex": "626f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "bc2915b378ca38483d7ac4b0fe24e755654fc2cbf635b11d5da59422953018394ab47164d9cbb2f6d56fc3566b11e2931ee6daee6e547c7d870a460ccadea8cd",
+      "verdict": false
+    },
+    {
+      "name": "tampered-signature",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "bc2915b378ca38483d7ac4b0fe24e755654fc2cbf635b11d5da59422953018394ab47164d9cbb2f6d56fc3566b11e2931ee6daee6e547c7d870a460ccadea8cc",
+      "verdict": false
+    },
+    {
+      "name": "truncated-signature",
+      "message_hex": "636f6e6669756d20636f6e666f726d616e63653a207468726573686f6c64206563647361",
+      "signature_hex": "bc2915b378ca38483d7ac4b0fe24e755654fc2cbf635b11d5da59422953018394ab47164d9cbb2f6d56fc3566b11e2931ee6daee6e547c7d870a460ccadea8",
+      "verdict": false
+    }
+  ]
+}

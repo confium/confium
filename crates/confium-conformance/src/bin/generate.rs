@@ -53,6 +53,9 @@ fn cmp20_ecdsa(scheme: &str, secret: &[u8], generator: &str) -> SchemeCorpus {
         "CMP20-ECDSA-P384" => confium_tc_cmp20::inprocess::dealer_share_p384(secret, 2, 3),
         "CMP20-ECDSA-P521" => confium_tc_cmp20::inprocess::dealer_share_p521(secret, 2, 3),
         "CMP20-ECDSA-BP512" => confium_tc_cmp20::inprocess::dealer_share_bp512(secret, 2, 3),
+        "CMP20-ECDSA-SECP256K1" => {
+            confium_tc_cmp20::inprocess::dealer_share_secp256k1(secret, 2, 3)
+        }
         other => panic!("unknown cmp20 scheme {other}"),
     }
     .expect("dealer share");
@@ -62,6 +65,9 @@ fn cmp20_ecdsa(scheme: &str, secret: &[u8], generator: &str) -> SchemeCorpus {
         "CMP20-ECDSA-P521" => confium_tc_cmp20::inprocess::sign_p521(&out.shares[..2], 2, message),
         "CMP20-ECDSA-BP512" => {
             confium_tc_cmp20::inprocess::sign_bp512(&out.shares[..2], 2, message)
+        }
+        "CMP20-ECDSA-SECP256K1" => {
+            confium_tc_cmp20::inprocess::sign_secp256k1(&out.shares[..2], 2, message)
         }
         other => panic!("unknown cmp20 scheme {other}"),
     }
@@ -107,6 +113,16 @@ fn cmp20_ecdsa(scheme: &str, secret: &[u8], generator: &str) -> SchemeCorpus {
                 return false;
             };
             use confium_bp512::ecdsa::signature::Verifier as _;
+            vk.verify(m, &sig).is_ok()
+        }
+        "CMP20-ECDSA-SECP256K1" => {
+            let Ok(vk) = k256::ecdsa::VerifyingKey::from_sec1_bytes(&out.public_key) else {
+                return false;
+            };
+            let Ok(sig) = k256::ecdsa::Signature::from_slice(s) else {
+                return false;
+            };
+            use k256::ecdsa::signature::Verifier as _;
             vk.verify(m, &sig).is_ok()
         }
         _ => unreachable!(),
@@ -175,6 +191,7 @@ fn main() {
         // brainpoolP512r1: 64-byte scalar; 0x11-leading is below the
         // order's 0xAA-leading top byte.
         cmp20_ecdsa("CMP20-ECDSA-BP512", &[0x11u8; 64], &generator),
+        cmp20_ecdsa("CMP20-ECDSA-SECP256K1", &[0x11u8; 32], &generator),
         ml_dsa::<ml_dsa::MlDsa44>("Threshold-ML-DSA-44", 0x21, &generator),
         ml_dsa::<ml_dsa::MlDsa65>("Threshold-ML-DSA-65", 0x22, &generator),
         ml_dsa::<ml_dsa::MlDsa87>("Threshold-ML-DSA-87", 0x23, &generator),

@@ -1,5 +1,5 @@
-//! Multi-curve ECDSA verifier surface (P-256 / P-384 / P-521 / brainpoolP512r1)
-//! for the WASM package.
+//! Multi-curve ECDSA verifier surface (P-256 / P-384 / P-521 / brainpoolP512r1
+//! / secp256k1) for the WASM package.
 
 use wasm_bindgen::prelude::*;
 
@@ -12,6 +12,8 @@ enum CurveKind {
     P521,
     #[cfg(feature = "verify-ecdsa")]
     Bp512,
+    #[cfg(feature = "verify-ecdsa")]
+    Secp256k1,
 }
 
 fn parse_curve(curve: &str) -> Result<CurveKind, JsValue> {
@@ -23,14 +25,17 @@ fn parse_curve(curve: &str) -> Result<CurveKind, JsValue> {
         "P-521" | "P521" | "CMP20-ECDSA-P521" => Ok(CurveKind::P521),
         #[cfg(feature = "verify-ecdsa")]
         "BP512" | "BRAINPOOLP512R1" | "CMP20-ECDSA-BP512" => Ok(CurveKind::Bp512),
+        #[cfg(feature = "verify-ecdsa")]
+        "SECP256K1" | "CMP20-ECDSA-SECP256K1" => Ok(CurveKind::Secp256k1),
         other => Err(JsValue::from_str(&format!(
-            "unsupported ECDSA curve {other:?}: expected P-256, P-384, P-521, or brainpoolP512r1"
+            "unsupported ECDSA curve {other:?}: expected P-256, P-384, P-521, brainpoolP512r1, or secp256k1"
         ))),
     }
 }
 
 /// Standard ECDSA verifier covering P-256 (always enabled) plus P-384,
-/// P-521, and brainpoolP512r1 (when compiled with `--features verify-ecdsa`).
+/// P-521, brainpoolP512r1, and secp256k1 (when compiled with
+/// `--features verify-ecdsa`).
 #[wasm_bindgen]
 pub struct EcdsaVerifier {
     kind: CurveKind,
@@ -89,6 +94,17 @@ impl EcdsaVerifier {
                     return false;
                 };
                 let Ok(sig) = confium_bp512::ecdsa::Signature::from_slice(signature) else {
+                    return false;
+                };
+                vk.verify(message, &sig).is_ok()
+            }
+            #[cfg(feature = "verify-ecdsa")]
+            CurveKind::Secp256k1 => {
+                use k256::ecdsa::signature::Verifier as _;
+                let Ok(vk) = k256::ecdsa::VerifyingKey::from_sec1_bytes(public_key) else {
+                    return false;
+                };
+                let Ok(sig) = k256::ecdsa::Signature::from_slice(signature) else {
                     return false;
                 };
                 vk.verify(message, &sig).is_ok()
