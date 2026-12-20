@@ -9,7 +9,7 @@ homepage.workspace = true
 repository.workspace = true
 categories.workspace = true
 readme = "README.md"
-description = "Threshold cryptography primitives: session, coordinator, reshare, KEM, TCP server"
+description = "Threshold cryptography primitives: session, coordinator, KEM, TCP server"
 # Dead-code archive (unreferenced by any module); keep it out of
 # the packaged crate.
 exclude = ["attic"]

@@ -200,26 +200,40 @@ pub fn dealer_share(
         });
     }
     let mut shares = shamir::share(decapsulation_seed, threshold, party_count)?;
-    let parties = usize::try_from(party_count).expect("roster validated");
-    let tag = params.tag();
 
     // The encapsulation key is public and derived from the seed being
     // shared; every blob embeds it so the encryptor side never depends
     // on the dealer.
     let encapsulation_key = crate::kem::encapsulation_key_from_seed(params, decapsulation_seed)?;
+    let out = pack_share_blobs(params, threshold, party_count, &encapsulation_key, &shares);
+
+    // Zeroize the in-memory share vectors now that the encoded blobs
+    // exist.
+    for share_row in &mut shares {
+        share_row.zeroize();
+    }
+    Ok(out)
+}
+
+/// Pack already-computed per-party share vectors (`len == party_count`,
+/// each `len == SEED_SIZE`) into standard `CMKEM` wire blobs with
+/// domain-separated commitments and list digest.
+pub(crate) fn pack_share_blobs(
+    params: ParameterSet,
+    threshold: u32,
+    party_count: u32,
+    encapsulation_key: &[u8],
+    shares: &[Vec<u8>],
+) -> DealerOutput {
+    let parties = usize::try_from(party_count).expect("roster validated");
+    let tag = params.tag();
 
     let mut commitments = Vec::with_capacity(parties);
     let mut blobs = Vec::with_capacity(parties);
     for (party, share_row) in shares.iter().enumerate() {
         let x = u16::try_from(party + 1).expect("party count bounded at 255");
-        let commitment = commitment_for(
-            tag,
-            threshold,
-            party_count,
-            x,
-            &encapsulation_key,
-            share_row,
-        );
+        let commitment =
+            commitment_for(tag, threshold, party_count, x, encapsulation_key, share_row);
         commitments.push(commitment);
 
         let mut blob = Vec::with_capacity(HEADER_LEN + encapsulation_key.len() + SEED_SIZE);
@@ -239,15 +253,9 @@ pub fn dealer_share(
         blob.extend_from_slice(&x.to_be_bytes());
         blob.extend_from_slice(&commitment);
         blob.extend_from_slice(&[0u8; 32]); // digest patched after the loop
-        blob.extend_from_slice(&encapsulation_key);
+        blob.extend_from_slice(encapsulation_key);
         blob.extend_from_slice(share_row);
         blobs.push(blob);
-    }
-
-    // Zeroize the in-memory share vectors now that the encoded blobs
-    // exist.
-    for share_row in &mut shares {
-        share_row.zeroize();
     }
 
     let mut parts: Vec<&[u8]> = Vec::with_capacity(commitments.len() + 1);
@@ -262,12 +270,12 @@ pub fn dealer_share(
         blob[digest_offset..digest_offset + 32].copy_from_slice(&digest);
     }
 
-    Ok(DealerOutput {
-        encapsulation_key,
+    DealerOutput {
+        encapsulation_key: encapsulation_key.to_vec(),
         shares: blobs,
         commitments,
         commitment_digest: digest,
-    })
+    }
 }
 
 /// Parse and validate a share blob: magic, version, parameter tag,

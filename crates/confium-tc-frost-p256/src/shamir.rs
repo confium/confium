@@ -71,7 +71,7 @@ pub fn split_secret(secret: &Scalar, t: u32, n: u32) -> Vec<Share> {
         .collect()
 }
 
-fn evaluate_polynomial(coeffs: &[Scalar], x: &Scalar) -> Scalar {
+pub(crate) fn evaluate_polynomial(coeffs: &[Scalar], x: &Scalar) -> Scalar {
     // Horner's method
     let mut result = Scalar::ZERO;
     for c in coeffs.iter().rev() {
@@ -95,7 +95,7 @@ fn reduce_to_scalar(mut bytes: [u8; 32]) -> Scalar {
     }
 }
 
-fn u32_to_scalar(v: u32) -> Scalar {
+pub(crate) fn u32_to_scalar(v: u32) -> Scalar {
     let mut arr = [0u8; 32];
     arr[28..32].copy_from_slice(&v.to_be_bytes());
     reduce_to_scalar(arr)
