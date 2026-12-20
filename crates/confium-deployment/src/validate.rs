@@ -72,13 +72,13 @@ fn validate_tier_chain(tiers: &[crate::manifest::Tier], report: &mut ValidationR
     let names: std::collections::HashSet<&str> = tiers.iter().map(|t| t.name.as_str()).collect();
 
     for tier in tiers {
-        if let Some(parent) = &tier.delegated_by {
-            if !names.contains(parent.as_str()) {
-                report.errors.push(format!(
-                    "tier {} delegates to unknown tier {}",
-                    tier.name, parent
-                ));
-            }
+        if let Some(parent) = &tier.delegated_by
+            && !names.contains(parent.as_str())
+        {
+            report.errors.push(format!(
+                "tier {} delegates to unknown tier {}",
+                tier.name, parent
+            ));
         }
     }
 

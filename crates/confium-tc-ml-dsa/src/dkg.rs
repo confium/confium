@@ -74,13 +74,13 @@ impl<P: MlDsaParams> DealerSession<P> {
             None
         };
         let params_view = Params::of::<P>();
-        if let Some(key) = key_material.as_ref() {
-            if key.len() != params_view.expanded_key_bytes {
-                return Err(Error::InvalidKeyLength {
-                    expected: params_view.expanded_key_bytes,
-                    found: key.len(),
-                });
-            }
+        if let Some(key) = key_material.as_ref()
+            && key.len() != params_view.expanded_key_bytes
+        {
+            return Err(Error::InvalidKeyLength {
+                expected: params_view.expanded_key_bytes,
+                found: key.len(),
+            });
         }
 
         Ok(Box::new(DealerSession {

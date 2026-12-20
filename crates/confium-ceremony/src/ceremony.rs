@@ -277,12 +277,12 @@ impl Ceremony {
                     reason: format!("delivery {pos} share digest is not 64-char lowercase hex"),
                 });
             }
-            if let Some(commitment) = &delivery.commitment {
-                if commitment.is_empty() || hex::decode(commitment).is_err() {
-                    return Err(CeremonyError::InvalidTranscript {
-                        reason: format!("delivery {pos} commitment is not hex"),
-                    });
-                }
+            if let Some(commitment) = &delivery.commitment
+                && (commitment.is_empty() || hex::decode(commitment).is_err())
+            {
+                return Err(CeremonyError::InvalidTranscript {
+                    reason: format!("delivery {pos} commitment is not hex"),
+                });
             }
         }
         if transcript

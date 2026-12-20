@@ -118,11 +118,15 @@ fn build_proof(leaves: &[[u8; 32]], index: usize) -> Vec<MerkleStep> {
     let mut idx = index;
 
     while level.len() > 1 {
-        let sibling_idx = if idx % 2 == 0 { idx + 1 } else { idx - 1 };
+        let sibling_idx = if idx.is_multiple_of(2) {
+            idx + 1
+        } else {
+            idx - 1
+        };
         if sibling_idx < level.len() {
             proof.push(MerkleStep {
                 sibling: level[sibling_idx],
-                direction: if idx % 2 == 0 {
+                direction: if idx.is_multiple_of(2) {
                     Direction::Right
                 } else {
                     Direction::Left

@@ -394,17 +394,17 @@ fn decode_algorithm(protected_bytes: &[u8]) -> Result<i32, CoseError> {
         _ => return Err(CoseError::Decode("protected header must be a map".into())),
     };
     for (k, v) in entries {
-        if let CborValue::Unsigned(key) = k {
-            if key == COSE_ALG_PARAM as u64 {
-                match v {
-                    CborValue::Unsigned(n) => return Ok(n as i32),
-                    CborValue::Negative(n) => {
-                        // CBOR negative: -(1 + n)
-                        let neg = -((n as i64) + 1);
-                        return Ok(neg as i32);
-                    }
-                    _ => {}
+        if let CborValue::Unsigned(key) = k
+            && key == COSE_ALG_PARAM as u64
+        {
+            match v {
+                CborValue::Unsigned(n) => return Ok(n as i32),
+                CborValue::Negative(n) => {
+                    // CBOR negative: -(1 + n)
+                    let neg = -((n as i64) + 1);
+                    return Ok(neg as i32);
                 }
+                _ => {}
             }
         }
     }

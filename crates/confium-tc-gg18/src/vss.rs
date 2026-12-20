@@ -70,14 +70,14 @@ impl FeldmanVss {
     }
 
     pub fn decode_commitments(bytes: &[u8]) -> Option<Vec<AffinePoint>> {
-        if bytes.len() % 33 != 0 {
+        if !bytes.len().is_multiple_of(33) {
             return None;
         }
         use elliptic_curve::point::AffineCoordinates;
         use elliptic_curve::sec1::FromSec1Point;
         use p256::NistP256;
         let mut out = Vec::with_capacity(bytes.len() / 33);
-        for chunk in bytes.chunks_exact(33) {
+        for chunk in bytes.as_chunks::<33>().0 {
             let enc = elliptic_curve::sec1::Sec1Point::<NistP256>::from_bytes(chunk).ok()?;
             let pt: AffinePoint = Option::from(AffinePoint::from_sec1_point(&enc))?;
             let _ = pt.x();

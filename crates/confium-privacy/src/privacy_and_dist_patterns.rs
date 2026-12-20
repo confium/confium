@@ -80,12 +80,10 @@ pub fn pir_create_query(index: usize, db_size: usize) -> (PirQuery, PirQuery) {
 pub fn pir_server_respond(database: &[Vec<u8>], query: &PirQuery) -> PirResponse {
     let mut result = vec![0u8; database.first().map(|e| e.len()).unwrap_or(0)];
     for (i, &selected) in query.mask.iter().enumerate() {
-        if selected {
-            if let Some(element) = database.get(i) {
-                for (j, &b) in element.iter().enumerate() {
-                    if j < result.len() {
-                        result[j] ^= b;
-                    }
+        if selected && let Some(element) = database.get(i) {
+            for (j, &b) in element.iter().enumerate() {
+                if j < result.len() {
+                    result[j] ^= b;
                 }
             }
         }
@@ -506,10 +504,10 @@ impl WalStreamer {
             .filter(|e| e.sequence > last_seen)
             .cloned()
             .collect();
-        if let Some(last) = entries.last() {
-            if let Some(sub) = self.subscribers.lock().unwrap().get_mut(subscriber_id) {
-                *sub = last.sequence;
-            }
+        if let Some(last) = entries.last()
+            && let Some(sub) = self.subscribers.lock().unwrap().get_mut(subscriber_id)
+        {
+            *sub = last.sequence;
         }
         new_entries
     }
@@ -648,7 +646,7 @@ impl HomomorphicMac {
 
     /// Homomorphically scale a MAC tag by a scalar (repeated XOR).
     pub fn scale(tag: &MacTag, n: u32) -> MacTag {
-        if n % 2 == 0 {
+        if n.is_multiple_of(2) {
             MacTag { tag: [0u8; 32] }
         } else {
             tag.clone()

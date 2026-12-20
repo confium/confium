@@ -406,12 +406,11 @@ where
             s += sj;
         }
         let s = normalize_s_low::<C>(s);
-        if let Some(s_nz) = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(s)) {
-            if let Ok(sig_minus) = ecdsa::Signature::<C>::from_scalars(r_nz, s_nz) {
-                if vk.verify(message, &sig_minus).is_ok() {
-                    return Some(*suspect_idx);
-                }
-            }
+        if let Some(s_nz) = Option::<NonZeroScalarOf<C>>::from(NonZeroScalarOf::<C>::new(s))
+            && let Ok(sig_minus) = ecdsa::Signature::<C>::from_scalars(r_nz, s_nz)
+            && vk.verify(message, &sig_minus).is_ok()
+        {
+            return Some(*suspect_idx);
         }
     }
     None

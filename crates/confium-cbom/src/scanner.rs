@@ -105,12 +105,11 @@ fn enclosing_workspace_manifest(manifest_dir: &Path, scan_root: &Path) -> Option
     let mut dir = manifest_dir.to_path_buf();
     loop {
         let candidate = dir.join("Cargo.toml");
-        if candidate.is_file() {
-            if let Ok(table) = parse_manifest(&candidate) {
-                if declares_workspace(&table) {
-                    return Some(candidate);
-                }
-            }
+        if candidate.is_file()
+            && let Ok(table) = parse_manifest(&candidate)
+            && declares_workspace(&table)
+        {
+            return Some(candidate);
         }
         if dir == scan_root || !dir.pop() || !dir.starts_with(scan_root) {
             return None;
@@ -214,10 +213,10 @@ fn manifest_dependencies(
     }
     if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
         for target in targets.values() {
-            if let Some(deps) = target.as_table().and_then(|t| t.get("dependencies")) {
-                if let Some(deps) = deps.as_table() {
-                    sections.push(deps);
-                }
+            if let Some(deps) = target.as_table().and_then(|t| t.get("dependencies"))
+                && let Some(deps) = deps.as_table()
+            {
+                sections.push(deps);
             }
         }
     }

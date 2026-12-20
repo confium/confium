@@ -71,10 +71,10 @@ fn handle_connection(mut stream: TcpStream, coordinator: SharedCoordinator) -> i
         };
 
         let response = process_message(msg, &coordinator);
-        if let Some(resp) = response {
-            if send_message(&mut stream, &resp).is_err() {
-                break;
-            }
+        if let Some(resp) = response
+            && send_message(&mut stream, &resp).is_err()
+        {
+            break;
         }
     }
     Ok(())

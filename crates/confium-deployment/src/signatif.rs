@@ -241,12 +241,11 @@ impl SignatifManifest {
     pub fn verify_signature(&self, verifier: &dyn SignatureVerifier) -> SignatifResult<()> {
         let msg = self.signing_bytes()?;
         for root in self.roots() {
-            if let Some(key_hex) = &root.aggregate_key {
-                if let Ok(key) = hex::decode(key_hex) {
-                    if verifier.verify(&key, &msg, &self.root_signature) {
-                        return Ok(());
-                    }
-                }
+            if let Some(key_hex) = &root.aggregate_key
+                && let Ok(key) = hex::decode(key_hex)
+                && verifier.verify(&key, &msg, &self.root_signature)
+            {
+                return Ok(());
             }
         }
         Err(SignatifError::BadSignature {
@@ -296,13 +295,13 @@ impl SignatifManifest {
                 Quorum::new(q.t, q.n)?;
             }
         }
-        if let Some(p) = &self.multi_log_policy {
-            if p.m == 0 || p.m > p.k {
-                return Err(SignatifError::Encoding(format!(
-                    "invalid multi-log policy {} of {}",
-                    p.m, p.k
-                )));
-            }
+        if let Some(p) = &self.multi_log_policy
+            && (p.m == 0 || p.m > p.k)
+        {
+            return Err(SignatifError::Encoding(format!(
+                "invalid multi-log policy {} of {}",
+                p.m, p.k
+            )));
         }
 
         // Acyclic: DFS from every authority following parents.

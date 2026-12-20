@@ -77,56 +77,53 @@ impl DealerSession {
         // round1 is the handler for both rounds; sharing must happen
         // exactly once or the dealer's own share would come from a
         // different polynomial than the ones sent to recipients.
-        if self.own_share.is_none() {
-            if let Some(material) = &self.material {
-                let shares = dealer_share(material, self.threshold, self.party_count)?;
-                let n_bytes = material.n.to_bytes_be();
-                let e_bytes = material.e.to_bytes_be();
-                let parsed0 = RsaShare::from_bytes(&shares[0])?;
-                let commitments = parsed0.commitments.clone();
-                let mut payload = Vec::new();
-                payload.push(TAG_PARAMS);
-                payload.push(self.threshold as u8);
-                payload.push(self.party_count as u8);
-                payload.extend_from_slice(
-                    &u16::try_from(n_bytes.len())
-                        .unwrap_or(u16::MAX)
-                        .to_be_bytes(),
-                );
-                payload.extend_from_slice(&n_bytes);
-                payload.extend_from_slice(
-                    &u16::try_from(e_bytes.len())
-                        .unwrap_or(u16::MAX)
-                        .to_be_bytes(),
-                );
-                payload.extend_from_slice(&e_bytes);
-                payload.push(commitments.len() as u8);
-                for c in &commitments {
-                    let cb = c.to_bytes_be();
-                    payload.extend_from_slice(
-                        &u16::try_from(cb.len()).unwrap_or(u16::MAX).to_be_bytes(),
-                    );
-                    payload.extend_from_slice(&cb);
-                }
-                outgoing.push(Message::broadcast(&self.party_id, 1, payload));
-                for (pos, peer) in self.party_ids.iter().enumerate() {
-                    if peer == &self.party_id {
-                        continue;
-                    }
-                    let share = &shares[pos];
-                    let d_i = RsaShare::from_bytes(share)?.d_i.clone();
-                    let db = d_i.to_bytes_be();
-                    let mut eval = Vec::with_capacity(5 + db.len());
-                    eval.push(TAG_EVAL);
-                    eval.push((pos + 1) as u8);
-                    eval.extend_from_slice(
-                        &u32::try_from(db.len()).unwrap_or(u32::MAX).to_be_bytes(),
-                    );
-                    eval.extend_from_slice(&db);
-                    outgoing.push(Message::directed(&self.party_id, peer, 1, eval));
-                }
-                self.own_share = Some(shares[0].clone());
+        if self.own_share.is_none()
+            && let Some(material) = &self.material
+        {
+            let shares = dealer_share(material, self.threshold, self.party_count)?;
+            let n_bytes = material.n.to_bytes_be();
+            let e_bytes = material.e.to_bytes_be();
+            let parsed0 = RsaShare::from_bytes(&shares[0])?;
+            let commitments = parsed0.commitments.clone();
+            let mut payload = Vec::new();
+            payload.push(TAG_PARAMS);
+            payload.push(self.threshold as u8);
+            payload.push(self.party_count as u8);
+            payload.extend_from_slice(
+                &u16::try_from(n_bytes.len())
+                    .unwrap_or(u16::MAX)
+                    .to_be_bytes(),
+            );
+            payload.extend_from_slice(&n_bytes);
+            payload.extend_from_slice(
+                &u16::try_from(e_bytes.len())
+                    .unwrap_or(u16::MAX)
+                    .to_be_bytes(),
+            );
+            payload.extend_from_slice(&e_bytes);
+            payload.push(commitments.len() as u8);
+            for c in &commitments {
+                let cb = c.to_bytes_be();
+                payload
+                    .extend_from_slice(&u16::try_from(cb.len()).unwrap_or(u16::MAX).to_be_bytes());
+                payload.extend_from_slice(&cb);
             }
+            outgoing.push(Message::broadcast(&self.party_id, 1, payload));
+            for (pos, peer) in self.party_ids.iter().enumerate() {
+                if peer == &self.party_id {
+                    continue;
+                }
+                let share = &shares[pos];
+                let d_i = RsaShare::from_bytes(share)?.d_i.clone();
+                let db = d_i.to_bytes_be();
+                let mut eval = Vec::with_capacity(5 + db.len());
+                eval.push(TAG_EVAL);
+                eval.push((pos + 1) as u8);
+                eval.extend_from_slice(&u32::try_from(db.len()).unwrap_or(u32::MAX).to_be_bytes());
+                eval.extend_from_slice(&db);
+                outgoing.push(Message::directed(&self.party_id, peer, 1, eval));
+            }
+            self.own_share = Some(shares[0].clone());
         }
 
         if incoming.is_empty() {

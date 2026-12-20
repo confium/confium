@@ -451,15 +451,15 @@ impl WalletPolicy {
                 self.required_signers, ctx.signer_count
             ));
         }
-        if let Some(max) = self.max_amount {
-            if ctx.amount > max {
-                return Err(format!("amount {} exceeds max {}", ctx.amount, max));
-            }
+        if let Some(max) = self.max_amount
+            && ctx.amount > max
+        {
+            return Err(format!("amount {} exceeds max {}", ctx.amount, max));
         }
-        if let Some(ref allowed) = self.allowed_recipients {
-            if !allowed.contains(&ctx.recipient) {
-                return Err(format!("recipient {} not in allowlist", ctx.recipient));
-            }
+        if let Some(ref allowed) = self.allowed_recipients
+            && !allowed.contains(&ctx.recipient)
+        {
+            return Err(format!("recipient {} not in allowlist", ctx.recipient));
         }
         if let Some((start, end)) = self.time_window {
             let now = Timestamp::now();

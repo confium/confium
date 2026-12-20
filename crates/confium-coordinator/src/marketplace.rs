@@ -56,15 +56,15 @@ pub fn matches(entry: &MarketplaceEntry, query: &SearchQuery) -> bool {
             return false;
         }
     }
-    if let Some(ref iface) = query.interface {
-        if !entry.manifest.interfaces.iter().any(|i| i == iface) {
-            return false;
-        }
+    if let Some(ref iface) = query.interface
+        && !entry.manifest.interfaces.iter().any(|i| i == iface)
+    {
+        return false;
     }
-    if let Some(ref alg) = query.algorithm {
-        if !entry.manifest.algorithms.iter().any(|a| a == alg) {
-            return false;
-        }
+    if let Some(ref alg) = query.algorithm
+        && !entry.manifest.algorithms.iter().any(|a| a == alg)
+    {
+        return false;
     }
     true
 }

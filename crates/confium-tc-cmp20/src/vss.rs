@@ -93,7 +93,7 @@ impl<C: Cmp20Curve> FeldmanVss<C> {
         C::FieldBytesSize: ModulusSize,
         AffineOf<C>: elliptic_curve::sec1::FromSec1Point<C>,
     {
-        if bytes.len() % compressed_point_bytes::<C>() != 0 {
+        if !bytes.len().is_multiple_of(compressed_point_bytes::<C>()) {
             return None;
         }
         let mut out = Vec::with_capacity(bytes.len() / compressed_point_bytes::<C>());

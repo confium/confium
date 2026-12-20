@@ -31,10 +31,10 @@ pub fn canonicalize(xml: &str) -> Result<String, CanonicalizationError> {
     let mut s = xml.to_string();
 
     // Step 1: Remove XML declaration
-    if let Some(start) = s.find("<?xml") {
-        if let Some(end) = s[start..].find("?>") {
-            s.replace_range(start..(start + end + 2), "");
-        }
+    if let Some(start) = s.find("<?xml")
+        && let Some(end) = s[start..].find("?>")
+    {
+        s.replace_range(start..(start + end + 2), "");
     }
 
     // Step 2: Remove processing instructions (except they're allowed in canonical XML,

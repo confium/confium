@@ -144,30 +144,30 @@ pub struct AuditQuery {
 impl AuditQuery {
     /// Check if an entry matches this query.
     fn matches(&self, entry: &AuditEntry) -> bool {
-        if let Some(ref sid) = self.session_id {
-            if &entry.session_id != sid {
-                return false;
-            }
+        if let Some(ref sid) = self.session_id
+            && &entry.session_id != sid
+        {
+            return false;
         }
-        if let Some(ref signer) = self.signer_id {
-            if !entry.involves_signer(signer) {
-                return false;
-            }
+        if let Some(ref signer) = self.signer_id
+            && !entry.involves_signer(signer)
+        {
+            return false;
         }
-        if let Some(ref etype) = self.event_type {
-            if entry.event_type_name() != etype {
-                return false;
-            }
+        if let Some(ref etype) = self.event_type
+            && entry.event_type_name() != etype
+        {
+            return false;
         }
-        if let Some(start) = self.time_start {
-            if entry.timestamp < start {
-                return false;
-            }
+        if let Some(start) = self.time_start
+            && entry.timestamp < start
+        {
+            return false;
         }
-        if let Some(end) = self.time_end {
-            if entry.timestamp > end {
-                return false;
-            }
+        if let Some(end) = self.time_end
+            && entry.timestamp > end
+        {
+            return false;
         }
         true
     }

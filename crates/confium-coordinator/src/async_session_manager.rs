@@ -143,10 +143,10 @@ pub fn wait_for_state(
 ) -> bool {
     let start = std::time::Instant::now();
     while start.elapsed() < timeout {
-        if let Some(state) = coord.session_state(session_id) {
-            if state == target {
-                return true;
-            }
+        if let Some(state) = coord.session_state(session_id)
+            && state == target
+        {
+            return true;
         }
         thread::sleep(Duration::from_millis(10));
     }

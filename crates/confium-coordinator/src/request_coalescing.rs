@@ -45,14 +45,14 @@ impl<T: Clone + Send + Sync + 'static> RequestCoalescer<T> {
 
     pub fn collect_result(&self, key: &str) -> Option<T> {
         let mut pending = self.pending.lock().unwrap();
-        if let Some(req) = pending.get_mut(key) {
-            if let Some(ref result) = req.result {
-                req.waiters -= 1;
-                if req.waiters == 0 {
-                    return pending.remove(key).and_then(|r| r.result);
-                }
-                return Some(result.clone());
+        if let Some(req) = pending.get_mut(key)
+            && let Some(ref result) = req.result
+        {
+            req.waiters -= 1;
+            if req.waiters == 0 {
+                return pending.remove(key).and_then(|r| r.result);
             }
+            return Some(result.clone());
         }
         None
     }

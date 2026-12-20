@@ -173,12 +173,11 @@ pub fn verify_evidence_record(
             err = Some(format!("untrusted TSA: {}", seq.time_stamp.tsa_id));
         }
 
-        if err.is_none() {
-            if let Some(prev) = prev_applied_at {
-                if seq.applied_at < prev {
-                    err = Some("timestamp went backwards".to_string());
-                }
-            }
+        if err.is_none()
+            && let Some(prev) = prev_applied_at
+            && seq.applied_at < prev
+        {
+            err = Some("timestamp went backwards".to_string());
         }
 
         prev_applied_at = Some(seq.applied_at);

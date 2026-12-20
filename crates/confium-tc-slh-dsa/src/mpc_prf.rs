@@ -825,7 +825,7 @@ fn mpc_fors_tree(
         auth.push(level[cur_local ^ 1].clone());
         let mut next = Vec::with_capacity(level.len() / 2);
         let h_u32 = (height + 1) as u32;
-        for (pair_idx, pair) in level.chunks_exact(2).enumerate() {
+        for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let global_node = (tree_idx << (dims.a - height - 1)) + pair_idx as u32;
             let adrs = adrs_fors_tree(idx_tree, idx_leaf, h_u32, global_node);
             next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
@@ -892,7 +892,7 @@ fn mpc_xmss_layer(
         sig_out.extend_from_slice(&level[cur ^ 1]);
         let mut next = Vec::with_capacity(level.len() / 2);
         let h_u32 = (height + 1) as u32;
-        for (pair_idx, pair) in level.chunks_exact(2).enumerate() {
+        for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let adrs = adrs_hash_tree(layer, idx_tree, h_u32, pair_idx as u32);
             next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
         }

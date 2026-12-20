@@ -24,10 +24,10 @@ pub fn config_dir(override_home: Option<&PathBuf>) -> Result<PathBuf> {
     if let Some(home) = override_home {
         return Ok(home.join(".config").join("confium"));
     }
-    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
-        if !xdg.is_empty() {
-            return Ok(PathBuf::from(xdg).join("confium"));
-        }
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
+        && !xdg.is_empty()
+    {
+        return Ok(PathBuf::from(xdg).join("confium"));
     }
     Ok(home_dir()?.join(".config").join("confium"))
 }
@@ -41,10 +41,10 @@ pub fn plugins_dir(override_home: Option<&PathBuf>) -> Result<PathBuf> {
             .join("confium")
             .join("plugins"));
     }
-    if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
-        if !xdg.is_empty() {
-            return Ok(PathBuf::from(xdg).join("confium").join("plugins"));
-        }
+    if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
+        && !xdg.is_empty()
+    {
+        return Ok(PathBuf::from(xdg).join("confium").join("plugins"));
     }
     Ok(home_dir()?
         .join(".local")

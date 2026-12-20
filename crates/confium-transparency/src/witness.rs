@@ -74,20 +74,20 @@ impl Witness {
     /// `tree` is the current tree state (used to brute-force verify
     /// consistency via root recomputation).
     pub fn receive_head(&mut self, head: TreeHead, tree: &MerkleTree) -> Result<(), WitnessError> {
-        if let Some(old) = self.latest_head() {
-            if head.tree_size > old.tree_size {
-                tree.verify_consistency(
-                    old.root_hash,
-                    head.root_hash,
-                    old.tree_size as usize,
-                    head.tree_size as usize,
-                    &[],
-                )
-                .map_err(|_| WitnessError::ConsistencyFailed {
-                    expected: head.root_hash,
-                    actual: tree.root(),
-                })?;
-            }
+        if let Some(old) = self.latest_head()
+            && head.tree_size > old.tree_size
+        {
+            tree.verify_consistency(
+                old.root_hash,
+                head.root_hash,
+                old.tree_size as usize,
+                head.tree_size as usize,
+                &[],
+            )
+            .map_err(|_| WitnessError::ConsistencyFailed {
+                expected: head.root_hash,
+                actual: tree.root(),
+            })?;
         }
         self.heads.insert(head.tree_size, head);
         Ok(())

@@ -333,10 +333,10 @@ impl DkgSession {
         // own. Byzantine senders are excluded.
         let mut pubkey_point = EdwardsPoint::identity();
         // Our own C_0.
-        if !self.our_commitments.is_empty() {
-            if let Some(p) = group::point_from_bytes(&self.our_commitments[0]) {
-                pubkey_point += p;
-            }
+        if !self.our_commitments.is_empty()
+            && let Some(p) = group::point_from_bytes(&self.our_commitments[0])
+        {
+            pubkey_point += p;
         }
         for (sender_id, commits) in &self.peer_commitments {
             if byzantine.contains(sender_id) || commits.is_empty() {

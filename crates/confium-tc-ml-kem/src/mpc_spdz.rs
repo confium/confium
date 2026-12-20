@@ -236,8 +236,10 @@ fn fill_u64s(count: usize) -> Result<Vec<u64>> {
         getrandom::fill(&mut raw).map_err(|e| Error::Randomness(e.to_string()))?;
     }
     let out: Vec<u64> = raw
-        .chunks_exact(8)
-        .map(|c| u64::from_le_bytes(c.try_into().expect("8B")))
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
         .collect();
     raw.zeroize();
     Ok(out)
@@ -577,8 +579,8 @@ pub fn mpc_spdz_sha3_512_verified(
     ctx: &mut SpdzContext,
 ) -> Result<[u8; 64]> {
     let mut plain_lanes = [0u64; 8];
-    for (i, chunk) in secret_input_64.chunks_exact(8).enumerate() {
-        plain_lanes[i] = u64::from_le_bytes(chunk.try_into().expect("8B"));
+    for (i, chunk) in secret_input_64.as_chunks::<8>().0.iter().enumerate() {
+        plain_lanes[i] = u64::from_le_bytes(*chunk);
     }
     let auth_in = ctx.authenticate_lanes(&plain_lanes)?;
     plain_lanes.zeroize();

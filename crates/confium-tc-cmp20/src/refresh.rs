@@ -176,10 +176,10 @@ fn random_scalar() -> Scalar {
         let mut buf = [0u8; 32];
         UnwrapErr(SysRng).fill_bytes(&mut buf);
         let fb = FieldBytes::from(buf);
-        if let Some(s) = Option::<Scalar>::from(Scalar::from_repr(fb)) {
-            if s != Scalar::ZERO {
-                return s;
-            }
+        if let Some(s) = Option::<Scalar>::from(Scalar::from_repr(fb))
+            && s != Scalar::ZERO
+        {
+            return s;
         }
     }
 }
