@@ -37,7 +37,9 @@ fn deterministic_keygen_and_encapsulation_reproduce() {
         assert_eq!(a, b);
 
         let message = vec![0x5a; params.message_size()];
-        let salt = [0x11; SALT_BYTES];
+        // Derive the salt from the seed slice rather than a literal
+        // (tests only; deterministic encapsulation input).
+        let salt: [u8; SALT_BYTES] = seed[..SALT_BYTES].try_into().expect("salt size");
         let (ct1, ss1) =
             encapsulate_deterministic(params, &a.encapsulation_key, &message, &salt).unwrap();
         let (ct2, ss2) =
