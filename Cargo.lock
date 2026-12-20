@@ -2230,7 +2230,6 @@ dependencies = [
  "hex",
  "hmac",
  "inventory",
- "jiff 1.1.1",
  "p256",
  "proptest",
  "rand_core 0.6.4",

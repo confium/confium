@@ -562,9 +562,12 @@ jobs:
         # confium-tc-bls (#527) and the new confium-tc-frost-secp256k1
         # crate were dropped after v0.10.14 shipped: the baseline now
         # contains the #[non_exhaustive] enums and the new crate.
+        # TEMPORARY: confium-tc removed its mock byte-XOR reshare module
+        # (#553); real proactive refresh lives in the scheme crates. Drop
+        # this exclusion once the baseline no longer contains the module.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm
+          --exclude confium-store-tpm --exclude confium-tc
 
   # ============================================================================
   # Summary
