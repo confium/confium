@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Generic proactive refresh over every Cmp20Curve ([#530](https://github.com/confium/confium/pull/530)) by @[object]
+- CMP20-ECDSA-secp256k1 threshold signing ([#522](https://github.com/confium/confium/pull/522)) by @[object]
+
+### Other
+
+- Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
+
+### Added
+
 - BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
 
 ### Fixed

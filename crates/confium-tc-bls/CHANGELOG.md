@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Real threshold BLS12-381 (min_pk, Shamir + Lagrange aggregation) by @[object]
+
+### Fixed
+
+- Non_exhaustive BlsError + temporary semver exclusion by @[object]
+
 ### Other
 
 - Release v0.5.1 by @[object]

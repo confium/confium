@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add confium-tc-frost-secp256k1 (Shamir + secp256k1 ECDSA FROST) by @[object]
+
 ### Fixed
 
 - Rejection-sampled scalar reductions batch; OTS empty-branch rejection (BREAKING) by @[object]

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- P-521 threshold ECDH; threshold hybrid KEM for every instance ([#531](https://github.com/confium/confium/pull/531)) by @[object]
+
+### Fixed
+
+- Append Curve::P521 after Bp512 to keep variant discriminants stable by @[object]
+
+### Added
+
 - BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
 
 ### Fixed
