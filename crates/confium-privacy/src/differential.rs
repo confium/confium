@@ -7,9 +7,13 @@
 /// Result of a differential test comparison.
 #[derive(Debug, Clone)]
 pub struct DiffResult<T: Clone + PartialEq> {
+    /// Label of the input that produced the outputs.
     pub input_label: String,
+    /// Output of the first implementation.
     pub implementation_a: T,
+    /// Output of the second implementation.
     pub implementation_b: T,
+    /// Whether both outputs are equal.
     pub matches: bool,
 }
 
@@ -43,13 +47,18 @@ where
 /// Summary of a differential test run.
 #[derive(Debug, Clone)]
 pub struct DiffSummary {
+    /// Total number of inputs compared.
     pub total: usize,
+    /// Number of inputs whose outputs matched.
     pub matching: usize,
+    /// Number of inputs whose outputs mismatched.
     pub mismatching: usize,
+    /// Labels of the mismatching inputs.
     pub mismatches: Vec<String>,
 }
 
 impl DiffSummary {
+    /// Summarize a list of differential results.
     pub fn from_results<T: Clone + PartialEq>(results: &[DiffResult<T>]) -> Self {
         let total = results.len();
         let matching = results.iter().filter(|r| r.matches).count();
@@ -66,10 +75,12 @@ impl DiffSummary {
         }
     }
 
+    /// Whether every compared input matched.
     pub fn all_match(&self) -> bool {
         self.mismatching == 0
     }
 
+    /// Fraction of inputs that matched (1.0 when there were no inputs).
     pub fn match_rate(&self) -> f64 {
         if self.total == 0 {
             1.0

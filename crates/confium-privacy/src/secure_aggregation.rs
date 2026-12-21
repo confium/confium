@@ -13,7 +13,9 @@ use std::collections::HashMap;
 /// A party in the secure aggregation.
 #[derive(Debug, Clone)]
 pub struct AggregationParty {
+    /// Party identifier.
     pub id: u32,
+    /// The party's private value.
     pub value: i64,
     /// Masks shared with other parties: mask[i][j] = random value
     /// added by i, subtracted by j.
@@ -23,10 +25,12 @@ pub struct AggregationParty {
 /// The secure aggregation session.
 #[derive(Debug)]
 pub struct SecureAggregation {
+    /// Parties participating in the session.
     pub parties: Vec<AggregationParty>,
 }
 
 impl SecureAggregation {
+    /// Create a session with `party_count` parties with zero values.
     pub fn new(party_count: u32) -> Self {
         let parties = (0..party_count)
             .map(|id| AggregationParty {

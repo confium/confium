@@ -31,7 +31,9 @@ pub struct BlindFactor {
 /// A raw ECDSA signature as scalars (for unblinding).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RawSignature {
+    /// Hex-encoded `r` component.
     pub r_hex: String,
+    /// Hex-encoded `s` component.
     pub s_hex: String,
 }
 
