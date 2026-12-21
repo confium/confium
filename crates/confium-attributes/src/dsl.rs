@@ -47,7 +47,12 @@ pub enum ParseError {
     NumberParse(String),
     /// Recursion depth exceeded (DoS guard).
     #[error("DSL recursion depth {depth} exceeds max {max}")]
-    DepthExceeded { depth: usize, max: usize },
+    DepthExceeded {
+        /// Recursion depth reached.
+        depth: usize,
+        /// Maximum permitted depth.
+        max: usize,
+    },
 }
 
 fn parse_expr(s: &str, depth: usize) -> Result<(Predicate, &str), ParseError> {

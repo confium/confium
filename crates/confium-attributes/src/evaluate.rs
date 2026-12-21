@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 /// "role:director", "expertise:metrology"). Values are sets of strings.
 #[derive(Debug, Clone, Default)]
 pub struct SignerAttributes {
+    /// Attribute name → set of values held by the signer.
     pub attrs: HashMap<String, HashSet<String>>,
 }
 

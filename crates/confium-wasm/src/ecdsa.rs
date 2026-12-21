@@ -43,6 +43,8 @@ pub struct EcdsaVerifier {
 
 #[wasm_bindgen]
 impl EcdsaVerifier {
+    /// Create a verifier for `curve` (`P-256`, `P-384`, `P-521`, `BP512`,
+    /// `SECP256K1`; aliases and `CMP20-ECDSA-*` names are accepted).
     #[wasm_bindgen(constructor)]
     pub fn new(curve: &str) -> Result<EcdsaVerifier, JsValue> {
         Ok(EcdsaVerifier {

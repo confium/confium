@@ -52,7 +52,7 @@
 //! post-quantum.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![allow(rustdoc::broken_intra_doc_links)]
 #![allow(rustdoc::bare_urls)]
 #![allow(rustdoc::redundant_explicit_links)]
@@ -95,7 +95,12 @@ pub enum OidcIssuer {
     /// Azure AD — specify the tenant ID.
     AzureAd(String),
     /// Custom issuer identified by its JWKS URL.
-    Custom { issuer: String, jwks_url: String },
+    Custom {
+        /// Expected `iss` claim value.
+        issuer: String,
+        /// JWKS URL the signing keys are fetched from.
+        jwks_url: String,
+    },
 }
 
 impl OidcIssuer {

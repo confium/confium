@@ -11,7 +11,7 @@
 //! See `TODO.roadmap/38-attribute-based-threshold.md` for the full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![recursion_limit = "256"]
 
 mod ast;
