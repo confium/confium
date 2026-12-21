@@ -31,8 +31,9 @@ on:
       - "confium-wasm-v*.*.*"
       - "v*.*.*"
   workflow_dispatch:
-  # See node-publish.yml: token-pushed tags cannot trigger workflows,
-  # so the publish chains off the Release workflow's completion.
+  # Token-pushed tags cannot trigger workflows, so the build gate chains
+  # off the Release workflow's completion. npm publication of
+  # @confium/confium lives in confium/confium-ts (.github/workflows/release.yml).
   workflow_run:
     workflows: ["Release"]
     types: [completed]
