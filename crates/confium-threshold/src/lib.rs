@@ -11,7 +11,7 @@
 //! ```
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 
 /// Core session interface for scheme plugins.
 pub use confium_tc_core as core;

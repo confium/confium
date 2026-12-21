@@ -10,7 +10,7 @@
 //! See `TODO.roadmap/32-cert-delegation-cms-xmldsig.md` for the full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 
 mod constraint;
 mod operation;

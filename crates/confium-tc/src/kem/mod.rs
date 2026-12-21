@@ -8,7 +8,7 @@
 //! See `TODO.roadmap/31-threshold-encryption.md` for the full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 
 pub mod encapsulate;
 pub mod session;

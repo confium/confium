@@ -22,8 +22,8 @@
 //! disk and returns a freshly `Box::into_raw`-ed `Box<Vec<u8>>`. This
 //! keeps the opaque-pointer contract from
 //! [`crate::backend::StoreInstance`] intact while giving the filesystem
-//! backend concrete bytes to persist. When the `keyfmt` interface (TODO
-//! #11) lands, the translation between its `FFIKey` and these byte blobs
+//! backend concrete bytes to persist. When the `keyfmt` interface (roadmap
+//! §11) lands, the translation between its `FFIKey` and these byte blobs
 //! will move into a codec layer; the directory layout is stable.
 
 #![allow(unsafe_code)]

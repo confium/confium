@@ -294,7 +294,7 @@ impl Key {
     }
 
     /// Derive a public-only key, stripping any secret material. Required
-    /// for keystore public/private compartmentalization (TODO #12).
+    /// for keystore public/private compartmentalization (roadmap §12).
     pub fn public(&self) -> Result<Key> {
         let KeyfmtInterface::V0(v0) = &*self.interface;
         let mut obj: *mut FFIKey = std::ptr::null_mut();
