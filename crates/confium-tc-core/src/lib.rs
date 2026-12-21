@@ -4,7 +4,7 @@
 //! plugins (CMP20, FROST, GG18) compile against.
 
 #![deny(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![allow(rustdoc::broken_intra_doc_links)]
 #![allow(rustdoc::bare_urls)]
 #![allow(rustdoc::redundant_explicit_links)]

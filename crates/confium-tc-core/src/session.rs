@@ -108,22 +108,27 @@ impl Session {
         })
     }
 
+    /// Canonical name of the scheme backing this session.
     pub fn scheme_name(&self) -> &str {
         &self.scheme_name
     }
 
+    /// Kind of the scheme backing this session.
     pub fn scheme_kind(&self) -> TcSchemeKind {
         self.scheme_kind
     }
 
+    /// Threshold T of the session.
     pub fn threshold(&self) -> u32 {
         self.threshold
     }
 
+    /// Index of this party within the roster.
     pub fn this_party_idx(&self) -> usize {
         self.this_party_idx
     }
 
+    /// Number of parties N in the session.
     pub fn party_count(&self) -> usize {
         self.party_count
     }
@@ -134,6 +139,7 @@ impl Session {
         self.round
     }
 
+    /// Whether the protocol has finished; the result is ready to read.
     pub fn is_complete(&self) -> bool {
         self.complete
     }

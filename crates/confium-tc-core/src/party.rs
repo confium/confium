@@ -25,11 +25,14 @@ use crate::error;
 /// sessions where the framework routes messages directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Party {
+    /// Canonical ASCII party identifier.
     pub id: String,
+    /// Optional network endpoint URL for networked sessions.
     pub transport_endpoint: Option<String>,
 }
 
 impl Party {
+    /// Build a party from its id and optional transport endpoint.
     pub fn new(id: impl Into<String>, transport_endpoint: Option<String>) -> Self {
         Party {
             id: id.into(),
@@ -58,28 +61,34 @@ pub struct PartyList {
 }
 
 impl PartyList {
+    /// Build an empty roster.
     pub fn new() -> Self {
         PartyList {
             parties: Vec::new(),
         }
     }
 
+    /// Build a roster from the given parties, preserving their order.
     pub fn from_parties(parties: Vec<Party>) -> Self {
         PartyList { parties }
     }
 
+    /// The parties in roster order.
     pub fn parties(&self) -> &[Party] {
         &self.parties
     }
 
+    /// Number of parties in the roster.
     pub fn len(&self) -> usize {
         self.parties.len()
     }
 
+    /// Whether the roster is empty.
     pub fn is_empty(&self) -> bool {
         self.parties.is_empty()
     }
 
+    /// Append a party to the end of the roster.
     pub fn push(&mut self, party: Party) {
         self.parties.push(party);
     }

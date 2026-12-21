@@ -88,6 +88,7 @@ pub struct RoundResult {
 }
 
 impl RoundResult {
+    /// Build a round result from outgoing messages and the completion flag.
     pub fn new(outgoing: Vec<Message>, complete: bool) -> Self {
         RoundResult { outgoing, complete }
     }
@@ -103,6 +104,7 @@ impl RoundResult {
 
 /// Wrapper so a `&'static dyn TcScheme` can be collected by `inventory`.
 pub struct RegisteredScheme {
+    /// The link-time registered scheme implementation.
     pub scheme: &'static dyn TcScheme,
 }
 
