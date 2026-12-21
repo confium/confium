@@ -31,15 +31,18 @@
 //! - `pki`, `adapters` — certificates, composite signatures, PKCS#11 /
 //!   OpenSSL / JCE / TLS adapters
 //! - `transparency`, `registry`, `publish` — transparency log, plugin catalogue
-//! - `signatif`, `keyless`, `verify`, `verify-pqc`, `onramp-c` — verification
-//!   surface (`onramp-c` needs POSIX plus a C toolchain)
+//! - `signatif`, `keyless`, `verify` — verification surface
 //! - `store` (+ `store-pkcs11`, `store-openpgp-card`; opt-in: `store-tpm`,
 //!   `store-cloud`)
 //! - `net` (+ `net-tcp`, `net-quic`, `net-ws`, `net-noise`)
 //! - `services` — coordinator, daemon, out-of-process sandbox; opt-in:
 //!   `sandbox-wasm`
 //! - `crypto-vss`, `crypto-zk`, `privacy`, `patterns`, `observability`,
-//!   `deployment`, `ceremony`, `cbom`, `conformance`, `testing`
+//!   `deployment`, `ceremony`, `cbom`, `testing`
+//!
+//! Workspace crates that are `publish = false` (`confium-verify-pqc`,
+//! `confium-conformance`, `confium-tc-mayo`) cannot be dependencies of a
+//! published crate, so they are not re-exported here.
 
 #![forbid(unsafe_code)]
 
@@ -95,8 +98,6 @@ pub use confium_tc_frost_ml_dsa_65 as tc_frost_ml_dsa_65;
 #[cfg(feature = "research")]
 pub use confium_tc_frost_ml_dsa_87 as tc_frost_ml_dsa_87;
 #[cfg(feature = "research")]
-pub use confium_tc_mayo as tc_mayo;
-#[cfg(feature = "research")]
 pub use confium_tc_ml_dsa as tc_ml_dsa;
 #[cfg(feature = "research")]
 pub use confium_tc_slh_dsa as tc_slh_dsa;
@@ -136,9 +137,6 @@ pub use confium_oidc as oidc;
 pub use confium_verify as verify;
 #[cfg(feature = "verify")]
 pub use confium_verify_server as verify_server;
-
-#[cfg(feature = "verify-pqc")]
-pub use confium_verify_pqc as verify_pqc;
 
 #[cfg(feature = "store")]
 pub use confium_store as store;
@@ -209,9 +207,6 @@ pub use confium_registry as registry;
 
 #[cfg(feature = "publish")]
 pub use confium_publish as publish;
-
-#[cfg(feature = "conformance")]
-pub use confium_conformance as conformance;
 
 #[cfg(feature = "testing")]
 pub use confium_mock_plugin as mock_plugin;

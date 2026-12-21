@@ -1358,7 +1358,6 @@ dependencies = [
  "confium-ceremony",
  "confium-composite",
  "confium-composite-threshold",
- "confium-conformance",
  "confium-coordinator",
  "confium-core",
  "confium-crypto-vss",
@@ -1411,7 +1410,6 @@ dependencies = [
  "confium-tc-frost-secp256k1",
  "confium-tc-gg18",
  "confium-tc-keys",
- "confium-tc-mayo",
  "confium-tc-ml-dsa",
  "confium-tc-ml-kem",
  "confium-tc-rsa",
@@ -1421,7 +1419,6 @@ dependencies = [
  "confium-tls-signer",
  "confium-transparency",
  "confium-verify",
- "confium-verify-pqc",
  "confium-verify-server",
 ]
 
