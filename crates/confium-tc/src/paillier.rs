@@ -5,35 +5,50 @@ use num_integer::Integer;
 use num_traits::{One, Zero};
 use rand_core::OsRng;
 
+/// Paillier public key `(n, n^2, g)`.
 #[derive(Debug, Clone)]
 pub struct PaillierPublicKey {
+    /// Modulus `n = p * q`.
     pub n: BigUint,
+    /// `n^2`, the modulus for ciphertext arithmetic.
     pub n_squared: BigUint,
+    /// Generator `g = n + 1`.
     pub g: BigUint,
 }
 
+/// Paillier private key `(lambda, mu)`.
 #[derive(Debug, Clone)]
 pub struct PaillierPrivateKey {
+    /// `lcm(p - 1, q - 1)`.
     pub lambda: BigUint,
+    /// `lambda^-1 mod n`.
     pub mu: BigUint,
 }
 
+/// A Paillier key pair.
 #[derive(Debug, Clone)]
 pub struct PaillierKeypair {
+    /// Public half.
     pub public: PaillierPublicKey,
+    /// Private half.
     pub private: PaillierPrivateKey,
 }
 
+/// Errors from Paillier operations.
 #[derive(Debug, thiserror::Error)]
 pub enum PaillierError {
+    /// Key parameters failed a validity check.
     #[error("invalid key parameters")]
     InvalidKey,
+    /// Encryption failed.
     #[error("encryption failed: {0}")]
     Encryption(String),
+    /// Decryption failed.
     #[error("decryption failed: {0}")]
     Decryption(String),
 }
 
+/// Generate a Paillier key pair with `prime_bits`-bit primes `p` and `q`.
 pub fn generate_keypair(prime_bits: u32) -> PaillierKeypair {
     loop {
         let p = generate_prime(prime_bits);
@@ -70,6 +85,7 @@ pub fn generate_keypair(prime_bits: u32) -> PaillierKeypair {
     }
 }
 
+/// Encrypt `message` with the supplied `randomness` (`0 < r < n`).
 pub fn encrypt(
     public: &PaillierPublicKey,
     message: &BigUint,
@@ -83,6 +99,7 @@ pub fn encrypt(
     Ok((&g_m * &r_n) % &public.n_squared)
 }
 
+/// Decrypt a Paillier ciphertext.
 pub fn decrypt(
     private: &PaillierPrivateKey,
     public: &PaillierPublicKey,
@@ -96,10 +113,12 @@ pub fn decrypt(
     Ok((&l_val * &private.mu) % &public.n)
 }
 
+/// Homomorphic addition of two ciphertexts.
 pub fn add(public: &PaillierPublicKey, ca: &BigUint, cb: &BigUint) -> BigUint {
     (ca * cb) % &public.n_squared
 }
 
+/// Homomorphic multiplication of a ciphertext by plaintext scalar `k`.
 pub fn scalar_mul(public: &PaillierPublicKey, c: &BigUint, k: &BigUint) -> BigUint {
     c.modpow(k, &public.n_squared)
 }
