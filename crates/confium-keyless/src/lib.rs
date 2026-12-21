@@ -26,7 +26,7 @@
 //! quorum controls becomes post-quantum.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 #[cfg(feature = "oidc")]
 /// OIDC JWT verification + claim validation.

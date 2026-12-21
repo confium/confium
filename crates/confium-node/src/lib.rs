@@ -17,7 +17,7 @@
 // its generated FFI glue, which a crate-level `forbid` would reject.
 // Hand-written unsafe in this crate remains a hard error.
 #![deny(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 use napi::bindgen_prelude::Buffer;
 use napi::bindgen_prelude::Result as NapiResult;
