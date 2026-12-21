@@ -10,12 +10,24 @@ bindings — full parity across all three languages.
 
 ## Why Node.js when WASM exists?
 
-The companion package
-[`confium-wasm`](https://www.npmjs.com/package/confium-wasm)
-is **verifier-only by design** — browsers verify, servers sign.
-Node.js is server-side. This binding exposes the *signing* surface
-for Node consumers: CI release pipelines, signing microservices,
-scheduled-ceremony workers.
+The WASM verifier (`confium/wasm`, same package) is **verifier-only
+by design** — browsers verify, servers sign. Node.js is server-side.
+This binding exposes the *signing* surface for Node consumers: CI
+release pipelines, signing microservices, scheduled-ceremony workers.
+
+## WASM verifier — `confium/wasm`
+
+The same npm package carries the multi-variant WASM verifier for
+browsers, edge runtimes and Node.js under the `confium/wasm` subpath
+(web / bundler / node builds plus per-subsystem entrypoints
+`confium/wasm/transparency`, `confium/wasm/signatif`,
+`confium/wasm/pki`, `confium/wasm/composite`, `confium/wasm/pqc`):
+
+```javascript
+import init, { verify } from "confium/wasm";
+await init();
+const ok = verify("CMP20-ECDSA-P256", publicKey, message, signature);
+```
 
 ## Install
 
@@ -111,6 +123,6 @@ BSD-2-Clause, same as the rest of Confium.
 ## See also
 
 - [Confium project](https://www.confium.org/)
-- [`confium-wasm`](https://www.npmjs.com/package/confium-wasm) — browser verifier.
+- `confium/wasm` — the browser/edge WASM verifier (same package).
 - [Ruby binding](https://github.com/confium/confium-ruby)
 - [Python binding](https://pypi.org/project/confium/)
