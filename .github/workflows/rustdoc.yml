@@ -48,7 +48,13 @@ jobs:
         # don't compile against distro libtss2-dev headers. The published
         # crate surface is fully covered by default features.
         run: |
-          cargo doc --workspace --no-deps
+          # `confium` and `confium-core` share the lib name `confium`
+          # (confium-core keeps it for the libconfium.{so,dylib,dll} ABI);
+          # emit the confium-core docs under confium_core, then document
+          # the umbrella crate.
+          cargo doc --workspace --no-deps --exclude confium
+          mv target/doc/confium target/doc/confium_core
+          cargo doc -p confium --no-deps
           # Generate top-level index page
           cat > target/doc/index.html <<'HTMLEOF'
           <!DOCTYPE html>
