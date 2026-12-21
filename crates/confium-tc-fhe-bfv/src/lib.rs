@@ -10,7 +10,7 @@
 //! See `TODO.roadmap/40-threshold-fhe.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 use serde::{Deserialize, Serialize};
 

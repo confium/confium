@@ -11,7 +11,7 @@
 //! ```
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 /// Core session interface for scheme plugins.
 pub use confium_tc_core as core;
