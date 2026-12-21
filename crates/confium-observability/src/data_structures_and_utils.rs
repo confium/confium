@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 // === Bloom Filter ===
 
+/// Probabilistic set-membership filter with a target false-positive rate.
 pub struct BloomFilter {
     bits: Vec<u64>,
     num_bits: usize,
@@ -16,6 +17,7 @@ pub struct BloomFilter {
 }
 
 impl BloomFilter {
+    /// Create a filter sized for `expected_items` at the given `false_positive_rate`.
     pub fn new(expected_items: usize, false_positive_rate: f64) -> Self {
         let num_bits = (-(expected_items as f64 * false_positive_rate.ln())
             / (std::f64::consts::LN_2.powi(2)))
@@ -33,6 +35,7 @@ impl BloomFilter {
         }
     }
 
+    /// Insert `data` into the filter, setting all hashed bits.
     pub fn insert(&mut self, data: &[u8]) {
         let (h1, h2) = double_hash(data);
         for i in 0..self.num_hashes {
@@ -45,6 +48,7 @@ impl BloomFilter {
         self.count.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// Return `true` if `data` may be present (false positives are possible).
     pub fn contains(&self, data: &[u8]) -> bool {
         let (h1, h2) = double_hash(data);
         for i in 0..self.num_hashes {
@@ -59,12 +63,15 @@ impl BloomFilter {
         true
     }
 
+    /// Number of items inserted so far.
     pub fn estimated_count(&self) -> u64 {
         self.count.load(Ordering::SeqCst)
     }
+    /// Size of the bit array in bits.
     pub fn num_bits(&self) -> usize {
         self.num_bits
     }
+    /// Number of hash probes per item.
     pub fn num_hashes(&self) -> usize {
         self.num_hashes
     }
@@ -87,6 +94,7 @@ fn double_hash(data: &[u8]) -> (u64, u64) {
 
 // === Count-Min Sketch ===
 
+/// Count-Min Sketch: approximate frequency estimator for stream items.
 pub struct CountMinSketch {
     table: Vec<Vec<AtomicU64>>,
     width: usize,
@@ -94,6 +102,7 @@ pub struct CountMinSketch {
 }
 
 impl CountMinSketch {
+    /// Create a sketch with `width` counters per row and `depth` rows.
     pub fn new(width: usize, depth: usize) -> Self {
         Self {
             table: (0..depth)
@@ -104,6 +113,7 @@ impl CountMinSketch {
         }
     }
 
+    /// Add `count` to the estimated frequency of `data`.
     pub fn add(&self, data: &[u8], count: u64) {
         for (d, row) in self.table.iter().enumerate() {
             let idx = hash_at_depth(data, d, self.width);
@@ -111,6 +121,7 @@ impl CountMinSketch {
         }
     }
 
+    /// Return the upper-bound frequency estimate for `data`.
     pub fn estimate(&self, data: &[u8]) -> u64 {
         self.table
             .iter()
@@ -134,12 +145,14 @@ fn hash_at_depth(data: &[u8], depth: usize, width: usize) -> usize {
 
 // === Ring Buffer ===
 
+/// Fixed-capacity FIFO buffer that evicts the oldest item when full.
 pub struct RingBuffer<T: Clone> {
     data: VecDeque<T>,
     capacity: usize,
 }
 
 impl<T: Clone> RingBuffer<T> {
+    /// Create an empty buffer holding at most `capacity` items.
     pub fn new(capacity: usize) -> Self {
         Self {
             data: VecDeque::with_capacity(capacity),
@@ -147,6 +160,7 @@ impl<T: Clone> RingBuffer<T> {
         }
     }
 
+    /// Push an item, evicting the oldest element if the buffer is full.
     pub fn push(&mut self, item: T) {
         if self.data.len() >= self.capacity {
             self.data.pop_front();
@@ -154,27 +168,35 @@ impl<T: Clone> RingBuffer<T> {
         self.data.push_back(item);
     }
 
+    /// Most recently pushed item, if any.
     pub fn latest(&self) -> Option<&T> {
         self.data.back()
     }
+    /// Oldest item in the buffer, if any.
     pub fn oldest(&self) -> Option<&T> {
         self.data.front()
     }
+    /// Number of items currently in the buffer.
     pub fn len(&self) -> usize {
         self.data.len()
     }
+    /// Whether the buffer holds no items.
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
+    /// Whether the buffer is at capacity.
     pub fn is_full(&self) -> bool {
         self.data.len() == self.capacity
     }
+    /// Iterate over the buffered items from oldest to newest.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
         self.data.iter()
     }
+    /// Remove all items from the buffer.
     pub fn clear(&mut self) {
         self.data.clear();
     }
+    /// Clone the buffered items into a vector in order.
     pub fn as_vec(&self) -> Vec<T> {
         self.data.iter().cloned().collect()
     }
@@ -182,9 +204,11 @@ impl<T: Clone> RingBuffer<T> {
 
 // === Test Fixture Factory ===
 
+/// Factory of random test inputs for session and signing tests.
 pub struct TestFixtures;
 
 impl TestFixtures {
+    /// Random byte vector of length `n` from the OS RNG.
     pub fn random_bytes(n: usize) -> Vec<u8> {
         use rand_core::{OsRng, RngCore};
         let mut buf = vec![0u8; n];
@@ -192,38 +216,47 @@ impl TestFixtures {
         buf
     }
 
+    /// Random `n`-byte value, hex-encoded.
     pub fn random_hex(n: usize) -> String {
         hex::encode(Self::random_bytes(n))
     }
 
+    /// Random 32-byte message.
     pub fn random_message() -> Vec<u8> {
         Self::random_bytes(32)
     }
 
+    /// Random session identifier with a `session-` prefix.
     pub fn random_session_id() -> String {
         format!("session-{}", hex::encode(Self::random_bytes(4)))
     }
 
+    /// Random signer identifier with a `signer-` prefix.
     pub fn random_signer_id() -> String {
         format!("signer-{}", hex::encode(Self::random_bytes(4)))
     }
 
+    /// Random quorum identifier with a `quorum-` prefix.
     pub fn random_quorum_id() -> String {
         format!("quorum-{}", hex::encode(Self::random_bytes(4)))
     }
 
+    /// Random 64-byte signature placeholder.
     pub fn fake_signature() -> Vec<u8> {
         Self::random_bytes(64)
     }
+    /// Random 32-byte share placeholder.
     pub fn fake_share() -> Vec<u8> {
         Self::random_bytes(32)
     }
+    /// Random 33-byte public-key placeholder (compressed curve-point shape).
     pub fn fake_public_key() -> Vec<u8> {
         Self::random_bytes(33)
     }
 
     // make_session_request lives in confium-tc-core or confium-coordinator, not here.
 
+    /// `n` deterministic 32-byte messages, the first byte set to the index.
     pub fn batch_messages(n: usize) -> Vec<Vec<u8>> {
         (0..n)
             .map(|i| {
@@ -237,6 +270,7 @@ impl TestFixtures {
 
 // === HKDF (RFC 5869) ===
 
+/// RFC 5869 HKDF-Extract with HMAC-SHA256; returns the 32-byte PRK.
 pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
     let salt = if salt.is_empty() {
         &[0u8; 32][..]
@@ -262,9 +296,15 @@ pub enum HkdfError {
     /// The previous implementation's u8 block counter wrapped here,
     /// silently producing repeating (non-uniform) key material.
     #[error("HKDF output length {requested} exceeds RFC 5869 max of {max}")]
-    OutputTooLong { requested: usize, max: usize },
+    OutputTooLong {
+        /// Requested output length in bytes.
+        requested: usize,
+        /// Maximum output length allowed by RFC 5869 (255 × 32 bytes).
+        max: usize,
+    },
 }
 
+/// RFC 5869 HKDF-Expand with HMAC-SHA256; errors when `length` exceeds [`HKDF_SHA256_MAX_OUTPUT`].
 pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], length: usize) -> Result<Vec<u8>, HkdfError> {
     if length > HKDF_SHA256_MAX_OUTPUT {
         return Err(HkdfError::OutputTooLong {
@@ -290,6 +330,7 @@ pub fn hkdf_expand(prk: &[u8; 32], info: &[u8], length: usize) -> Result<Vec<u8>
     Ok(output)
 }
 
+/// Full RFC 5869 HKDF (extract then expand) with HMAC-SHA256.
 pub fn hkdf(salt: &[u8], ikm: &[u8], info: &[u8], length: usize) -> Result<Vec<u8>, HkdfError> {
     let prk = hkdf_extract(salt, ikm);
     hkdf_expand(&prk, info, length)
@@ -297,6 +338,7 @@ pub fn hkdf(salt: &[u8], ikm: &[u8], info: &[u8], length: usize) -> Result<Vec<u
 
 // === Key Wrapping (RFC 3394 style simplified) ===
 
+/// Wrap `plaintext` under a 32-byte KEK with a truncated HMAC-SHA256 integrity tag.
 pub fn key_wrap(kek: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
     // Simplified: XOR-based wrapping with integrity
     let mut mac = Hmac::<Sha256>::new_from_slice(kek).expect("HMAC");
@@ -310,6 +352,7 @@ pub fn key_wrap(kek: &[u8; 32], plaintext: &[u8]) -> Vec<u8> {
     wrapped
 }
 
+/// Unwrap data produced by [`key_wrap`], returning `None` on authentication failure.
 pub fn key_unwrap(kek: &[u8; 32], wrapped: &[u8]) -> Option<Vec<u8>> {
     if wrapped.len() < 16 {
         return None;
@@ -333,6 +376,7 @@ pub fn key_unwrap(kek: &[u8; 32], wrapped: &[u8]) -> Option<Vec<u8>> {
 
 // === Secure File Deletion ===
 
+/// Overwrite `data` in place with zeros, ones, then random bytes.
 pub fn secure_overwrite(data: &mut [u8]) {
     // Multi-pass overwrite: zeros, ones, random
     for b in data.iter_mut() {
@@ -349,28 +393,34 @@ pub fn secure_overwrite(data: &mut [u8]) {
     }
 }
 
+/// Byte buffer holding secret material that is overwritten on drop or explicit zeroize.
 pub struct SecureBuffer {
     data: Vec<u8>,
     zeroized: bool,
 }
 
 impl SecureBuffer {
+    /// Wrap `data`, marked as not yet zeroized.
     pub fn new(data: Vec<u8>) -> Self {
         Self {
             data,
             zeroized: false,
         }
     }
+    /// Borrow the buffer contents.
     pub fn as_slice(&self) -> &[u8] {
         &self.data
     }
+    /// Length of the buffer in bytes.
     pub fn len(&self) -> usize {
         self.data.len()
     }
+    /// Whether the buffer is empty.
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
 
+    /// Overwrite the contents and mark the buffer as zeroized (idempotent).
     pub fn zeroize(&mut self) {
         if !self.zeroized {
             secure_overwrite(&mut self.data);
@@ -378,6 +428,7 @@ impl SecureBuffer {
         }
     }
 
+    /// Whether [`SecureBuffer::zeroize`] has run.
     pub fn is_zeroized(&self) -> bool {
         self.zeroized
     }
@@ -393,6 +444,7 @@ impl Drop for SecureBuffer {
 
 // === Entropy Pool Monitor ===
 
+/// Tracks entropy-bit samples and counts readings below a threshold.
 pub struct EntropyMonitor {
     samples: Mutex<VecDeque<u32>>,
     max_samples: usize,
@@ -401,6 +453,7 @@ pub struct EntropyMonitor {
 }
 
 impl EntropyMonitor {
+    /// Create a monitor retaining the latest `max_samples` samples and alerting below `min_threshold` bits.
     pub fn new(max_samples: usize, min_threshold: u32) -> Self {
         Self {
             samples: Mutex::new(VecDeque::with_capacity(max_samples)),
@@ -410,6 +463,7 @@ impl EntropyMonitor {
         }
     }
 
+    /// Record an entropy-bits sample, incrementing the alert count when it is below the threshold.
     pub fn record(&self, entropy_bits: u32) {
         let mut samples = self.samples.lock().unwrap();
         if samples.len() >= self.max_samples {
@@ -421,9 +475,11 @@ impl EntropyMonitor {
         }
     }
 
+    /// Most recent sample, if any.
     pub fn latest(&self) -> Option<u32> {
         self.samples.lock().unwrap().back().copied()
     }
+    /// Mean of the retained samples, or `0.0` when empty.
     pub fn average(&self) -> f64 {
         let s = self.samples.lock().unwrap();
         if s.is_empty() {
@@ -431,17 +487,21 @@ impl EntropyMonitor {
         }
         s.iter().sum::<u32>() as f64 / s.len() as f64
     }
+    /// Minimum retained sample, if any.
     pub fn min(&self) -> Option<u32> {
         self.samples.lock().unwrap().iter().copied().min()
     }
+    /// Total number of below-threshold samples observed.
     pub fn alert_count(&self) -> u64 {
         self.alerts.load(Ordering::SeqCst)
     }
+    /// Whether the most recent sample is below the threshold.
     pub fn is_low(&self) -> bool {
         self.latest()
             .map(|e| e < self.min_threshold)
             .unwrap_or(false)
     }
+    /// Number of samples currently retained.
     pub fn sample_count(&self) -> usize {
         self.samples.lock().unwrap().len()
     }
@@ -449,6 +509,7 @@ impl EntropyMonitor {
 
 // === Burst Token Bucket ===
 
+/// Token bucket rate limiter allowing bursts above the sustained refill rate.
 pub struct BurstTokenBucket {
     tokens: Mutex<f64>,
     capacity: f64,
@@ -458,6 +519,7 @@ pub struct BurstTokenBucket {
 }
 
 impl BurstTokenBucket {
+    /// Create a bucket refilling at `sustained_rate` tokens/s with capacity `sustained_rate * burst_multiplier`.
     pub fn new(sustained_rate: f64, burst_multiplier: f64) -> Self {
         let capacity = sustained_rate * burst_multiplier;
         Self {
@@ -477,6 +539,7 @@ impl BurstTokenBucket {
         *last = std::time::Instant::now();
     }
 
+    /// Try to consume `cost` tokens; returns `false` when the bucket has too few.
     pub fn try_consume(&self, cost: f64) -> bool {
         self.refill();
         let mut tokens = self.tokens.lock().unwrap();
@@ -488,14 +551,17 @@ impl BurstTokenBucket {
         }
     }
 
+    /// Tokens currently available after refill.
     pub fn available_tokens(&self) -> f64 {
         self.refill();
         *self.tokens.lock().unwrap()
     }
 
+    /// Maximum token capacity of the bucket.
     pub fn burst_capacity(&self) -> f64 {
         self.burst_capacity
     }
+    /// Sustained token refill rate in tokens per second.
     pub fn sustained_rate(&self) -> f64 {
         self.refill_rate
     }
@@ -503,24 +569,31 @@ impl BurstTokenBucket {
 
 // === Concurrent Test Runner ===
 
+/// Collects pass/fail results and timings for sequential and parallel test closures.
 pub struct ConcurrentTestRunner {
     results: Mutex<Vec<ConcTestResult>>,
 }
 
 #[derive(Debug, Clone)]
+/// Outcome and duration of one test executed by [`ConcurrentTestRunner`].
 pub struct ConcTestResult {
+    /// Test name.
     pub name: String,
+    /// Whether the test reported success.
     pub passed: bool,
+    /// Wall-clock execution time in microseconds.
     pub duration_micros: u64,
 }
 
 impl ConcurrentTestRunner {
+    /// Create an empty runner.
     pub fn new() -> Self {
         Self {
             results: Mutex::new(Vec::new()),
         }
     }
 
+    /// Run a single test closure, record its result, and return its outcome.
     pub fn run<F>(&self, name: &str, test_fn: F) -> bool
     where
         F: FnOnce() -> bool + Send + 'static,
@@ -536,6 +609,7 @@ impl ConcurrentTestRunner {
         passed
     }
 
+    /// Run named closures each on its own thread; returns the number that passed.
     pub fn run_concurrent<F>(&self, tests: Vec<(&str, F)>) -> usize
     where
         F: Fn() -> bool + Send + Sync + 'static,
@@ -568,12 +642,15 @@ impl ConcurrentTestRunner {
         passed_count.load(Ordering::SeqCst) as usize
     }
 
+    /// Snapshot of all recorded test results.
     pub fn results(&self) -> Vec<ConcTestResult> {
         self.results.lock().unwrap().clone()
     }
+    /// Number of recorded test results.
     pub fn total(&self) -> usize {
         self.results.lock().unwrap().len()
     }
+    /// Number of recorded results that passed.
     pub fn passed(&self) -> usize {
         self.results
             .lock()
@@ -582,9 +659,11 @@ impl ConcurrentTestRunner {
             .filter(|r| r.passed)
             .count()
     }
+    /// Number of recorded results that failed.
     pub fn failed(&self) -> usize {
         self.total() - self.passed()
     }
+    /// Average recorded test duration in microseconds, or `0.0` when empty.
     pub fn avg_duration_micros(&self) -> f64 {
         let r = self.results.lock().unwrap();
         if r.is_empty() {
@@ -602,9 +681,11 @@ impl Default for ConcurrentTestRunner {
 
 // === SPSC Channel ===
 
+/// Sending half of a bounded single-producer single-consumer channel.
 pub struct SpscSender<T> {
     shared: std::sync::Arc<SpscShared<T>>,
 }
+/// Receiving half of a bounded single-producer single-consumer channel.
 pub struct SpscReceiver<T> {
     shared: std::sync::Arc<SpscShared<T>>,
 }
@@ -616,6 +697,7 @@ struct SpscShared<T> {
     total_received: AtomicU64,
 }
 
+/// Create a bounded SPSC channel with the given capacity.
 pub fn spsc_channel<T>(capacity: usize) -> (SpscSender<T>, SpscReceiver<T>) {
     let shared = std::sync::Arc::new(SpscShared {
         buffer: Mutex::new(VecDeque::with_capacity(capacity)),
@@ -632,6 +714,7 @@ pub fn spsc_channel<T>(capacity: usize) -> (SpscSender<T>, SpscReceiver<T>) {
 }
 
 impl<T> SpscSender<T> {
+    /// Enqueue `item`; returns `false` when the channel is full.
     pub fn send(&self, item: T) -> bool {
         let mut buf = self.shared.buffer.lock().unwrap();
         if buf.len() >= self.shared.capacity {
@@ -641,12 +724,14 @@ impl<T> SpscSender<T> {
         self.shared.total_sent.fetch_add(1, Ordering::SeqCst);
         true
     }
+    /// Total number of items successfully sent.
     pub fn total_sent(&self) -> u64 {
         self.shared.total_sent.load(Ordering::SeqCst)
     }
 }
 
 impl<T> SpscReceiver<T> {
+    /// Dequeue the oldest item, if any.
     pub fn recv(&self) -> Option<T> {
         let item = self.shared.buffer.lock().unwrap().pop_front();
         if item.is_some() {
@@ -654,12 +739,15 @@ impl<T> SpscReceiver<T> {
         }
         item
     }
+    /// Number of items currently queued.
     pub fn len(&self) -> usize {
         self.shared.buffer.lock().unwrap().len()
     }
+    /// Whether the channel is empty.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// Total number of items successfully received.
     pub fn total_received(&self) -> u64 {
         self.shared.total_received.load(Ordering::SeqCst)
     }

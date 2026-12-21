@@ -12,10 +12,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 // === Distributed Trace Correlation ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// W3C-traceable context correlating spans of one distributed operation.
 pub struct TraceContext {
+    /// Hex-encoded 16-byte trace identifier.
     pub trace_id: String,
+    /// Hex-encoded 8-byte span identifier.
     pub span_id: String,
+    /// Parent span identifier, if this is a child span.
     pub parent_span_id: Option<String>,
+    /// Key-value baggage propagated with the trace.
     pub baggage: HashMap<String, String>,
 }
 
@@ -26,6 +31,7 @@ impl Default for TraceContext {
 }
 
 impl TraceContext {
+    /// Create a root trace context with fresh random ids and empty baggage.
     pub fn new() -> Self {
         use rand_core::{OsRng, RngCore};
         let mut trace_bytes = [0u8; 16];
@@ -40,6 +46,7 @@ impl TraceContext {
         }
     }
 
+    /// Create a child context with a new span id and the same trace id and baggage.
     pub fn child(&self) -> Self {
         use rand_core::{OsRng, RngCore};
         let mut span_bytes = [0u8; 8];
@@ -52,10 +59,12 @@ impl TraceContext {
         }
     }
 
+    /// Format the context as a W3C `traceparent` header value.
     pub fn to_w3c_header(&self) -> String {
         format!("00-{}-{}-01", self.trace_id, self.span_id)
     }
 
+    /// Parse a W3C `traceparent` header value, returning `None` when malformed.
     pub fn from_w3c_header(header: &str) -> Option<Self> {
         let parts: Vec<&str> = header.split('-').collect();
         if parts.len() != 4 {
@@ -69,6 +78,7 @@ impl TraceContext {
         })
     }
 
+    /// Attach a baggage key-value pair to the context.
     pub fn add_baggage(&mut self, key: &str, value: &str) {
         self.baggage.insert(key.into(), value.into());
     }
@@ -77,15 +87,22 @@ impl TraceContext {
 // === Structured JSON Logging ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Structured log record serializable as JSON or JSON Lines.
 pub struct LogEntry {
+    /// Time the entry was created.
     pub timestamp: Timestamp,
+    /// Severity level: `trace`, `debug`, `info`, `warn`, or `error`.
     pub level: String,
+    /// Human-readable log message.
     pub message: String,
+    /// Additional structured key-value fields.
     pub fields: HashMap<String, String>,
+    /// Trace identifier correlating the entry with a distributed trace.
     pub trace_id: Option<String>,
 }
 
 impl LogEntry {
+    /// Create an `info`-level entry.
     pub fn info(msg: &str) -> Self {
         Self {
             timestamp: Timestamp::now(),
@@ -96,6 +113,7 @@ impl LogEntry {
         }
     }
 
+    /// Create an `error`-level entry.
     pub fn error(msg: &str) -> Self {
         Self {
             timestamp: Timestamp::now(),
@@ -106,6 +124,7 @@ impl LogEntry {
         }
     }
 
+    /// Create a `warn`-level entry.
     pub fn warn(msg: &str) -> Self {
         Self {
             timestamp: Timestamp::now(),
@@ -116,32 +135,38 @@ impl LogEntry {
         }
     }
 
+    /// Add a structured field and return the updated entry.
     pub fn field(mut self, key: &str, value: &str) -> Self {
         self.fields.insert(key.into(), value.into());
         self
     }
 
+    /// Attach a trace identifier and return the updated entry.
     pub fn with_trace(mut self, trace_id: &str) -> Self {
         self.trace_id = Some(trace_id.into());
         self
     }
 
+    /// Serialize the entry to a JSON string.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
     }
 
+    /// Serialize the entry as a JSON Lines record (trailing newline).
     pub fn to_jsonl(&self) -> String {
         self.to_json() + "\n"
     }
 }
 
 #[derive(Default)]
+/// In-memory structured logger that filters entries below a minimum level.
 pub struct StructuredLogger {
     entries: Mutex<Vec<LogEntry>>,
     min_level: Mutex<String>,
 }
 
 impl StructuredLogger {
+    /// Create a logger emitting entries at or above `min_level`.
     pub fn new(min_level: &str) -> Self {
         Self {
             entries: Mutex::new(Vec::new()),
@@ -149,6 +174,7 @@ impl StructuredLogger {
         }
     }
 
+    /// Record `entry` when its level meets the configured minimum.
     pub fn log(&self, entry: LogEntry) {
         let levels = ["trace", "debug", "info", "warn", "error"];
         let min_idx = levels
@@ -164,12 +190,15 @@ impl StructuredLogger {
         }
     }
 
+    /// Clone of all retained entries.
     pub fn entries(&self) -> Vec<LogEntry> {
         self.entries.lock().unwrap().clone()
     }
+    /// Number of retained entries.
     pub fn count(&self) -> usize {
         self.entries.lock().unwrap().len()
     }
+    /// Render all retained entries as JSON Lines.
     pub fn to_jsonl(&self) -> String {
         self.entries
             .lock()
@@ -178,6 +207,7 @@ impl StructuredLogger {
             .map(|e| e.to_jsonl())
             .collect()
     }
+    /// Return and clear all retained entries.
     pub fn flush(&self) -> Vec<LogEntry> {
         let mut entries = self.entries.lock().unwrap();
         std::mem::take(&mut *entries)
@@ -186,6 +216,7 @@ impl StructuredLogger {
 
 // === Metric Cardinality Limiter ===
 
+/// Bounds per-label and total metric series cardinality.
 pub struct CardinalityLimiter {
     label_counts: Mutex<HashMap<String, HashSet<String>>>,
     max_values_per_label: usize,
@@ -194,6 +225,7 @@ pub struct CardinalityLimiter {
 }
 
 impl CardinalityLimiter {
+    /// Create a limiter allowing at most `max_values_per_label` values per label and `max_total_series` total series.
     pub fn new(max_values_per_label: usize, max_total_series: u64) -> Self {
         Self {
             label_counts: Mutex::new(HashMap::new()),
@@ -203,6 +235,7 @@ impl CardinalityLimiter {
         }
     }
 
+    /// Admit a label value when it is already known or within both cardinality limits.
     pub fn allow_label(&self, label_name: &str, label_value: &str) -> bool {
         if self.total_series.load(Ordering::SeqCst) >= self.max_total_series {
             return false;
@@ -220,6 +253,7 @@ impl CardinalityLimiter {
         true
     }
 
+    /// Number of admitted distinct values for `label`.
     pub fn label_value_count(&self, label: &str) -> usize {
         self.label_counts
             .lock()
@@ -229,9 +263,11 @@ impl CardinalityLimiter {
             .unwrap_or(0)
     }
 
+    /// Number of admitted label values across all labels.
     pub fn total_series(&self) -> u64 {
         self.total_series.load(Ordering::SeqCst)
     }
+    /// Clear all admitted label values and reset the series counter.
     pub fn reset(&self) {
         self.label_counts.lock().unwrap().clear();
         self.total_series.store(0, Ordering::SeqCst);
@@ -240,6 +276,7 @@ impl CardinalityLimiter {
 
 // === RNG Statistical Testing (NIST SP 800-22 simplified) ===
 
+/// NIST SP 800-22 frequency (monobit) test; returns the p-value.
 pub fn frequency_test(data: &[u8]) -> f64 {
     let n = data.len() as f64 * 8.0;
     let mut s: f64 = 0.0;
@@ -252,6 +289,7 @@ pub fn frequency_test(data: &[u8]) -> f64 {
     erfc(s_obs / 2f64.sqrt())
 }
 
+/// NIST SP 800-22 runs test; returns the p-value (`0.0` on precondition failure).
 pub fn runs_test(data: &[u8]) -> f64 {
     let bits: Vec<i8> = data
         .iter()
@@ -273,6 +311,7 @@ pub fn runs_test(data: &[u8]) -> f64 {
     erfc((v_obs - s) / (2.0 * s * denom.sqrt()))
 }
 
+/// Shannon entropy estimate of `data` in bits per byte.
 pub fn entropy_estimate(data: &[u8]) -> f64 {
     let mut counts = [0u32; 256];
     for &b in data {
@@ -305,25 +344,33 @@ fn erfc(x: f64) -> f64 {
 
 // === Memory Zeroization Audit ===
 
+/// Tracks secrets allocated by the process and whether they were zeroized.
 pub struct ZeroizationAuditor {
     tracked_secrets: Mutex<Vec<SecretRecord>>,
 }
 
 #[derive(Debug, Clone)]
+/// Record of one tracked secret allocation.
 pub struct SecretRecord {
+    /// Identifier of the secret.
     pub id: String,
+    /// Time the secret was allocated.
     pub allocated_at: Timestamp,
+    /// Whether the secret has been marked zeroized.
     pub zeroized: bool,
+    /// Secret size in bytes.
     pub size_bytes: usize,
 }
 
 impl ZeroizationAuditor {
+    /// Create an empty auditor.
     pub fn new() -> Self {
         Self {
             tracked_secrets: Mutex::new(Vec::new()),
         }
     }
 
+    /// Record a newly allocated secret of `size` bytes.
     pub fn track(&self, id: &str, size: usize) {
         self.tracked_secrets.lock().unwrap().push(SecretRecord {
             id: id.into(),
@@ -333,6 +380,7 @@ impl ZeroizationAuditor {
         });
     }
 
+    /// Mark the secret with the given id as zeroized.
     pub fn mark_zeroized(&self, id: &str) {
         if let Some(s) = self
             .tracked_secrets
@@ -345,6 +393,7 @@ impl ZeroizationAuditor {
         }
     }
 
+    /// Number of tracked secrets not yet marked zeroized.
     pub fn unzeroized_count(&self) -> usize {
         self.tracked_secrets
             .lock()
@@ -354,6 +403,7 @@ impl ZeroizationAuditor {
             .count()
     }
 
+    /// Build a summary report of tracked, zeroized, and unzeroized secrets.
     pub fn audit_report(&self) -> ZeroizationReport {
         let secrets = self.tracked_secrets.lock().unwrap();
         let total = secrets.len();
@@ -373,33 +423,45 @@ impl Default for ZeroizationAuditor {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Summary of tracked secret zeroization state.
 pub struct ZeroizationReport {
+    /// Total number of tracked secrets.
     pub total_secrets: usize,
+    /// Number of secrets marked zeroized.
     pub zeroized: usize,
+    /// Number of secrets not yet zeroized.
     pub unzeroized: usize,
 }
 
 // === Encrypted Share Backup ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Encrypted share backup stored by [`BackupManager`].
 pub struct EncryptedBackup {
+    /// Identifier of the backup.
     pub backup_id: String,
+    /// Hex-encoded encrypted share payloads.
     pub encrypted_shares_hex: Vec<String>,
+    /// Minimum number of restore keys required.
     pub backup_key_threshold: u32,
+    /// Time the backup was created.
     pub created_at: Timestamp,
 }
 
+/// In-memory store of encrypted share backups.
 pub struct BackupManager {
     backups: Mutex<HashMap<String, EncryptedBackup>>,
 }
 
 impl BackupManager {
+    /// Create an empty backup manager.
     pub fn new() -> Self {
         Self {
             backups: Mutex::new(HashMap::new()),
         }
     }
 
+    /// Create and store an encrypted backup of `shares` under `backup_id`.
     pub fn create_backup(
         &self,
         backup_id: &str,
@@ -433,6 +495,7 @@ impl BackupManager {
         backup
     }
 
+    /// Restore a stored backup; requires at least the backup's threshold of keys.
     pub fn restore_backup(&self, backup_id: &str, keys: &[[u8; 32]; 32]) -> Option<Vec<Vec<u8>>> {
         let backups = self.backups.lock().unwrap();
         let backup = backups.get(backup_id)?;
@@ -456,9 +519,11 @@ impl BackupManager {
         Some(restored)
     }
 
+    /// Number of stored backups.
     pub fn backup_count(&self) -> usize {
         self.backups.lock().unwrap().len()
     }
+    /// Identifiers of all stored backups.
     pub fn list_backups(&self) -> Vec<String> {
         self.backups.lock().unwrap().keys().cloned().collect()
     }
@@ -473,10 +538,15 @@ impl Default for BackupManager {
 // === Data Retention Policy Engine ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Data retention settings for sessions, audit entries, and the WAL.
 pub struct RetentionPolicy {
+    /// Days session records are kept.
     pub session_retention_days: u32,
+    /// Days audit entries are kept.
     pub audit_retention_days: u32,
+    /// Maximum number of WAL entries retained.
     pub wal_retention_entries: u64,
+    /// Hours between purge runs.
     pub purge_interval_hours: u32,
 }
 
@@ -491,6 +561,7 @@ impl Default for RetentionPolicy {
     }
 }
 
+/// Applies a [`RetentionPolicy`] to session records and the WAL.
 pub struct RetentionEngine {
     policy: RetentionPolicy,
     purged_sessions: AtomicU64,
@@ -499,6 +570,7 @@ pub struct RetentionEngine {
 }
 
 impl RetentionEngine {
+    /// Create an engine applying `policy`.
     pub fn new(policy: RetentionPolicy) -> Self {
         Self {
             policy,
@@ -508,6 +580,7 @@ impl RetentionEngine {
         }
     }
 
+    /// Whether a purge is due (always true before the first purge).
     pub fn should_purge(&self) -> bool {
         if let Some(last) = *self.last_purge.lock().unwrap() {
             Timestamp::now().duration_since(last)
@@ -517,6 +590,7 @@ impl RetentionEngine {
         }
     }
 
+    /// Drop sessions older than the policy cutoff in place; returns the number purged.
     pub fn purge_sessions(&self, sessions: &mut Vec<(String, Timestamp)>) -> usize {
         // A calendar day is a fixed 24 hours here; jiff's day-unit spans
         // aren't allowed on `Timestamp`, so express the same elapsed
@@ -532,6 +606,7 @@ impl RetentionEngine {
         purged
     }
 
+    /// Keep only the newest WAL entries allowed by the policy; returns the number dropped.
     pub fn truncate_wal(&self, wal: &mut Vec<String>) -> usize {
         let max = self.policy.wal_retention_entries as usize;
         if wal.len() <= max {
@@ -544,9 +619,11 @@ impl RetentionEngine {
         excess
     }
 
+    /// Cumulative number of purged session records.
     pub fn total_purged_sessions(&self) -> u64 {
         self.purged_sessions.load(Ordering::SeqCst)
     }
+    /// Cumulative number of truncated WAL entries.
     pub fn total_purged_entries(&self) -> u64 {
         self.purged_audit_entries.load(Ordering::SeqCst)
     }
@@ -555,19 +632,26 @@ impl RetentionEngine {
 // === Cross-Region Replication ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Replication progress of one remote region.
 pub struct ReplicaState {
+    /// Region identifier.
     pub region: String,
+    /// Sequence number last replicated to the region.
     pub last_seq: u64,
+    /// Time of the last replication.
     pub last_sync: Timestamp,
+    /// Reported replication lag in seconds.
     pub lag_seconds: i64,
 }
 
+/// Tracks local sequence progress and per-region replica lag.
 pub struct ReplicationManager {
     replicas: Mutex<HashMap<String, ReplicaState>>,
     local_seq: AtomicU64,
 }
 
 impl ReplicationManager {
+    /// Create a manager with no replicas and sequence 0.
     pub fn new() -> Self {
         Self {
             replicas: Mutex::new(HashMap::new()),
@@ -575,6 +659,7 @@ impl ReplicationManager {
         }
     }
 
+    /// Register a replica for `region`.
     pub fn register_replica(&self, region: &str) {
         self.replicas.lock().unwrap().insert(
             region.into(),
@@ -587,6 +672,7 @@ impl ReplicationManager {
         );
     }
 
+    /// Record that `region` has replicated up to sequence `seq`.
     pub fn record_replication(&self, region: &str, seq: u64) {
         let mut replicas = self.replicas.lock().unwrap();
         if let Some(r) = replicas.get_mut(region) {
@@ -597,22 +683,27 @@ impl ReplicationManager {
         }
     }
 
+    /// Increment the local sequence number and return the new value.
     pub fn advance_local(&self) -> u64 {
         self.local_seq.fetch_add(1, Ordering::SeqCst) + 1
     }
+    /// Current local sequence number.
     pub fn local_seq(&self) -> u64 {
         self.local_seq.load(Ordering::SeqCst)
     }
 
+    /// Sequences the given region is behind, if the region is registered.
     pub fn replica_lag(&self, region: &str) -> Option<u64> {
         let replicas = self.replicas.lock().unwrap();
         let r = replicas.get(region)?;
         Some(self.local_seq.load(Ordering::SeqCst) - r.last_seq)
     }
 
+    /// Number of registered replicas.
     pub fn replica_count(&self) -> usize {
         self.replicas.lock().unwrap().len()
     }
+    /// Snapshot of all registered replica states.
     pub fn all_replicas(&self) -> Vec<ReplicaState> {
         self.replicas.lock().unwrap().values().cloned().collect()
     }
@@ -626,20 +717,29 @@ impl Default for ReplicationManager {
 
 // === Cloud KMS Integration Trait ===
 
+/// Minimal cloud KMS abstraction for encrypting, decrypting, and managing keys.
 pub trait CloudKms: Send + Sync {
+    /// Encrypt `plaintext` under `key_id`.
     fn encrypt(&self, plaintext: &[u8], key_id: &str) -> Result<Vec<u8>, String>;
+    /// Decrypt `ciphertext` under `key_id`.
     fn decrypt(&self, ciphertext: &[u8], key_id: &str) -> Result<Vec<u8>, String>;
+    /// Create a new key identified by `key_id`.
     fn create_key(&self, key_id: &str) -> Result<(), String>;
+    /// Delete the key identified by `key_id`.
     fn delete_key(&self, key_id: &str) -> Result<(), String>;
+    /// Whether a key with `key_id` exists.
     fn key_exists(&self, key_id: &str) -> bool;
+    /// Provider name of this KMS implementation.
     fn name(&self) -> &str;
 }
 
+/// In-memory XOR-based [`CloudKms`] implementation for tests.
 pub struct MockKms {
     keys: Mutex<HashMap<String, [u8; 32]>>,
 }
 
 impl MockKms {
+    /// Create an empty mock KMS.
     pub fn new() -> Self {
         Self {
             keys: Mutex::new(HashMap::new()),
@@ -688,18 +788,28 @@ impl Default for MockKms {
 // === Syslog Forwarding ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// RFC 5424 syslog message.
 pub struct SyslogMessage {
+    /// Syslog facility code.
     pub facility: u8,
+    /// Syslog severity code.
     pub severity: u8,
+    /// Message timestamp.
     pub timestamp: Timestamp,
+    /// Originating host name.
     pub hostname: String,
+    /// Application name.
     pub app_name: String,
+    /// Process identifier.
     pub proc_id: u32,
+    /// Message identifier.
     pub msg_id: String,
+    /// Message text.
     pub message: String,
 }
 
 impl SyslogMessage {
+    /// Create a message with facility 4 (`auth`) and the given severity and text.
     pub fn new(severity: u8, message: &str) -> Self {
         Self {
             facility: 4,
@@ -713,10 +823,12 @@ impl SyslogMessage {
         }
     }
 
+    /// Syslog PRI value (`facility * 8 + severity`).
     pub fn priority(&self) -> u8 {
         self.facility * 8 + self.severity
     }
 
+    /// Format the message as an RFC 5424 syslog line.
     pub fn to_rfc5424(&self) -> String {
         format!(
             "<{}>1 {} {} {} {} {} {}",
@@ -732,12 +844,14 @@ impl SyslogMessage {
 }
 
 #[derive(Default)]
+/// In-memory syslog forwarder for audit and error events.
 pub struct SyslogForwarder {
     sent: Mutex<Vec<SyslogMessage>>,
     enabled: Mutex<bool>,
 }
 
 impl SyslogForwarder {
+    /// Create an enabled forwarder.
     pub fn new() -> Self {
         Self {
             sent: Mutex::new(Vec::new()),
@@ -745,6 +859,7 @@ impl SyslogForwarder {
         }
     }
 
+    /// Forward `msg` when enabled; returns `false` when forwarding is disabled.
     pub fn forward(&self, msg: SyslogMessage) -> bool {
         if !*self.enabled.lock().unwrap() {
             return false;
@@ -753,23 +868,29 @@ impl SyslogForwarder {
         true
     }
 
+    /// Forward an audit event at severity 5 (notice).
     pub fn forward_audit(&self, event: &str) -> bool {
         self.forward(SyslogMessage::new(5, event)) // 5 = notice
     }
 
+    /// Forward an error event at severity 3 (error).
     pub fn forward_error(&self, error: &str) -> bool {
         self.forward(SyslogMessage::new(3, error)) // 3 = error
     }
 
+    /// Number of messages forwarded.
     pub fn sent_count(&self) -> usize {
         self.sent.lock().unwrap().len()
     }
+    /// Enable or disable forwarding.
     pub fn set_enabled(&self, enabled: bool) {
         *self.enabled.lock().unwrap() = enabled;
     }
+    /// Snapshot of all forwarded messages.
     pub fn messages(&self) -> Vec<SyslogMessage> {
         self.sent.lock().unwrap().clone()
     }
+    /// Return and clear all forwarded messages.
     pub fn flush(&self) -> Vec<SyslogMessage> {
         let mut sent = self.sent.lock().unwrap();
         std::mem::take(&mut *sent)
