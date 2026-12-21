@@ -5,73 +5,141 @@ use std::fmt;
 /// The root error type for the entire confium-tc coordinator.
 #[derive(Debug)]
 pub enum UnifiedError {
+    /// Session lifecycle or protocol error.
     Session(SessionErrorKind),
+    /// Policy enforcement error.
     Policy(PolicyErrorKind),
+    /// Network or transport error.
     Network(NetworkErrorKind),
+    /// Cryptographic verification error.
     Crypto(CryptoErrorKind),
+    /// Storage error.
     Store(StoreErrorKind),
+    /// Configuration error.
     Config(ConfigErrorKind),
-    RateLimited { retry_after_secs: u64 },
-    Backpressure { active: usize, max: usize },
-    Unauthorized { reason: String },
-    NotFound { resource: String },
-    Internal { message: String },
+    /// Request was rate limited.
+    RateLimited {
+        /// Seconds until the caller may retry.
+        retry_after_secs: u64,
+    },
+    /// Server is at capacity.
+    Backpressure {
+        /// Currently active sessions.
+        active: usize,
+        /// Maximum allowed sessions.
+        max: usize,
+    },
+    /// Caller is not authorized.
+    Unauthorized {
+        /// Why authorization failed.
+        reason: String,
+    },
+    /// Requested resource does not exist.
+    NotFound {
+        /// Name of the missing resource.
+        resource: String,
+    },
+    /// Unexpected internal error.
+    Internal {
+        /// Internal error message.
+        message: String,
+    },
 }
 
+/// Session error kinds.
 #[derive(Debug)]
 pub enum SessionErrorKind {
+    /// No session with the given id.
     NotFound(String),
+    /// Session is in an unexpected state.
     InvalidState {
+        /// Session id.
         session: String,
+        /// Current state.
         current: String,
+        /// State expected by the operation.
         expected: String,
     },
+    /// Not enough shares were submitted.
     ThresholdNotMet {
+        /// Shares received.
         have: usize,
+        /// Shares required.
         need: u32,
     },
+    /// A signer submitted twice.
     DuplicateSubmission {
+        /// Identifier of the duplicate signer.
         signer: String,
     },
+    /// Session expired.
     Expired(String),
+    /// Signing failed.
     SigningFailed(String),
 }
 
+/// Policy error kinds.
 #[derive(Debug)]
 pub enum PolicyErrorKind {
-    Denied { rule: String, reason: String },
+    /// A policy rule denied the request.
+    Denied {
+        /// Rule that denied it.
+        rule: String,
+        /// Reason for the denial.
+        reason: String,
+    },
 }
 
+/// Network error kinds.
 #[derive(Debug)]
 pub enum NetworkErrorKind {
+    /// Connection could not be established.
     ConnectionFailed(String),
+    /// Protocol-level violation.
     ProtocolError(String),
+    /// Operation timed out.
     Timeout,
 }
 
+/// Cryptographic error kinds.
 #[derive(Debug)]
 pub enum CryptoErrorKind {
+    /// Signature did not verify.
     InvalidSignature,
+    /// Share was malformed or invalid.
     InvalidShare,
+    /// Proof did not verify.
     InvalidProof,
+    /// Key was invalid.
     InvalidKey,
 }
 
+/// Storage error kinds.
 #[derive(Debug)]
 pub enum StoreErrorKind {
+    /// Underlying I/O error.
     IoError(String),
+    /// Serialization error.
     SerializationError(String),
+    /// Key was not found.
     KeyNotFound(String),
 }
 
+/// Configuration error kinds.
 #[derive(Debug)]
 pub enum ConfigErrorKind {
+    /// A config value was invalid.
     InvalidValue {
+        /// Field name.
         field: String,
+        /// The invalid value.
         value: String,
+        /// What was expected.
         expected: String,
     },
+    /// A required field was missing.
     MissingField(String),
+    /// Configuration file could not be read.
     FileError(String),
 }
 
@@ -99,6 +167,7 @@ impl std::error::Error for UnifiedError {}
 
 /// Error code for programmatic handling.
 impl UnifiedError {
+    /// Numeric error code for programmatic handling.
     pub fn code(&self) -> u32 {
         match self {
             Self::Session(SessionErrorKind::NotFound(_)) => 1001,
@@ -125,6 +194,7 @@ impl UnifiedError {
         }
     }
 
+    /// Whether the error is transient and the caller may retry.
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
@@ -135,6 +205,7 @@ impl UnifiedError {
         )
     }
 
+    /// Whether the error was caused by the client (4xx-style).
     pub fn is_client_error(&self) -> bool {
         matches!(
             self,
@@ -147,6 +218,7 @@ impl UnifiedError {
         )
     }
 
+    /// Short category name of the error.
     pub fn category(&self) -> &'static str {
         match self {
             Self::Session(_) => "session",
@@ -166,24 +238,29 @@ impl UnifiedError {
 
 // Convenience constructors
 impl UnifiedError {
+    /// Construct a session-not-found error.
     pub fn session_not_found(id: &str) -> Self {
         Self::Session(SessionErrorKind::NotFound(id.into()))
     }
+    /// Construct a rate-limited error with the given retry delay.
     pub fn rate_limited(retry_after: u64) -> Self {
         Self::RateLimited {
             retry_after_secs: retry_after,
         }
     }
+    /// Construct an unauthorized error.
     pub fn unauthorized(reason: &str) -> Self {
         Self::Unauthorized {
             reason: reason.into(),
         }
     }
+    /// Construct a not-found error.
     pub fn not_found(resource: &str) -> Self {
         Self::NotFound {
             resource: resource.into(),
         }
     }
+    /// Construct an internal error.
     pub fn internal(message: &str) -> Self {
         Self::Internal {
             message: message.into(),
@@ -191,6 +268,7 @@ impl UnifiedError {
     }
 }
 
+/// Result alias using [`UnifiedError`].
 pub type UnifiedResult<T> = Result<T, UnifiedError>;
 
 #[cfg(test)]

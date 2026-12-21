@@ -35,6 +35,7 @@ impl Drop for Share {
 }
 
 impl Share {
+    /// Build a share from its scheme name and scheme-specific bytes.
     pub fn new(scheme: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         Share {
             scheme: scheme.into(),
@@ -42,22 +43,27 @@ impl Share {
         }
     }
 
+    /// Name of the scheme that produced this share.
     pub fn scheme(&self) -> &str {
         &self.scheme
     }
 
+    /// Raw scheme-specific share bytes.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 
+    /// Clone the share payload bytes.
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes.clone()
     }
 
+    /// Length of the share payload in bytes.
     pub fn len(&self) -> usize {
         self.bytes.len()
     }
 
+    /// Whether the share payload is empty.
     pub fn is_empty(&self) -> bool {
         self.bytes.is_empty()
     }

@@ -21,9 +21,13 @@ use std::fmt;
 /// scheme-specific wire bytes (commitments, signature shares, etc.).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
+    /// Canonical party id of the sender.
     pub from_party_id: String,
+    /// Recipient party id; `None` means the message is broadcast.
     pub to_party_id: Option<String>,
+    /// 1-indexed round number the message belongs to.
     pub round: u8,
+    /// Scheme-specific wire bytes (commitments, signature shares, etc.).
     pub payload: Vec<u8>,
 }
 
