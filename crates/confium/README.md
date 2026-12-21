@@ -40,12 +40,11 @@ features and pick only what you use:
 | `pki`, `adapters` | Certificates, composite signatures, PKCS#11 / OpenSSL / JCE / TLS adapters |
 | `transparency`, `registry`, `publish` | Transparency log, plugin catalogue |
 | `signatif`, `keyless`, `verify` | SIGNATIF, keyless signing, verification facade |
-| `verify-pqc` | NIST on-ramp Round 3 verify-only backends (pure Rust); `onramp-c` adds the vendored-C SQIsign / MAYO backends (not in `full`, POSIX + C toolchain) |
 | `store` (+ `store-pkcs11`, `store-openpgp-card`) | Compartmentalized key storage; `store-tpm` and `store-cloud` are opt-in |
 | `net` (+ `net-tcp`, `net-quic`, `net-ws`, `net-noise`) | Multi-party transports |
 | `services` | Coordinator, daemon, out-of-process sandbox; `sandbox-wasm` (wasmtime) is opt-in |
 | `crypto-vss`, `crypto-zk`, `privacy`, `patterns` | VSS/NIZK, ZK proofs, privacy tools, deployment patterns |
-| `observability`, `deployment`, `ceremony`, `cbom`, `conformance`, `testing` | Operations and tooling |
+| `observability`, `deployment`, `ceremony`, `cbom`, `testing` | Operations and tooling |
 
 ```toml
 # Minimal threshold-signing build

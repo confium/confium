@@ -28,7 +28,6 @@ confium-cbom = { workspace = true, optional = true }
 confium-ceremony = { workspace = true, optional = true }
 confium-composite = { workspace = true, optional = true }
 confium-composite-threshold = { workspace = true, optional = true }
-confium-conformance = { workspace = true, optional = true }
 confium-coordinator = { workspace = true, optional = true }
 confium_core = { package = "confium-core", path = "../confium-core", version = "0.10.15" }
 confium-crypto-vss = { workspace = true, optional = true }
@@ -81,7 +80,6 @@ confium-tc-frost-p256 = { workspace = true, optional = true }
 confium-tc-frost-secp256k1 = { workspace = true, optional = true }
 confium-tc-gg18 = { workspace = true, optional = true }
 confium-tc-keys = { workspace = true, optional = true }
-confium-tc-mayo = { workspace = true, optional = true }
 confium-tc-ml-dsa = { workspace = true, optional = true }
 confium-tc-ml-kem = { workspace = true, optional = true }
 confium-tc-rsa = { workspace = true, optional = true }
@@ -91,15 +89,16 @@ confium-threshold = { workspace = true, optional = true }
 confium-tls-signer = { workspace = true, optional = true }
 confium-transparency = { workspace = true, optional = true }
 confium-verify = { workspace = true, optional = true }
-confium-verify-pqc = { workspace = true, optional = true }
 confium-verify-server = { workspace = true, optional = true }
 
 [features]
 default = ["full"]
 
 # Everything portable in one build: every use-case feature except the
-# research, platform-bound (store-tpm, store-cloud), wasmtime sandbox
-# and vendored-C on-ramp backends.
+# research, platform-bound (store-tpm, store-cloud) and wasmtime
+# sandbox backends. crates marked publish=false in the workspace
+# (confium-verify-pqc, confium-conformance, confium-tc-mayo) cannot be
+# dependencies of the published crate.
 full = [
   "threshold",
   "pki",
@@ -108,7 +107,6 @@ full = [
   "signatif",
   "keyless",
   "verify",
-  "verify-pqc",
   "store",
   "store-pkcs11",
   "store-openpgp-card",
@@ -128,7 +126,6 @@ full = [
   "cbom",
   "registry",
   "publish",
-  "conformance",
   "testing",
 ]
 threshold = [
@@ -157,7 +154,6 @@ research = [
   "dep:confium-tc-frost-ml-dsa-65",
   "dep:confium-tc-frost-ml-dsa-87",
   "dep:confium-tc-slh-dsa",
-  "dep:confium-tc-mayo",
   "dep:confium-tc-bls",
   "dep:confium-tc-ecies-p256",
   "dep:confium-tc-fhe-bfv",
@@ -189,15 +185,6 @@ keyless = [
 verify = [
   "dep:confium-verify",
   "dep:confium-verify-server",
-]
-verify-pqc = [
-  "dep:confium-verify-pqc",
-  "confium-verify-pqc/faest",
-  "confium-verify-pqc/hawk",
-  "confium-verify-pqc/mqom",
-  "confium-verify-pqc/qruov",
-  "confium-verify-pqc/uov",
-  "confium-verify-pqc/fn-dsa",
 ]
 store = [
   "dep:confium-store",
@@ -273,16 +260,9 @@ registry = [
 publish = [
   "dep:confium-publish",
 ]
-conformance = [
-  "dep:confium-conformance",
-]
 testing = [
   "dep:confium-mock-plugin",
   "dep:confium-test-harness",
 ]
 
 # opt-in (not in `full`)
-onramp-c = [
-  "confium-verify-pqc/sqisign",
-  "confium-verify-pqc/mayo",
-]
