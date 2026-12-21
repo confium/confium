@@ -25,7 +25,7 @@
 //!
 //! Construction is wired; the [`StoreInstance`] methods return
 //! [`NotImplemented`](confium_store::error::Error::NotImplemented)
-//! pending the `cfmp_sign_with_handle` plugin contract (TODO #03).
+//! pending the `cfmp_sign_with_handle` plugin contract (issue #533).
 //! Cloud KMS, like AWS KMS, never exports raw key material; it returns
 //! opaque resource names (`projects/.../keyRings/.../cryptoKeys/...`)
 //! that a signature plugin must use to invoke `AsymmetricSign`.
@@ -207,7 +207,7 @@ impl StoreInstance for GcpKmsInstance {
         self.ensure_client()?;
         // Cloud KMS key rings / crypto keys are created via
         // `CreateKeyRing` / `CreateCryptoKey`. Deferred to the
-        // post-TODO-#03 revision.
+        // post-#533 revision.
         Err(Error::NotImplemented {
             what: "gcp-kms put_secret",
         })

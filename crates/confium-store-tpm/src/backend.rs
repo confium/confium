@@ -319,7 +319,7 @@ mod tests {
             eprintln!("skipping TPM simulator test: set CFM_TPM_TEST=1 and start swtpm to enable");
             return;
         }
-        // TODO(skeleton): wire against `tss-esapi` once the `tpm` feature
+        // Tracked in issue #533: wire against `tss-esapi` once the `tpm` feature
         // lands the real session establishment. The test shape is
         // preserved here so the contract is obvious.
     }

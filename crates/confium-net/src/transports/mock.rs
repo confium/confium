@@ -12,7 +12,7 @@
 //! - **record** every sent and received byte for post-hoc assertion.
 //!
 //! This is the transport for deterministic CI vectors and replay-attack
-//! tests described in TODO #05.
+//! tests described in the test roadmap (§05).
 
 use std::collections::HashMap;
 use std::sync::Mutex;

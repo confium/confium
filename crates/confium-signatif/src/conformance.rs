@@ -19,7 +19,7 @@ pub enum ConformanceStatus {
     /// Implemented at model level; wire-format or service integration
     /// pending (see the module docs).
     Partial,
-    /// Not yet implemented; tracked in the scheme TODO list.
+    /// Not yet implemented; tracked in the scheme conformance table.
     Planned,
 }
 

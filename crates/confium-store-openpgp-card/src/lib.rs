@@ -15,7 +15,7 @@
 //! See `TODO.roadmap/34-identity-and-hardware.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 
 mod backend;
 mod slot;

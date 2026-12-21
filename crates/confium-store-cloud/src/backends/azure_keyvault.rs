@@ -23,7 +23,7 @@
 //!
 //! Construction is wired; the [`StoreInstance`] methods return
 //! [`NotImplemented`](confium_store::error::Error::NotImplemented)
-//! pending the `cfmp_sign_with_handle` plugin contract (TODO #03).
+//! pending the `cfmp_sign_with_handle` plugin contract (issue #533).
 //! Key Vault, like the other two cloud providers, returns opaque key
 //! identifiers (`https://<vault>/keys/<name>/<version>`) rather than
 //! raw key bytes; a signature plugin invokes `Sign` against the
@@ -158,7 +158,7 @@ impl StoreInstance for AzureKeyVaultInstance {
     ) -> Result<()> {
         self.ensure_client()?;
         // Key Vault keys are created via `CreateKey`. Deferred to the
-        // post-TODO-#03 revision.
+        // post-#533 revision.
         Err(Error::NotImplemented {
             what: "azure-keyvault put_secret",
         })

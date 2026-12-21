@@ -27,7 +27,7 @@
 //! `enumerate` (remote keys carry no local handle — the index string
 //! is the KMS key ID). Secret/public put/get remain
 //! [`confium_store::error::Error::NotImplemented`] pending the
-//! `cfmp_sign_with_handle` plugin contract from TODO #03 — cloud KMS
+//! `cfmp_sign_with_handle` plugin contract from issue #533 — cloud KMS
 //! providers never export private key material, so remote sign is the
 //! only path for KMS-held keys.
 

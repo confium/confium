@@ -29,7 +29,7 @@
 //! (credentials/region/endpoint resolved from the environment plus
 //! the `region` / `endpoint` options). Secret and public put/get stay
 //! [`NotImplemented`](confium_store::error::Error::NotImplemented)
-//! until the `cfmp_sign_with_handle` plugin contract (TODO #03)
+//! until the `cfmp_sign_with_handle` plugin contract (issue #533)
 //! lands: AWS KMS never exports raw key bytes — it returns opaque
 //! key ARNs that the signature plugin must invoke via `Sign` /
 //! `Verify`. `enumerate` of the private compartment lists real KMS
@@ -91,7 +91,7 @@ register_backend!(AwsKmsBackend);
 
 /// Resolved AWS-side configuration captured at `open` time. Held by
 /// [`AwsKmsInstance`] so the deferred client construction can use it.
-/// Read once `ensure_client` is un-stubbed (TODO #03).
+/// Read once `ensure_client` is un-stubbed (issue #533).
 #[allow(dead_code)]
 #[derive(Clone, Debug, Default)]
 struct AwsKmsConfig {
@@ -108,7 +108,7 @@ struct AwsKmsConfig {
 /// [`StoreInstance`] trait is synchronous. A per-instance tokio runtime
 /// drives that load.
 ///
-/// `config` is read once `ensure_client` is un-stubbed (TODO #03).
+/// `config` is read once `ensure_client` is un-stubbed (issue #533).
 #[allow(dead_code)]
 pub struct AwsKmsInstance {
     config: AwsKmsConfig,
@@ -154,7 +154,7 @@ impl StoreInstance for AwsKmsInstance {
         // AWS KMS keys are created out-of-band (CloudFormation, CLI,
         // console). `put_secret` will translate to either `CreateKey`
         // (when no `key_id` is configured) or `PutKeyPolicy` /
-        // `EnableKey`. Deferred to the post-TODO-#03 revision.
+        // `EnableKey`. Deferred to the post-#533 revision.
         Err(Error::NotImplemented {
             what: "aws-kms put_secret",
         })

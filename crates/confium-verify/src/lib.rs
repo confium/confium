@@ -10,7 +10,7 @@
 //! ```
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 
 #[cfg(feature = "composite")]
 /// Composite multi-algorithm signature verification.

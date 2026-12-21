@@ -1,7 +1,7 @@
 //! Key lifecycle, HSM protection, and production hardening for threshold keys.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 #![allow(dead_code)] // Key-lifecycle structs are pub API for upcoming HSM/KMS work
 
 pub mod hsm_protection;

@@ -30,7 +30,7 @@
 //! lets teams design their ceremony workflow against a stable API.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // TODO: document before 1.0
+#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
 #![allow(dead_code)] // CRD/controller types not yet wired into the reconcile loop
 
 mod controller;

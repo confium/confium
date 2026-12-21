@@ -36,7 +36,7 @@ pub(crate) struct HostState {
 
 /// Default linear-memory cap target for a sandboxed instance.
 /// Matches the design doc (§ Performance considerations). Enforced
-/// via `Store::limiter` (TODO) rather than `Config`, since wasmtime's
+/// via `Store::limiter` rather than `Config`, since wasmtime's
 /// `Config::max_memory_size` is gated behind the pooling allocator.
 const DEFAULT_MEMORY_BYTES: usize = 32 * 1024 * 1024;
 
