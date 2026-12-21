@@ -138,7 +138,12 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Check documentation
-        run: cargo doc --workspace --no-deps
+        # `confium` and `confium-core` share the lib name `confium`
+        # (confium-core keeps it for the libconfium.{so,dylib,dll} ABI),
+        # so their rustdoc output cannot be emitted in one pass.
+        run: |
+          cargo doc --workspace --no-deps --exclude confium
+          cargo doc -p confium --no-deps
         env:
           RUSTDOCFLAGS: "-D warnings"
 

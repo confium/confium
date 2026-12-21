@@ -41,7 +41,7 @@ repos:
     hooks:
       - id: cargo-doc
         name: cargo doc
-        entry: bash -c 'RUSTDOCFLAGS="-D warnings" cargo doc --no-deps'
+        entry: bash -c 'RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --exclude confium && RUSTDOCFLAGS="-D warnings" cargo doc -p confium --no-deps'
         language: system
         types: [rust]
         pass_filenames: false
