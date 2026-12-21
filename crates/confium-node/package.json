@@ -1,9 +1,94 @@
 {
   "name": "confium",
   "version": "0.10.6",
-  "description": "Node.js bindings for the Confium threshold cryptography framework (CMP20 + GG18 + FROST-P256 + ElGamal-P256)",
+  "description": "Confium for Node.js and the browser — threshold cryptography bindings for Node.js (`confium`) and the multi-variant WASM verifier for browsers, edge runtimes and Node.js (`confium/wasm`)",
   "main": "index.js",
   "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./wasm": {
+      "types": "./wasm/index.d.ts",
+      "browser": "./wasm/index.web.mjs",
+      "node": {
+        "import": "./wasm/index.node.mjs",
+        "require": "./wasm/index.node.cjs"
+      },
+      "import": "./wasm/index.web.mjs",
+      "require": "./wasm/index.node.cjs",
+      "default": "./wasm/index.web.mjs"
+    },
+    "./wasm/transparency": {
+      "types": "./wasm/transparency.d.ts",
+      "browser": "./wasm/transparency.web.mjs",
+      "node": {
+        "import": "./wasm/transparency.node.mjs",
+        "require": "./wasm/transparency.node.cjs"
+      },
+      "import": "./wasm/transparency.web.mjs",
+      "require": "./wasm/transparency.node.cjs",
+      "default": "./wasm/transparency.web.mjs"
+    },
+    "./wasm/signatif": {
+      "types": "./wasm/signatif.d.ts",
+      "browser": "./wasm/signatif.web.mjs",
+      "node": {
+        "import": "./wasm/signatif.node.mjs",
+        "require": "./wasm/signatif.node.cjs"
+      },
+      "import": "./wasm/signatif.web.mjs",
+      "require": "./wasm/signatif.node.cjs",
+      "default": "./wasm/signatif.web.mjs"
+    },
+    "./wasm/pki": {
+      "types": "./wasm/pki.d.ts",
+      "browser": "./wasm/pki.web.mjs",
+      "node": {
+        "import": "./wasm/pki.node.mjs",
+        "require": "./wasm/pki.node.cjs"
+      },
+      "import": "./wasm/pki.web.mjs",
+      "require": "./wasm/pki.node.cjs",
+      "default": "./wasm/pki.web.mjs"
+    },
+    "./wasm/composite": {
+      "types": "./wasm/composite.d.ts",
+      "browser": "./wasm/composite.web.mjs",
+      "node": {
+        "import": "./wasm/composite.node.mjs",
+        "require": "./wasm/composite.node.cjs"
+      },
+      "import": "./wasm/composite.web.mjs",
+      "require": "./wasm/composite.node.cjs",
+      "default": "./wasm/composite.web.mjs"
+    },
+    "./wasm/pqc": {
+      "types": "./wasm/pqc.d.ts",
+      "browser": "./wasm/pqc.web.mjs",
+      "node": {
+        "import": "./wasm/pqc.node.mjs",
+        "require": "./wasm/pqc.node.cjs"
+      },
+      "import": "./wasm/pqc.web.mjs",
+      "require": "./wasm/pqc.node.cjs",
+      "default": "./wasm/pqc.web.mjs"
+    },
+    "./wasm/web": {
+      "types": "./wasm/web/confium_wasm.d.ts",
+      "import": "./wasm/web/confium_wasm.js"
+    },
+    "./wasm/bundler": {
+      "types": "./wasm/bundler/confium_wasm.d.ts",
+      "import": "./wasm/bundler/confium_wasm.js"
+    },
+    "./wasm/node": {
+      "types": "./wasm/node/confium_wasm.d.ts",
+      "require": "./wasm/node/confium_wasm.js"
+    },
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "build": "cargo build --release",
     "test": "node --test test/",
@@ -34,6 +119,7 @@
     "index.js",
     "index.d.ts",
     "README.md",
-    "binaries/"
+    "binaries/",
+    "wasm/"
   ]
 }
