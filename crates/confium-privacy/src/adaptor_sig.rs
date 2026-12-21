@@ -25,6 +25,7 @@ pub struct AdaptorPreSig {
 /// A witness statement: Y = y * G.
 #[derive(Debug, Clone)]
 pub struct WitnessStatement {
+    /// Public statement `Y = y·G` for the witness scalar `y`.
     pub y_point: AffinePoint,
 }
 

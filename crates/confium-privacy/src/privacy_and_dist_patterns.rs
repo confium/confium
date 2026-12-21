@@ -57,13 +57,18 @@ pub fn pir_batch(database: &[Vec<u8>], indices: &[usize]) -> Vec<Vec<u8>> {
 
 /// XOR-based PIR (2 servers): each server gets a random subset;
 /// XOR of responses gives the desired element.
+/// A PIR query: a random subset mask over the database.
 pub struct PirQuery {
+    /// Whether each database element is included in the sum.
     pub mask: Vec<bool>,
 }
+/// A PIR response: the XOR-sum of the selected elements.
 pub struct PirResponse {
+    /// XOR-sum response bytes.
     pub data: Vec<u8>,
 }
 
+/// Create the two server masks for a 2-server XOR-PIR query of `index`.
 pub fn pir_create_query(index: usize, db_size: usize) -> (PirQuery, PirQuery) {
     use rand_core::{OsRng, RngCore};
     let mut mask1 = vec![false; db_size];
@@ -77,6 +82,7 @@ pub fn pir_create_query(index: usize, db_size: usize) -> (PirQuery, PirQuery) {
     (PirQuery { mask: mask1 }, PirQuery { mask: mask2 })
 }
 
+/// One PIR server's response: XOR of the elements selected by the mask.
 pub fn pir_server_respond(database: &[Vec<u8>], query: &PirQuery) -> PirResponse {
     let mut result = vec![0u8; database.first().map(|e| e.len()).unwrap_or(0)];
     for (i, &selected) in query.mask.iter().enumerate() {
@@ -91,6 +97,7 @@ pub fn pir_server_respond(database: &[Vec<u8>], query: &PirQuery) -> PirResponse
     PirResponse { data: result }
 }
 
+/// Decode the target element by XOR-ing the two server responses.
 pub fn pir_decode(r1: &PirResponse, r2: &PirResponse) -> Vec<u8> {
     r1.data
         .iter()
@@ -138,22 +145,29 @@ pub fn dp_count(true_count: usize, epsilon: f64) -> f64 {
 // === Feature Flags ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A feature flag definition.
 pub struct FeatureFlag {
+    /// Flag name.
     pub name: String,
+    /// Whether the flag is enabled.
     pub enabled: bool,
+    /// Rollout percentage (0–100) of users receiving the flag.
     pub rollout_percentage: u8,
 }
 
 #[derive(Default)]
+/// Thread-safe feature flag registry.
 pub struct FeatureFlags {
     flags: Mutex<HashMap<String, FeatureFlag>>,
 }
 
 impl FeatureFlags {
+    /// Create an empty feature flag registry.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Enable or disable a flag for all users.
     pub fn set(&self, name: &str, enabled: bool) {
         self.flags.lock().unwrap().insert(
             name.into(),
@@ -165,6 +179,7 @@ impl FeatureFlags {
         );
     }
 
+    /// Set a flag to roll out to `percentage` percent of users.
     pub fn set_rollout(&self, name: &str, percentage: u8) {
         self.flags.lock().unwrap().insert(
             name.into(),
@@ -176,11 +191,13 @@ impl FeatureFlags {
         );
     }
 
+    /// Whether a flag is globally enabled (unknown flags are disabled).
     pub fn is_enabled(&self, name: &str) -> bool {
         let flags = self.flags.lock().unwrap();
         flags.get(name).map(|f| f.enabled).unwrap_or(false)
     }
 
+    /// Whether a flag is enabled for `user_id` (deterministic bucket by hash).
     pub fn is_enabled_for(&self, name: &str, user_id: &str) -> bool {
         let flags = self.flags.lock().unwrap();
         let flag = match flags.get(name) {
@@ -198,9 +215,11 @@ impl FeatureFlags {
         bucket < flag.rollout_percentage
     }
 
+    /// Number of registered flags.
     pub fn count(&self) -> usize {
         self.flags.lock().unwrap().len()
     }
+    /// Remove a flag.
     pub fn remove(&self, name: &str) {
         self.flags.lock().unwrap().remove(name);
     }
@@ -209,22 +228,29 @@ impl FeatureFlags {
 // === API Versioning ===
 
 #[derive(Debug, Clone)]
+/// A registered API version.
 pub struct ApiVersion {
+    /// Version number.
     pub version: u32,
+    /// Whether the version is deprecated.
     pub deprecated: bool,
+    /// Oldest client version compatible with this version.
     pub min_compatible: u32,
 }
 
+/// Thread-safe registry of API versions.
 #[derive(Default)]
 pub struct ApiVersionRegistry {
     versions: Mutex<Vec<ApiVersion>>,
 }
 
 impl ApiVersionRegistry {
+    /// Create an empty API version registry.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Register `version`, compatible with clients from `min_compatible` up.
     pub fn register(&self, version: u32, min_compatible: u32) {
         self.versions.lock().unwrap().push(ApiVersion {
             version,
@@ -233,6 +259,7 @@ impl ApiVersionRegistry {
         });
     }
 
+    /// Mark `version` as deprecated.
     pub fn deprecate(&self, version: u32) {
         if let Some(v) = self
             .versions
@@ -245,6 +272,7 @@ impl ApiVersionRegistry {
         }
     }
 
+    /// Whether a client at `client_version` can be served.
     pub fn is_compatible(&self, client_version: u32) -> bool {
         let versions = self.versions.lock().unwrap();
         versions
@@ -252,6 +280,7 @@ impl ApiVersionRegistry {
             .any(|v| v.version >= client_version && v.version >= v.min_compatible)
     }
 
+    /// Highest registered version, if any.
     pub fn latest(&self) -> Option<u32> {
         self.versions
             .lock()
@@ -261,6 +290,7 @@ impl ApiVersionRegistry {
             .max()
     }
 
+    /// Smallest non-deprecated version compatible with the client.
     pub fn negotiate(&self, client_version: u32) -> Option<u32> {
         let versions = self.versions.lock().unwrap();
         versions
@@ -272,6 +302,7 @@ impl ApiVersionRegistry {
             .min()
     }
 
+    /// Number of registered versions.
     pub fn count(&self) -> usize {
         self.versions.lock().unwrap().len()
     }
@@ -280,22 +311,29 @@ impl ApiVersionRegistry {
 // === Schema Registry ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A versioned schema definition.
 pub struct Schema {
+    /// Schema name.
     pub name: String,
+    /// Schema version.
     pub version: u32,
+    /// Field names in the schema.
     pub fields: Vec<String>,
 }
 
+/// Thread-safe registry of versioned schemas.
 #[derive(Default)]
 pub struct SchemaRegistry {
     schemas: Mutex<HashMap<String, Vec<Schema>>>,
 }
 
 impl SchemaRegistry {
+    /// Create an empty schema registry.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Register a schema version.
     pub fn register(&self, schema: Schema) {
         self.schemas
             .lock()
@@ -305,6 +343,7 @@ impl SchemaRegistry {
             .push(schema);
     }
 
+    /// Most recently registered version of `name`.
     pub fn latest(&self, name: &str) -> Option<Schema> {
         self.schemas
             .lock()
@@ -313,6 +352,7 @@ impl SchemaRegistry {
             .and_then(|versions| versions.last().cloned())
     }
 
+    /// Look up a specific version of `name`.
     pub fn get(&self, name: &str, version: u32) -> Option<Schema> {
         self.schemas
             .lock()
@@ -321,6 +361,7 @@ impl SchemaRegistry {
             .and_then(|versions| versions.iter().find(|s| s.version == version).cloned())
     }
 
+    /// Whether `new_version` keeps every field of the previous version.
     pub fn is_backward_compatible(&self, name: &str, new_version: u32) -> bool {
         let schemas = self.schemas.lock().unwrap();
         let versions = match schemas.get(name) {
@@ -342,6 +383,7 @@ impl SchemaRegistry {
         old.fields.iter().all(|f| new.fields.contains(f))
     }
 
+    /// Number of registered versions of `name`.
     pub fn version_count(&self, name: &str) -> usize {
         self.schemas
             .lock()
@@ -356,25 +398,35 @@ impl SchemaRegistry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+/// State of a two-phase commit participant or coordinator.
 pub enum TwoPcState {
+    /// Transaction not started.
     Init,
+    /// Participant voted to commit.
     Prepared,
+    /// Transaction committed.
     Committed,
+    /// Transaction aborted.
     Aborted,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A participant in a two-phase commit.
 pub struct TwoPcParticipant {
+    /// Participant identifier.
     pub id: String,
+    /// Current participant state.
     pub state: TwoPcState,
 }
 
+/// Coordinator driving a two-phase commit over participants.
 pub struct TwoPcCoordinator {
     participants: Mutex<Vec<TwoPcParticipant>>,
     global_state: Mutex<TwoPcState>,
 }
 
 impl TwoPcCoordinator {
+    /// Create a coordinator over the given participant ids (all in `Init`).
     pub fn new(participant_ids: &[&str]) -> Self {
         let participants = participant_ids
             .iter()
@@ -389,6 +441,7 @@ impl TwoPcCoordinator {
         }
     }
 
+    /// Move a participant from `Init` to `Prepared`.
     pub fn prepare(&self, participant_id: &str) -> Result<(), String> {
         let mut participants = self.participants.lock().unwrap();
         let p = participants
@@ -402,6 +455,7 @@ impl TwoPcCoordinator {
         Ok(())
     }
 
+    /// Whether every participant has voted `Prepared`.
     pub fn all_prepared(&self) -> bool {
         self.participants
             .lock()
@@ -410,6 +464,7 @@ impl TwoPcCoordinator {
             .all(|p| p.state == TwoPcState::Prepared)
     }
 
+    /// Commit the transaction (requires all participants prepared).
     pub fn commit(&self) -> Result<(), String> {
         if !self.all_prepared() {
             return Err("not all prepared".into());
@@ -422,6 +477,7 @@ impl TwoPcCoordinator {
         Ok(())
     }
 
+    /// Abort the transaction, marking all non-committed participants aborted.
     pub fn abort(&self) {
         let mut participants = self.participants.lock().unwrap();
         for p in participants.iter_mut() {
@@ -432,10 +488,12 @@ impl TwoPcCoordinator {
         *self.global_state.lock().unwrap() = TwoPcState::Aborted;
     }
 
+    /// Current global transaction state.
     pub fn global_state(&self) -> TwoPcState {
         self.global_state.lock().unwrap().clone()
     }
 
+    /// Number of participants.
     pub fn participant_count(&self) -> usize {
         self.participants.lock().unwrap().len()
     }
@@ -444,11 +502,15 @@ impl TwoPcCoordinator {
 // === WAL Streaming ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// One entry in the write-ahead-log stream.
 pub struct WalStreamEntry {
+    /// Monotonic sequence number.
     pub sequence: u64,
+    /// Hex-encoded entry payload.
     pub data_hex: String,
 }
 
+/// In-memory write-ahead-log stream with per-subscriber cursors.
 pub struct WalStreamer {
     entries: Mutex<Vec<WalStreamEntry>>,
     subscribers: Mutex<Vec<u64>>, // last_seq per subscriber
@@ -456,6 +518,7 @@ pub struct WalStreamer {
 }
 
 impl WalStreamer {
+    /// Create an empty stream (sequence numbers start at 1).
     pub fn new() -> Self {
         Self {
             entries: Mutex::new(Vec::new()),
@@ -464,6 +527,7 @@ impl WalStreamer {
         }
     }
 
+    /// Append a payload and return its sequence number.
     pub fn append(&self, data: &[u8]) -> u64 {
         let seq = {
             let mut s = self.next_seq.lock().unwrap();
@@ -478,6 +542,7 @@ impl WalStreamer {
         seq
     }
 
+    /// Register a subscriber positioned at the current tail; returns its id.
     pub fn subscribe(&self) -> usize {
         let last_seq = self
             .entries
@@ -490,6 +555,7 @@ impl WalStreamer {
         self.subscribers.lock().unwrap().len() - 1
     }
 
+    /// Entries newer than the subscriber's cursor, advancing the cursor.
     pub fn stream_since(&self, subscriber_id: usize) -> Vec<WalStreamEntry> {
         let last_seen = self
             .subscribers
@@ -512,9 +578,11 @@ impl WalStreamer {
         new_entries
     }
 
+    /// Number of entries in the log.
     pub fn entry_count(&self) -> usize {
         self.entries.lock().unwrap().len()
     }
+    /// Number of registered subscribers.
     pub fn subscriber_count(&self) -> usize {
         self.subscribers.lock().unwrap().len()
     }
@@ -529,12 +597,17 @@ impl Default for WalStreamer {
 // === Snapshot Isolation ===
 
 #[derive(Debug, Clone)]
+/// A point-in-time snapshot of stored data.
 pub struct Snapshot<T: Clone> {
+    /// Snapshot data.
     pub data: T,
+    /// Version the snapshot was taken at.
     pub version: u64,
+    /// When the snapshot was taken.
     pub timestamp: Instant,
 }
 
+/// A multiversion store keeping snapshots for snapshot-isolation reads.
 pub struct SnapshotStore<T: Clone> {
     snapshots: Mutex<Vec<Snapshot<T>>>,
     current: Mutex<T>,
@@ -542,6 +615,7 @@ pub struct SnapshotStore<T: Clone> {
 }
 
 impl<T: Clone> SnapshotStore<T> {
+    /// Create a store with `initial` as its current value at version 0.
     pub fn new(initial: T) -> Self {
         Self {
             snapshots: Mutex::new(Vec::new()),
@@ -550,6 +624,7 @@ impl<T: Clone> SnapshotStore<T> {
         }
     }
 
+    /// Write a new value, snapshotting the previous one; returns the new version.
     pub fn write(&self, data: T) -> u64 {
         let mut current = self.current.lock().unwrap();
         let v = {
@@ -568,10 +643,12 @@ impl<T: Clone> SnapshotStore<T> {
         v + 1
     }
 
+    /// Read the current value.
     pub fn read_current(&self) -> T {
         self.current.lock().unwrap().clone()
     }
 
+    /// Read the value as of `version` (or the current value for newer ones).
     pub fn read_at_version(&self, version: u64) -> Option<T> {
         let snapshots = self.snapshots.lock().unwrap();
         if version >= *self.version.lock().unwrap() {
@@ -584,13 +661,16 @@ impl<T: Clone> SnapshotStore<T> {
             .map(|s| s.data.clone())
     }
 
+    /// Current version number.
     pub fn current_version(&self) -> u64 {
         *self.version.lock().unwrap()
     }
+    /// Number of retained snapshots.
     pub fn snapshot_count(&self) -> usize {
         self.snapshots.lock().unwrap().len()
     }
 
+    /// Drop the oldest snapshots, keeping at most `max_versions`; returns how many were removed.
     pub fn prune_older_than(&self, max_versions: usize) -> usize {
         let mut snapshots = self.snapshots.lock().unwrap();
         let total = snapshots.len();
@@ -606,20 +686,25 @@ impl<T: Clone> SnapshotStore<T> {
 // === Homomorphic MAC ===
 
 /// MAC that supports homomorphic addition: MAC(m1+m2) = MAC(m1) + MAC(m2).
+/// A MAC that supports homomorphic combination of tags.
 pub struct HomomorphicMac {
     key: [u8; 32],
 }
 
+/// A MAC tag.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MacTag {
+    /// Raw tag bytes.
     pub tag: [u8; 32],
 }
 
 impl HomomorphicMac {
+    /// Create a MAC with the given key.
     pub fn new(key: [u8; 32]) -> Self {
         Self { key }
     }
 
+    /// Compute the MAC tag for `message`.
     pub fn mac(&self, message: &[u8]) -> MacTag {
         let mut mac = HmacSha256::new_from_slice(&self.key).expect("HMAC");
         mac.update(message);
@@ -629,6 +714,7 @@ impl HomomorphicMac {
         MacTag { tag }
     }
 
+    /// Verify a tag against `message`.
     pub fn verify(&self, message: &[u8], tag: &MacTag) -> bool {
         let expected = self.mac(message);
         expected.tag == tag.tag

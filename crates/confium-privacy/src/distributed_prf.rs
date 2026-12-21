@@ -13,6 +13,7 @@ type HmacSha256 = Hmac<Sha256>;
 /// A PRF share: a key that can evaluate the PRF on inputs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrfShare {
+    /// Share key bytes.
     pub key: Vec<u8>,
 }
 
@@ -32,6 +33,7 @@ impl PrfShare {
 /// Result of a distributed PRF computation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistributedPrfResult {
+    /// Combined PRF output.
     pub output: [u8; 32],
 }
 

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 /// A decryption share from one party.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DecryptionShare {
+    /// Index of the party that produced the share.
     pub party_idx: u32,
     /// The partial decryption value.
     pub share: Vec<u8>,
@@ -17,14 +18,20 @@ pub struct DecryptionShare {
 /// A threshold decryption session.
 #[derive(Debug)]
 pub struct DecryptionSession {
+    /// Session identifier.
     pub session_id: String,
+    /// Decryption threshold `t`.
     pub threshold: u32,
+    /// Total party count `n`.
     pub party_count: u32,
+    /// Ciphertext to be jointly decrypted.
     pub ciphertext: Vec<u8>,
+    /// Submitted shares, keyed by party index.
     pub shares: HashMap<u32, DecryptionShare>,
 }
 
 impl DecryptionSession {
+    /// Start a decryption session.
     pub fn new(session_id: &str, threshold: u32, party_count: u32, ciphertext: &[u8]) -> Self {
         Self {
             session_id: session_id.into(),
@@ -75,8 +82,15 @@ impl DecryptionSession {
 /// Errors during threshold decryption.
 #[derive(Debug, thiserror::Error)]
 pub enum DecryptionError {
+    /// Not enough shares were submitted.
     #[error("insufficient shares: {have}/{need}")]
-    InsufficientShares { have: usize, need: u32 },
+    InsufficientShares {
+        /// Shares received.
+        have: usize,
+        /// Shares required.
+        need: u32,
+    },
+    /// Share combination failed.
     #[error("combination failed: {0}")]
     CombinationFailed(String),
 }
