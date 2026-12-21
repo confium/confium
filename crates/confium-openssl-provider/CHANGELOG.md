@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Conformance fixture, binding verifiers, profile ([#522](https://github.com/confium/confium/pull/522)) by @[object]
+
 ### Fixed
 
 - WASM brainpoolP512r1 verifier arm, semver exclusions for the new curve variant by @[object]

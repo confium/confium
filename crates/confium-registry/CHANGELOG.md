@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
+
 ### Other
 
 - Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]

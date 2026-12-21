@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Proactive share refresh ([#530](https://github.com/confium/confium/pull/530)) by @[object]
+
+### Fixed
+
+- Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
+
+### Other
+
+- Do not intra-doc link the private share_vector by @[object]
+
+### Added
+
 - PRAWNS/Aker SLH-DSA MPC-PRF, dealer-less ML-DSA DKG, SPDZ ML-KEM MACs, MPTS suite (#488, #489, #490) by @[object]
 
 ### Fixed

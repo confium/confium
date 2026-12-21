@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- MQOM verify-only backend + workspace MSRV 1.95 ([#525](https://github.com/confium/confium/pull/525)) by @[object]
+
+### Fixed
+
+- Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
+
 ### Other
 
 - Cargo fmt after the unsafe_code attribute insertions by @[object]

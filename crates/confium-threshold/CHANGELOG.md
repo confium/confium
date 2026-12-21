@@ -9,6 +9,10 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Added
 
+- Conformance fixture, binding verifiers, profile ([#522](https://github.com/confium/confium/pull/522)) by @[object]
+
+### Added
+
 - Add confium-tc-frost-secp256k1 (Shamir + secp256k1 ECDSA FROST) by @[object]
 
 ### Added
