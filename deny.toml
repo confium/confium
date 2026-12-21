@@ -38,6 +38,10 @@ allow = [
     # BSD-2-Clause. Pulled in by `ureq` → `webpki-roots` (Mozilla's CA
     # root bundle).
     "CDLA-Permissive-2.0",
+    # The Unlicense (public-domain dedication, OSI-approved); pulled in by
+    # the `fn-dsa` crate family (FN-DSA / Falcon verify-only on-ramp
+    # backend) and its sibling crates.
+    "Unlicense",
 ]
 
 # Confidence threshold for license detection
