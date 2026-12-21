@@ -8,7 +8,7 @@
 //!
 //! ## Why Node.js when WASM exists?
 //!
-//! The WASM verifier (`confium/wasm`) is **verifier-only by design** —
+//! The WASM verifier (`@confium/confium/wasm`) is **verifier-only by design** —
 //! browsers verify, servers sign. Node.js is server-side. This binding
 //! exposes the *signing* surface for Node consumers: CI release
 //! pipelines, signing microservices, scheduled-ceremony workers.

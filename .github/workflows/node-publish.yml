@@ -1,9 +1,9 @@
-# Publish confium to npm (issue #455, #580; version law below).
+# Publish @confium/confium to npm (issue #455, #580; version law below).
 #
-# One npm package, `confium`, carries both JavaScript surfaces:
-#   confium            — the napi-rs Node.js native addon (server-side signing)
-#   confium/wasm       — the multi-variant WASM verifier (browser/edge/Node.js)
-#                        with its per-subsystem subpaths under confium/wasm/*
+# One npm package, `@confium/confium`, carries both JavaScript surfaces:
+#   @confium/confium            — the napi-rs Node.js native addon (server-side signing)
+#   @confium/confium/wasm       — the multi-variant WASM verifier (browser/edge/Node.js)
+#                        with its per-subsystem subpaths under @confium/confium/wasm/*
 #
 # Matrix builds the napi binary on each target platform, the assemble
 # job collects every binary into the package's binaries/ directory (the
@@ -193,7 +193,7 @@ jobs:
           name: confium-wasm-pkg
           path: crates/confium-wasm/pkg
 
-      - name: Install the WASM verifier under confium/wasm
+      - name: Install the WASM verifier under @confium/confium/wasm
         working-directory: crates/confium-node
         run: |
           mkdir -p wasm
@@ -230,10 +230,10 @@ jobs:
         working-directory: crates/confium-node
         run: |
           WS=$(grep -m1 '^version = ' ../../Cargo.toml | cut -d'"' -f2)
-          PUBLISHED=$(npm view confium version 2>/dev/null || echo "none")
+          PUBLISHED=$(npm view @confium/confium version 2>/dev/null || echo "none")
           echo "workspace=$WS npm=$PUBLISHED"
           if [ "$PUBLISHED" = "$WS" ]; then
-            echo "::notice::confium@$WS is already on npm; skipping (release did not change this package)."
+            echo "::notice::@confium/confium@$WS is already on npm; skipping (release did not change this package)."
             echo "SKIP=1" >> "$GITHUB_ENV"
           fi
 

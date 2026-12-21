@@ -1,6 +1,6 @@
-# `confium` — Node.js bindings for Confium
+# `@confium/confium` — Node.js bindings and WASM verifier for Confium
 
-[![npm version](https://img.shields.io/npm/v/confium.svg)](https://www.npmjs.com/package/confium)
+[![npm version](https://img.shields.io/npm/v/@confium/confium.svg)](https://www.npmjs.com/package/@confium/confium)
 [![license](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
 
 Server-side Node.js bindings for the
@@ -10,21 +10,21 @@ bindings — full parity across all three languages.
 
 ## Why Node.js when WASM exists?
 
-The WASM verifier (`confium/wasm`, same package) is **verifier-only
+The WASM verifier (`@confium/confium/wasm`, same package) is **verifier-only
 by design** — browsers verify, servers sign. Node.js is server-side.
 This binding exposes the *signing* surface for Node consumers: CI
 release pipelines, signing microservices, scheduled-ceremony workers.
 
-## WASM verifier — `confium/wasm`
+## WASM verifier — `@confium/confium/wasm`
 
 The same npm package carries the multi-variant WASM verifier for
-browsers, edge runtimes and Node.js under the `confium/wasm` subpath
+browsers, edge runtimes and Node.js under the `@confium/confium/wasm` subpath
 (web / bundler / node builds plus per-subsystem entrypoints
-`confium/wasm/transparency`, `confium/wasm/signatif`,
-`confium/wasm/pki`, `confium/wasm/composite`, `confium/wasm/pqc`):
+`@confium/confium/wasm/transparency`, `@confium/confium/wasm/signatif`,
+`@confium/confium/wasm/pki`, `@confium/confium/wasm/composite`, `@confium/confium/wasm/pqc`):
 
 ```javascript
-import init, { verify } from "confium/wasm";
+import init, { verify } from "@confium/confium/wasm";
 await init();
 const ok = verify("CMP20-ECDSA-P256", publicKey, message, signature);
 ```
@@ -32,11 +32,11 @@ const ok = verify("CMP20-ECDSA-P256", publicKey, message, signature);
 ## Install
 
 ```sh
-npm install confium
+npm install @confium/confium
 # or
-yarn add confium
+yarn add @confium/confium
 # or
-pnpm add confium
+pnpm add @confium/confium
 ```
 
 Pre-built wheels ship for:
@@ -48,7 +48,7 @@ Pre-built wheels ship for:
 ## Quickstart
 
 ```javascript
-const { Cmp20, Gg18 } = require("confium");
+const { Cmp20, Gg18 } = require("@confium/confium");
 const { createVerify, createPublicKey } = require("node:crypto");
 
 // 1. Threshold keygen (2-of-3 CMP20).
@@ -123,6 +123,6 @@ BSD-2-Clause, same as the rest of Confium.
 ## See also
 
 - [Confium project](https://www.confium.org/)
-- `confium/wasm` — the browser/edge WASM verifier (same package).
+- `@confium/confium/wasm` — the browser/edge WASM verifier (same package).
 - [Ruby binding](https://github.com/confium/confium-ruby)
 - [Python binding](https://pypi.org/project/confium/)

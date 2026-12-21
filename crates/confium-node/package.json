@@ -1,7 +1,7 @@
 {
-  "name": "confium",
+  "name": "@confium/confium",
   "version": "0.10.6",
-  "description": "Confium for Node.js and the browser — threshold cryptography bindings for Node.js (`confium`) and the multi-variant WASM verifier for browsers, edge runtimes and Node.js (`confium/wasm`)",
+  "description": "Confium for Node.js and the browser — threshold cryptography bindings for Node.js (`@confium/confium`) and the multi-variant WASM verifier for browsers, edge runtimes and Node.js (`@confium/confium/wasm`)",
   "main": "index.js",
   "types": "index.d.ts",
   "exports": {
