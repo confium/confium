@@ -121,7 +121,7 @@ Where to use which language. Feature coverage per binding, including what's ship
 ### WASM / TypeScript (Tier 1 for verify)
 **Coverage:** verifier-only by design. Browser/Node/edge runtimes.
 
-- Install: `npm install confium`
+- Install: `npm install @confium/confium`
 - API surface: composite verify, transparency verify, PKI parse/verify
 - Gaps: signing (intentional — browsers verify, servers sign)
 - Optional `sign` feature for WASI hosts (Cloudflare Workers, edge)
@@ -129,7 +129,7 @@ Where to use which language. Feature coverage per binding, including what's ship
 ### Node.js native (Tier 2)
 **Coverage:** partial — wraps the same surface as WASM.
 
-- Install: `npm install confium-node`
+- Install: `npm install @confium/confium-node`
 - Status: skeleton; full surface TBD
 
 ### Go (Tier 3)

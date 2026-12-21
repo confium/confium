@@ -32,7 +32,7 @@ Both projects ship bindings for the same languages:
 |---|---|---|
 | **Ruby** | `gem install confium` | `gem install ruby-rnp` |
 | **Python** | `pip install confium` | `pip install py-rnp` |
-| **WASM** | `npm install confium` | `npm install @rnpgp/rnp` |
+| **WASM** | `npm install @confium/confium` | `npm install @rnpgp/rnp` |
 | **Rust** | `cargo add confium-core` | `cargo add rnp-rs` |
 | **Swift** | (in progress) | `swift-rnp` |
 
@@ -70,10 +70,10 @@ The `py-rnp` package provides standard OpenPGP operations alongside
 ## WASM (browser)
 
 ```sh
-npm install confium @rnpgp/rnp
+npm install @confium/confium @rnpgp/rnp
 ```
 
-- `confium/wasm` — transparency log verification, composite
+- `@confium/confium/wasm` — transparency log verification, composite
   signature verification, attribute predicate evaluation.
 - `@rnpgp/rnp` — full OpenPGP (RFC 9580) in the browser.
 
