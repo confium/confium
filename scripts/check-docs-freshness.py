@@ -48,7 +48,7 @@ def check_workspace_map(members: set[str]) -> list[str]:
     """The workspace map must list exactly the workspace crates."""
     errors: list[str] = []
     text = (ROOT / WORKSPACE_MAP).read_text()
-    listed = set(re.findall(r"^\| `(confium-[a-z0-9-]+)` \|", text, re.M))
+    listed = set(re.findall(r"^\| `(confium(?:-[a-z0-9-]+)?)` \|", text, re.M))
 
     missing = sorted(members - listed)
     stale = sorted(listed - members)

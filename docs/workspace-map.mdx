@@ -1,4 +1,4 @@
-<!-- 84 crates total, 84 categorized -->
+<!-- 85 crates total, 85 categorized -->
 
 ---
 title: Workspace map
@@ -7,7 +7,7 @@ description: Every Confium Rust crate organized by pillar with one-line descript
 
 # Workspace map
 
-The Confium Rust workspace contains 84 crates organized by concern.
+The Confium Rust workspace contains 85 crates organized by concern. Users add one crate — [`confium`](https://docs.rs/confium) — with use-case features; the rest are its modules.
 This page maps every crate to its pillar and role. The same catalogue is generated
 for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/ecosystem/crates/).
 
@@ -28,6 +28,12 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | **CLI, daemon & bindings** | The command-line tool, the JSON-RPC daemon and the Node.js and WASM bindings (Python and Go live beside the workspace). |
 | **Deployment & operations** | Deployment manifests and actor identity, auditable ceremony transcripts, the Kubernetes operator and threshold key patterns. |
 | **Testing, conformance & tooling** | ACVP and cross-language conformance vectors, the NIST MPTS evaluation harness, runnable examples, benchmarks, fuzz targets and cross-crate tests. |
+
+## Entry point
+
+| Crate | Role |
+| --- | --- |
+| `confium` | The single user-facing crate: add `confium` and pick use-case features (`threshold`, `pki`, `transparency`, `signatif`, `keyless`, `verify`, `store`, `net`, `services`, `verify-pqc`, ...); default `full` enables everything portable. Re-exports every workspace crate below as a module. |
 
 ## Engine & plugin platform
 
@@ -182,6 +188,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 
 If you're not sure where to start:
 
+- **Everything (start here)** → [`confium`](https://docs.rs/confium), with use-case features
 - **Threshold signing** → [`confium-threshold`](https://docs.rs/confium-threshold)
 - **Transparency log** → [`confium-transparency`](https://docs.rs/confium-transparency)
 - **PKI** → [`confium-pki`](https://docs.rs/confium-pki)
