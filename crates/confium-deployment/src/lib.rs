@@ -12,7 +12,7 @@
 //! `TODO.roadmap/34-identity-and-hardware.md` for full specs.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 pub mod identity;
 pub mod manifest;

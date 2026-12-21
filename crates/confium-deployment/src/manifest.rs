@@ -1,91 +1,136 @@
+//! Deployment manifest schema: types, TOML parsing and serialization.
+
 use serde::{Deserialize, Serialize};
 
+/// A Confium deployment manifest.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
+    /// Deployment identity header.
     pub deployment: DeploymentHeader,
+    /// Deployment mode (Mode 1/2/3).
     #[serde(default)]
     pub mode: DeploymentMode,
+    /// Delegation tiers (Mode 3 certificate PKI).
     #[serde(default)]
     pub tiers: Vec<Tier>,
+    /// Transparency log configuration.
     #[serde(default)]
     pub transparency: TransparencyConfig,
+    /// Async signing window configuration.
     #[serde(default)]
     pub async_signing: AsyncSigningConfig,
+    /// Long-term archival configuration.
     #[serde(default)]
     pub archival: ArchivalConfig,
+    /// Signing quorums.
     #[serde(default)]
     pub quorums: Vec<Quorum>,
+    /// PKCS#11 server section (Mode 2).
     #[serde(default)]
     pub pkcs11_server: Option<Pkcs11ServerConfig>,
+    /// Planned post-quantum migration targets.
     #[serde(default)]
     pub pqc_migration: Option<PqcMigrationPlan>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Identity header of a deployment manifest.
 pub struct DeploymentHeader {
+    /// Human-readable deployment name.
     pub name: String,
+    /// Organization operating the deployment.
     pub operator: String,
+    /// Optional URL of the deployment charter.
     #[serde(default)]
     pub charter_url: Option<String>,
+    /// Manifest format version (currently `1`).
     pub manifest_version: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+/// Deployment mode of the manifest (Modes 1–3).
 pub enum DeploymentMode {
+    /// Mode 1 — peer-to-peer threshold cryptography, no PKI required.
     PeerToPeer,
+    /// Mode 2 — drop-in PKI replacement via the PKCS#11 server.
     Pkcs11Replacement,
+    /// Mode 3 — threshold certificate PKI (default).
     #[default]
     CertificatePki,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// One delegation tier in a Mode 3 certificate PKI.
 pub struct Tier {
+    /// Tier name (unique within the manifest).
     pub name: String,
+    /// Role the tier plays (e.g. `root`).
     pub role: String,
+    /// Threshold signature algorithm for the tier.
     pub signing_algorithm: String,
+    /// Optional threshold encryption algorithm.
     #[serde(default)]
     pub encryption_algorithm: Option<String>,
+    /// Tier signing threshold.
     pub threshold: Threshold,
+    /// Tier name this tier is delegated by, if any.
     #[serde(default)]
     pub delegated_by: Option<String>,
+    /// Scope of the delegation, if any.
     #[serde(default)]
     pub delegation_scope: Option<String>,
+    /// Ceremony requirements for the tier.
     #[serde(default)]
     pub ceremony: Option<Ceremony>,
+    /// Attributes required of signers in this tier.
     #[serde(default)]
     pub attributes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+/// A `(t, n)` signing threshold.
 pub struct Threshold {
+    /// Threshold `t` (signatures needed).
     pub t: u32,
+    /// Share count `n`.
     pub n: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Ceremony requirements attached to a tier.
 pub struct Ceremony {
+    /// Whether signers must be synchronized.
     pub sync_required: bool,
+    /// Ceremony frequency (e.g. `monthly`), if established.
     #[serde(default)]
     pub frequency: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Transparency log configuration for the deployment.
 pub struct TransparencyConfig {
+    /// Operator of the transparency log, if designated.
     #[serde(default)]
     pub log_operator: Option<String>,
+    /// Anchoring methods (e.g. `bitcoin-ots`).
     #[serde(default)]
     pub anchors: Vec<String>,
+    /// Whether gossip checks are enabled.
     #[serde(default)]
     pub gossip: bool,
+    /// URLs of public mirrors of the log.
     #[serde(default)]
     pub public_mirror_urls: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Asynchronous signing configuration.
 pub struct AsyncSigningConfig {
+    /// Default unlock window for async signing, in minutes (240).
     #[serde(default = "default_unlock_window")]
     pub default_unlock_window_minutes: u32,
+    /// Operator of the async-signing coordinator.
     #[serde(default)]
     pub coordinator_operator: Option<String>,
 }
@@ -104,9 +149,12 @@ impl Default for AsyncSigningConfig {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Long-term archival configuration.
 pub struct ArchivalConfig {
+    /// Certificate renewal period in years (5).
     #[serde(default = "default_renewal_period")]
     pub renewal_period_years: u32,
+    /// Algorithm to re-sign archives under before deprecation.
     #[serde(default)]
     pub re_sign_under: Option<String>,
 }
@@ -116,48 +164,69 @@ fn default_renewal_period() -> u32 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A signing quorum entry.
 pub struct Quorum {
+    /// Quorum name.
     pub name: String,
+    /// Quorum signing threshold.
     pub threshold: Threshold,
+    /// Coordinator serving the quorum.
     pub coordinator: String,
+    /// Share storage backend identifier, if specified.
     #[serde(default)]
     pub share_storage_backend: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// PKCS#11 server configuration (Mode 2).
 pub struct Pkcs11ServerConfig {
+    /// Number of PKCS#11 slots exposed.
     pub slot_count: u32,
+    /// Default signing algorithm advertised.
     pub default_signing_algorithm: String,
+    /// Default threshold for new keys.
     pub default_threshold: Threshold,
+    /// Share storage backend for the server.
     pub share_storage: String,
+    /// HSM module path backing the server.
     pub hsm_module: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// Planned post-quantum migration targets.
 pub struct PqcMigrationPlan {
+    /// Current (pre-migration) algorithm.
     #[serde(default)]
     pub current: Option<String>,
+    /// Target algorithm for 2027.
     #[serde(default)]
     pub target_2027: Option<String>,
+    /// Target algorithm for 2029.
     #[serde(default)]
     pub target_2029: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
+/// Errors from manifest parsing and serialization.
 pub enum ManifestError {
+    /// TOML parse error.
     #[error("manifest TOML parse error: {0}")]
     Parse(#[from] toml::de::Error),
+    /// TOML serialize error.
     #[error("manifest TOML serialize error: {0}")]
     Serialize(#[from] toml::ser::Error),
+    /// Validation failure.
     #[error("manifest validation failed: {0}")]
     Validation(String),
 }
 
+/// Parse a manifest from TOML text.
 pub fn parse_manifest(toml_str: &str) -> Result<Manifest, ManifestError> {
     let manifest: Manifest = toml::from_str(toml_str)?;
     Ok(manifest)
 }
 
+/// Serialize a manifest to pretty-printed TOML.
 pub fn manifest_to_toml(manifest: &Manifest) -> Result<String, ManifestError> {
     Ok(toml::to_string_pretty(manifest)?)
 }

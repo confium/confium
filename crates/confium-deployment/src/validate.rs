@@ -3,18 +3,24 @@
 use crate::manifest::{DeploymentMode, Manifest};
 
 #[derive(Debug, Clone, Default)]
+/// Result of validating a manifest.
 pub struct ValidationReport {
+    /// Whether the manifest passed validation.
     pub valid: bool,
+    /// Blocking validation errors.
     pub errors: Vec<String>,
+    /// Non-blocking warnings.
     pub warnings: Vec<String>,
 }
 
 impl ValidationReport {
+    /// Whether no blocking errors were reported.
     pub fn is_ok(&self) -> bool {
         self.errors.is_empty()
     }
 }
 
+/// Validate a manifest against the mode-specific rules.
 pub fn validate_manifest(manifest: &Manifest) -> ValidationReport {
     let mut report = ValidationReport {
         valid: true,
