@@ -56,7 +56,7 @@ def main() -> None:
         ("crates.io (Rust engine)", ws, "workspace `Cargo.toml`"),
         ("PyPI `confium`", pypi_version(), "`crates/confium-python/pyproject.toml`"),
         ("RubyGems `confium`", gem_version(), "confium-ruby `lib/confium/version.rb`"),
-        ("npm `confium-wasm`", npm_version("confium-wasm"), "wasm-pack, crate version = workspace"),
+        ("npm `confium/wasm`", npm_version("confium-wasm"), "wasm-pack, crate version = workspace"),
         ("npm `confium`", npm_version("confium-node"), "node-publish.yml, workspace version"),
     ]
     out = [

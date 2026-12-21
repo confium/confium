@@ -1,32 +1,32 @@
 ---
 title: Confium for TypeScript / WASM Developers
-description: Idiomatic TypeScript usage of confium-wasm
+description: Idiomatic TypeScript usage of confium/wasm
 audience: developers
 ---
 
 # Confium for TypeScript / WASM Developers
 
-`confium-wasm` is the WASM-compiled Confium verifier. Targets browser, Node.js, and edge runtimes (Cloudflare Workers, Vercel Edge, Deno, Bun). **Verifier-only by design.**
+`confium/wasm` is the WASM-compiled Confium verifier. Targets browser, Node.js, and edge runtimes (Cloudflare Workers, Vercel Edge, Deno, Bun). **Verifier-only by design.**
 
 ## Install
 
 ```sh
-npm install confium-wasm
+npm install confium
 ```
 
 Or via any package manager:
 
 ```sh
-pnpm add confium-wasm
-yarn add confium-wasm
-bun add confium-wasm
+pnpm add confium
+yarn add confium
+bun add confium
 ```
 
 ## Hello, verify (browser)
 
 ```html
 <script type="module">
-  import init, { CompositeSignature } from 'confium-wasm';
+  import init, { CompositeSignature } from 'confium/wasm';
 
   // One-time WASM bootstrap (~460 KB)
   await init();
@@ -45,7 +45,7 @@ bun add confium-wasm
 ## Hello, verify (Node.js)
 
 ```typescript
-import init, { CompositeSignature } from 'confium-wasm';
+import init, { CompositeSignature } from 'confium/wasm';
 import { readFileSync } from 'node:fs';
 
 await init();  // One-time bootstrap
@@ -62,7 +62,7 @@ console.log('valid:', result.all_verified);
 
 ```typescript
 // worker.ts
-import init, { CompositeSignature } from 'confium-wasm';
+import init, { CompositeSignature } from 'confium/wasm';
 
 export default {
   async fetch(req: Request): Promise<Response> {
@@ -94,7 +94,7 @@ cargo build --target wasm32-wasip1 --features sign --release
 
 ```tsx
 import { useEffect, useState } from 'react';
-import init, { CompositeSignature } from 'confium-wasm';
+import init, { CompositeSignature } from 'confium/wasm';
 
 export function VerifyForm() {
   const [ready, setReady] = useState(false);
@@ -117,7 +117,7 @@ export function VerifyForm() {
 ```vue
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
-import init, { CompositeSignature } from 'confium-wasm';
+import init, { CompositeSignature } from 'confium/wasm';
 
 const ready = ref(false);
 onMounted(async () => { await init(); ready.value = true; });
@@ -129,7 +129,7 @@ onMounted(async () => { await init(); ready.value = true; });
 ```svelte
 <script lang="ts">
   import { onMount } from 'svelte';
-  import init, { CompositeSignature } from 'confium-wasm';
+  import init, { CompositeSignature } from 'confium/wasm';
 
   let ready = false;
   onMount(async () => { await init(); ready = true; });
@@ -141,13 +141,13 @@ onMounted(async () => { await init(); ready.value = true; });
 ```astro
 ---
 // Server-side import is fine in Astro
-import init, { CompositeSignature } from 'confium-wasm';
+import init, { CompositeSignature } from 'confium/wasm';
 await init();
 ---
 
 <script>
   // Client-side: re-init then verify
-  import('confium-wasm').then(async ({ init, CompositeSignature }) => {
+  import('confium/wasm').then(async ({ init, CompositeSignature }) => {
     await init();
     // ...
   });
@@ -166,7 +166,7 @@ The WASM package is shipped with these features on by default:
 To shrink the bundle, build with a subset:
 
 ```sh
-wasm-pack build crates/confium-wasm \
+wasm-pack build crates/confium/wasm \
     --target web \
     --release \
     --scope confium \
@@ -209,7 +209,7 @@ Bundle size: ~460 KB minified (default features). Use feature flags to shrink.
 
 ## See also
 
-- [npm: confium-wasm](https://www.npmjs.com/package/confium-wasm)
+- [npm: confium](https://www.npmjs.com/package/confium)
 - [WASM verifier spec](https://www.confium.org/specs/61-wasm-verifier)
 - [Browser playground](https://www.confium.org/playground/)
 - [Verify-in-browser cookbook](../cookbook/verify-in-browser.mdx)
