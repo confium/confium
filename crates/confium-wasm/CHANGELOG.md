@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Conformance fixture, binding verifiers, profile ([#522](https://github.com/confium/confium/pull/522)) by @[object]
+
+### Other
+
+- Rename the Node binding to the bare npm name confium ([#580](https://github.com/confium/confium/pull/580)) by @[object]
+
+### Added
+
 - Cutover the JS side of @confium/confium-wasm to confium-ts by @[object]
 
 ### Added

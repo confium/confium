@@ -7,6 +7,10 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ## [Unreleased]
 
+### Fixed
+
+- Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
+
 ### Added
 
 - First machine-checked proof — Merkle pow2 split total+correct ([#521](https://github.com/confium/confium/pull/521)) by @[object]

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Remaining proactive refresh + drop the mock reshare modules (#530, #553) by @[object]
+
+### Fixed
+
+- Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
+
 ### Other
 
 - Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]

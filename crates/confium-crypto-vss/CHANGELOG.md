@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
+
+### Fixed
+
 - Iterate commitments directly in share verification by @[object]
 
 ### Added

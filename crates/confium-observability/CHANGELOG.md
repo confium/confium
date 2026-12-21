@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Make the frequency test deterministic by @[object]
+
+### Other
+
 - Migrate chrono to jiff by @[object]
 
 ### Other

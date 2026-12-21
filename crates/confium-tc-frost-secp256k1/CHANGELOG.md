@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Remaining proactive refresh + drop the mock reshare modules (#530, #553) by @[object]
+
+### Added
+
 - Add confium-tc-frost-secp256k1 (Shamir + secp256k1 ECDSA FROST) by @[object]
 
 ### Fixed
