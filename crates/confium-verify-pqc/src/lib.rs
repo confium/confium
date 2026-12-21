@@ -214,10 +214,12 @@ pub fn supported_fndsa_algorithms() -> Vec<&'static str> {
 #[must_use]
 pub fn verify_fndsa(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) -> bool {
     #[cfg(not(feature = "fn-dsa"))]
-    let _ = (algorithm, pk, msg, sig);
-    #[cfg(feature = "fn-dsa")]
-    if fndsa::verify(algorithm, pk, msg, sig).is_ok() {
-        return true;
+    {
+        let _ = (algorithm, pk, msg, sig);
+        false
     }
-    false
+    #[cfg(feature = "fn-dsa")]
+    {
+        fndsa::verify(algorithm, pk, msg, sig).is_ok()
+    }
 }
