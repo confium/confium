@@ -53,8 +53,9 @@ impl SecureAggregation {
         let mut rng = UnwrapErr(SysRng);
         for i in 0..n {
             for j in (i + 1)..n {
-                // Use small masks to avoid i64 overflow
-                let mask = (rng.next_u32() as i64) % 1000;
+                // Use small non-zero masks to avoid i64 overflow and to
+                // guarantee each party's masked value differs from its value.
+                let mask = (rng.next_u32() as i64) % 999 + 1;
                 let id_i = self.parties[i].id;
                 let id_j = self.parties[j].id;
                 self.parties[i].masks_to_apply.insert(id_j, mask);
