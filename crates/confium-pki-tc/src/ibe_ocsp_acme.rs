@@ -9,13 +9,16 @@ use sha2::{Digest, Sha256};
 /// Master public parameters for IBE.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IbeParams {
+    /// Hex-encoded master public key.
     pub master_pubkey_hex: String,
 }
 
 /// IBE ciphertext for a specific identity.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IbeCiphertext {
+    /// Identity the ciphertext is encrypted to.
     pub identity: String,
+    /// Hex-encoded ciphertext bytes.
     pub ciphertext_hex: String,
 }
 
@@ -60,21 +63,31 @@ pub fn ibe_decrypt(ciphertext: &IbeCiphertext, identity_key: &[u8]) -> Option<Ve
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OcspStatus {
+    /// Certificate is not revoked.
     Good,
+    /// Certificate was revoked.
     Revoked {
+        /// When the certificate was revoked.
         revocation_time: Timestamp,
+        /// Revocation reason.
         reason: String,
     },
+    /// No status is held for the certificate.
     Unknown,
 }
 
 /// An OCSP response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OcspResponse {
+    /// Identifier of the queried certificate.
     pub cert_id_hex: String,
+    /// Current status of the certificate.
     pub status: OcspStatus,
+    /// Time this response was produced.
     pub this_update: Timestamp,
+    /// Time a fresher response will be available.
     pub next_update: Timestamp,
+    /// Identifier of the responder that produced the response.
     pub responder_id: String,
 }
 
@@ -85,10 +98,12 @@ pub struct OcspResponder {
 }
 
 impl OcspResponder {
+    /// Create an empty in-memory responder.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Record a certificate as good (not revoked).
     pub fn set_good(&self, cert_id: &str) {
         self.statuses
             .lock()
@@ -96,6 +111,7 @@ impl OcspResponder {
             .insert(cert_id.into(), OcspStatus::Good);
     }
 
+    /// Record a certificate as revoked with the given reason.
     pub fn revoke(&self, cert_id: &str, reason: &str) {
         self.statuses.lock().unwrap().insert(
             cert_id.into(),
@@ -106,6 +122,7 @@ impl OcspResponder {
         );
     }
 
+    /// Produce an OCSP response for `cert_id` (`Unknown` if not recorded).
     pub fn respond(&self, cert_id: &str) -> OcspResponse {
         let status = self
             .statuses
@@ -124,6 +141,7 @@ impl OcspResponder {
         }
     }
 
+    /// Number of certificates with a recorded status.
     pub fn status_count(&self) -> usize {
         self.statuses.lock().unwrap().len()
     }
@@ -134,35 +152,48 @@ impl OcspResponder {
 /// ACME account.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcmeAccount {
+    /// Account contact URI (e.g. `mailto:`).
     pub contact: String,
+    /// Account status (e.g. `valid`).
     pub status: String,
+    /// Order identifiers belonging to the account.
     pub orders: Vec<String>,
 }
 
 /// ACME order for a certificate.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcmeOrder {
+    /// Domains the order covers.
     pub identifiers: Vec<String>,
+    /// Order status (e.g. `pending`, `ready`).
     pub status: String,
+    /// Authorization identifiers for the order.
     pub authorizations: Vec<String>,
+    /// Finalization endpoint URL, once available.
     pub finalize_url: Option<String>,
+    /// Certificate download URL, once issued.
     pub certificate_url: Option<String>,
 }
 
 /// ACME challenge.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcmeChallenge {
+    /// ACME challenge type (e.g. `dns-01`).
     pub challenge_type: String,
+    /// Challenge token.
     pub token: String,
+    /// Challenge status (e.g. `pending`).
     pub status: String,
 }
 
 /// ACME client (simplified, mock-friendly).
 pub struct AcmeClient {
+    /// ACME directory URL.
     pub directory_url: String,
 }
 
 impl AcmeClient {
+    /// Create a client for the ACME directory at `directory_url`.
     pub fn new(directory_url: &str) -> Self {
         Self {
             directory_url: directory_url.into(),

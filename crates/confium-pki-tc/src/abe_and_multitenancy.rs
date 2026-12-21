@@ -10,15 +10,20 @@ use std::sync::Mutex;
 /// An access policy for decryption.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AccessPolicy {
+    /// Attributes named in the policy.
     pub required_attributes: Vec<String>,
+    /// Minimum number of matching attributes needed to decrypt.
     pub min_attributes: u32,
 }
 
 /// An ABE ciphertext.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AbeCiphertext {
+    /// Policy the ciphertext was encrypted under.
     pub policy: AccessPolicy,
+    /// Hex-encoded ciphertext bytes.
     pub encrypted_data_hex: String,
+    /// Hex-encoded per-attribute key material.
     pub attribute_keys_hex: HashMap<String, String>,
 }
 
@@ -91,10 +96,15 @@ pub fn decrypt(ciphertext: &AbeCiphertext, attributes: &[String]) -> Option<Vec<
 /// A tenant (quorum) with isolated resources.
 #[derive(Debug, Clone)]
 pub struct Tenant {
+    /// Quorum identifier the tenant belongs to.
     pub quorum_id: String,
+    /// Maximum concurrent sessions.
     pub max_sessions: usize,
+    /// Currently active sessions.
     pub active_sessions: usize,
+    /// Request rate limit per minute.
     pub rate_limit_per_minute: u32,
+    /// Threshold schemes the tenant may use.
     pub allowed_schemes: Vec<String>,
 }
 
@@ -105,10 +115,12 @@ pub struct TenantManager {
 }
 
 impl TenantManager {
+    /// Create an empty tenant manager.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Register or replace a tenant, keyed by its `quorum_id`.
     pub fn register(&self, tenant: Tenant) {
         self.tenants
             .lock()
@@ -116,10 +128,12 @@ impl TenantManager {
             .insert(tenant.quorum_id.clone(), tenant);
     }
 
+    /// Look up a tenant by quorum id.
     pub fn get(&self, quorum_id: &str) -> Option<Tenant> {
         self.tenants.lock().unwrap().get(quorum_id).cloned()
     }
 
+    /// Whether the tenant has capacity for another concurrent session.
     pub fn can_create_session(&self, quorum_id: &str) -> bool {
         self.tenants
             .lock()
@@ -129,6 +143,7 @@ impl TenantManager {
             .unwrap_or(false)
     }
 
+    /// Reserve a session slot; returns `false` if the tenant is unknown or full.
     pub fn increment_sessions(&self, quorum_id: &str) -> bool {
         let mut tenants = self.tenants.lock().unwrap();
         if let Some(t) = tenants.get_mut(quorum_id) {
@@ -141,6 +156,7 @@ impl TenantManager {
         false
     }
 
+    /// Release a session slot (saturating at zero).
     pub fn decrement_sessions(&self, quorum_id: &str) {
         let mut tenants = self.tenants.lock().unwrap();
         if let Some(t) = tenants.get_mut(quorum_id) {
@@ -148,6 +164,7 @@ impl TenantManager {
         }
     }
 
+    /// Whether the tenant is allowed to use `scheme`.
     pub fn is_scheme_allowed(&self, quorum_id: &str, scheme: &str) -> bool {
         self.tenants
             .lock()
@@ -157,10 +174,12 @@ impl TenantManager {
             .unwrap_or(false)
     }
 
+    /// Number of registered tenants.
     pub fn tenant_count(&self) -> usize {
         self.tenants.lock().unwrap().len()
     }
 
+    /// Remove the tenant registered under `quorum_id`, if any.
     pub fn remove(&self, quorum_id: &str) {
         self.tenants.lock().unwrap().remove(quorum_id);
     }

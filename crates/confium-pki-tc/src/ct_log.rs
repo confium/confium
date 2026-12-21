@@ -24,37 +24,54 @@ pub struct CtEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CtSubmissionStatus {
+    /// Queued, not yet processed.
     Pending,
+    /// Log accepted the entry.
     Accepted,
-    Rejected { reason: String },
+    /// Log rejected the entry.
+    Rejected {
+        /// Why the log rejected the entry.
+        reason: String,
+    },
+    /// Log already holds this entry.
     AlreadyIncluded,
 }
 
 /// Result of a CT submission.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CtSubmissionResult {
+    /// The submitted entry.
     pub entry: CtEntry,
+    /// Outcome for the entry.
     pub status: CtSubmissionStatus,
+    /// Identifier of the CT log that processed it.
     pub log_id: String,
-    pub sct_hex: Option<String>, // Signed Certificate Timestamp
+    /// Hex-encoded Signed Certificate Timestamp, when issued.
+    pub sct_hex: Option<String>,
 }
 
 /// Configuration for a CT log.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CtLogConfig {
+    /// Log identifier.
     pub log_id: String,
+    /// Log submission endpoint URL.
     pub url: String,
+    /// Hex-encoded log public key.
     pub public_key_hex: String,
+    /// Maximum accepted entry size in bytes.
     pub max_entry_size: usize,
 }
 
 /// A CT log client (simplified, mock-friendly).
 pub struct CtClient {
+    /// Configuration of the CT log this client talks to.
     pub log: CtLogConfig,
     pending: std::sync::Mutex<Vec<CtEntry>>,
 }
 
 impl CtClient {
+    /// Create a client for `log`.
     pub fn new(log: CtLogConfig) -> Self {
         Self {
             log,
