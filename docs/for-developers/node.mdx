@@ -10,12 +10,12 @@ audience: developers
 
 ## Status
 
-**Tier 2** — skeleton. Full surface mirrors the WASM package; coverage in progress. For production use today, the WASM package (`confium/wasm`) is recommended.
+**Tier 2** — skeleton. Full surface mirrors the WASM package; coverage in progress. For production use today, the WASM package (`@confium/confium/wasm`) is recommended.
 
 ## Install
 
 ```sh
-npm install confium-node
+npm install @confium/confium-node
 ```
 
 Pre-compiled binaries ship for:
@@ -35,19 +35,19 @@ const result = sig.verify(Buffer.from('hello'));
 console.log('valid:', result.allVerified);
 ```
 
-## When to pick confium-node over confium/wasm
+## When to pick confium-node over @confium/confium/wasm
 
 | Use case | Pick |
 |----------|------|
-| Browser SPA | `confium/wasm` (WASM is universal) |
-| Cloudflare Workers / edge | `confium/wasm` (WASI build) |
+| Browser SPA | `@confium/confium/wasm` (WASM is universal) |
+| Cloudflare Workers / edge | `@confium/confium/wasm` (WASI build) |
 | Node.js backend, performance-critical | `confium-node` (native, ~2x faster than WASM) |
-| Node.js backend, simplicity first | `confium/wasm` (one package for browser + Node) |
-| Bun / Deno | `confium/wasm` |
+| Node.js backend, simplicity first | `@confium/confium/wasm` (one package for browser + Node) |
+| Bun / Deno | `@confium/confium/wasm` |
 
 ## Performance comparison
 
-| Operation | confium-node | confium/wasm |
+| Operation | confium-node | @confium/confium/wasm |
 |-----------|--------------|------------------------|
 | Composite verify (Ed25519 + P256) | ~0.1 ms | ~0.5 ms |
 | Cert chain verify | ~0.5 ms | ~1 ms |
@@ -57,10 +57,10 @@ For most server-side workloads the WASM performance is fine. Pick `confium-node`
 
 ## API parity
 
-`confium-node` mirrors `confium/wasm`'s API. Code that works with one should work with the other (just change the import).
+`confium-node` mirrors `@confium/confium/wasm`'s API. Code that works with one should work with the other (just change the import).
 
 ## See also
 
-- [npm: confium-node](https://www.npmjs.com/package/confium-node)
+- [npm: @confium/confium-node](https://www.npmjs.com/package/@confium/confium-node)
 - [TypeScript / WASM developer guide](./typescript.mdx)
 - [Cookbook](../cookbook/)

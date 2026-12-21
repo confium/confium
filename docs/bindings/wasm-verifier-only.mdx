@@ -5,7 +5,7 @@ description: Why the WASM package exposes verifiers but no signing, threshold, o
 
 # WASM binding — verifier-only by design
 
-The `confium/wasm` package targets `wasm32-unknown-unknown`
+The `@confium/confium/wasm` package targets `wasm32-unknown-unknown`
 and ships **verifiers only**. There is no threshold signing, no
 secret-key storage, no PKCS#11 / OpenSSL provider, no composite
 *signing* — every operation that handles a secret lives server-side.
@@ -58,7 +58,7 @@ The parity matrix marks all of these as ➖ (by design).
 Run a server. The Rust API (`confium-tc-*`, `confium-composite`,
 `confium-pki`) is the signing surface; expose it behind your own
 authenticated endpoint. The browser then verifies what the server
-produces via `confium/wasm`.
+produces via `@confium/confium/wasm`.
 
 This pattern — server signs, browser verifies — is the same one TLS
 uses. Browsers never hold the server's TLS private key; they verify

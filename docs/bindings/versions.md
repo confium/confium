@@ -8,5 +8,5 @@ Do not edit by hand; CI fails when this table is stale.
 | crates.io (Rust engine) | `0.10.15` | workspace `Cargo.toml` |
 | PyPI `confium` | `0.10.13.0` | `crates/confium-python/pyproject.toml` |
 | RubyGems `confium` | `sibling repo (confium-ruby)` | confium-ruby `lib/confium/version.rb` |
-| npm `confium/wasm` | `0.10.15 (derived at build/publish)` | wasm-pack, crate version = workspace |
-| npm `confium` | `0.10.15 (derived at build/publish)` | node-publish.yml, workspace version |
+| npm `@confium/confium/wasm` | `0.10.15 (derived at build/publish)` | wasm-pack, crate version = workspace |
+| npm `@confium/confium` | `0.10.15 (derived at build/publish)` | confium-ts release.yml, workspace version |
