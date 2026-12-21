@@ -1,6 +1,6 @@
 ---
 title: "Quickstart: verify in the browser"
-description: Verify a SIGNATIF trusted artifact in a browser or Node.js with confium-wasm — no phone-home, everything runs client-side.
+description: Verify a SIGNATIF trusted artifact in a browser or Node.js with confium/wasm — no phone-home, everything runs client-side.
 audience: devsecops
 ---
 
@@ -11,11 +11,11 @@ coverage report, classification, acceptance — against a trust anchor
 bundle your app ships or caches.
 
 ```sh
-npm install confium-wasm
+npm install confium
 ```
 
 ```js
-import init, { verifyTrustedArtifact } from "confium-wasm";
+import init, { verifyTrustedArtifact } from "confium/wasm";
 
 await init();
 
@@ -44,7 +44,7 @@ rejections return the `rejected` label. Build with
 `verify-signatif` for the tree-shaking profile:
 
 ```sh
-wasm-pack build crates/confium-wasm --target web --features verify-signatif
+wasm-pack build crates/confium/wasm --target web --features verify-signatif
 ```
 
 The verifier fleet covers Ed25519 and ECDSA-P256; threshold aggregate
