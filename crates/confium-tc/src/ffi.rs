@@ -48,8 +48,11 @@ pub enum FFITcSession {}
 /// party `i` has no network endpoint (in-process sessions).
 #[repr(C)]
 pub struct CFMTcPartyList {
+    /// Array of `count` NUL-terminated party identifier strings.
     pub party_ids: *const *const c_char,
+    /// Parallel array of `count` endpoint strings (entries may be NULL).
     pub transport_endpoints: *const *const c_char,
+    /// Number of parties in the roster.
     pub count: u32,
 }
 
@@ -57,18 +60,26 @@ pub struct CFMTcPartyList {
 /// broadcast.
 #[repr(C)]
 pub struct CFMTcMessage {
+    /// Sender's party identifier (NUL-terminated).
     pub from_party_id: *const c_char,
+    /// Recipient's party identifier (NUL-terminated), or NULL for broadcast.
     pub to_party_id: *const c_char,
+    /// Protocol round this message belongs to.
     pub round: u8,
+    /// Message body bytes.
     pub payload: *const u8,
+    /// Length of `payload` in bytes.
     pub payload_len: u32,
 }
 
 /// A party's share of a distributed secret, C view.
 #[repr(C)]
 pub struct CFMTcShare {
+    /// Scheme identifier (NUL-terminated).
     pub scheme: *const c_char,
+    /// Scheme-specific share bytes.
     pub bytes: *const u8,
+    /// Length of `bytes` in bytes.
     pub len: u32,
 }
 
@@ -77,7 +88,9 @@ pub struct CFMTcShare {
 /// frees the whole bundle with [`cfm_tc_messages_destroy`].
 #[repr(C)]
 pub struct CFMTcMessageArray {
+    /// Pointer to `count` outgoing messages.
     pub items: *mut CFMTcMessage,
+    /// Number of messages in the array.
     pub count: u32,
 }
 
