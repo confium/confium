@@ -91,6 +91,8 @@ members = [
     "crates/confium-verify-pqc",
     # HQC (FIPS 207) standard KEM support (issue #523).
     "crates/confium-hqc",
+    # The single user-facing crate: one add, use-case features (issue #543).
+    "crates/confium",
 ]
 exclude = [
     # The vendored NIST reference C in these crates does not compile
@@ -198,6 +200,9 @@ sqisign-sys = { path = "crates/sqisign-sys" }
 mayo-sys = { path = "crates/mayo-sys" }
 confium-verify-pqc = { path = "crates/confium-verify-pqc" }
 confium-hqc = { path = "crates/confium-hqc", version = "0.10.15" }
+confium-cbom = { path = "crates/confium-cbom", version = "0.10.15" }
+confium-conformance = { path = "crates/confium-conformance", version = "0.10.15" }
+confium-publish = { path = "crates/confium-publish", version = "0.10.15" }
 
 cc = "1"
 faest = { version = "0.3", default-features = false, features = ["std"] }

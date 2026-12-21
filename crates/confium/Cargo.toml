@@ -1,0 +1,288 @@
+[package]
+name = "confium"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Confium — multi-stakeholder threshold cryptography framework: the one crate to add, with use-case features"
+documentation = "https://docs.rs/confium"
+keywords = ["crypto", "threshold", "signatif", "transparency", "pki"]
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-api = { workspace = true }
+confium-attributes = { workspace = true, optional = true }
+confium-bp512 = { workspace = true, optional = true }
+confium-cbom = { workspace = true, optional = true }
+confium-ceremony = { workspace = true, optional = true }
+confium-composite = { workspace = true, optional = true }
+confium-composite-threshold = { workspace = true, optional = true }
+confium-conformance = { workspace = true, optional = true }
+confium-coordinator = { workspace = true, optional = true }
+confium_core = { package = "confium-core", path = "../confium-core", version = "0.10.15" }
+confium-crypto-vss = { workspace = true, optional = true }
+confium-crypto-zk = { workspace = true, optional = true }
+confium-daemon = { workspace = true, optional = true }
+confium-deployment = { workspace = true, optional = true }
+confium-hqc = { workspace = true, optional = true }
+confium-hybrid-kem = { workspace = true, optional = true }
+confium-jce-provider = { workspace = true, optional = true }
+confium-keyless = { workspace = true, optional = true }
+confium-macros = { workspace = true }
+confium-mock-plugin = { workspace = true, optional = true }
+confium-net = { workspace = true, optional = true }
+confium-net-noise = { workspace = true, optional = true }
+confium-net-quic = { workspace = true, optional = true }
+confium-net-tcp = { workspace = true, optional = true }
+confium-net-ws = { workspace = true, optional = true }
+confium-observability = { workspace = true, optional = true }
+confium-oidc = { workspace = true, optional = true }
+confium-openssl-provider = { workspace = true, optional = true }
+confium-patterns = { workspace = true, optional = true }
+confium-pkcs11-server = { workspace = true, optional = true }
+confium-pki = { workspace = true, optional = true }
+confium-pki-tc = { workspace = true, optional = true }
+confium-privacy = { workspace = true, optional = true }
+confium-publish = { workspace = true, optional = true }
+confium-registry = { workspace = true, optional = true }
+confium-ring = { workspace = true, optional = true }
+confium-sandbox-process = { workspace = true, optional = true }
+confium-sandbox-wasm = { workspace = true, optional = true }
+confium-signatif = { workspace = true, optional = true }
+confium-store = { workspace = true, optional = true }
+confium-store-cloud = { workspace = true, optional = true }
+confium-store-openpgp-card = { workspace = true, optional = true }
+confium-store-pkcs11 = { workspace = true, optional = true }
+confium-store-tpm = { workspace = true, optional = true }
+confium-tc = { workspace = true, optional = true }
+confium-tc-bls = { workspace = true, optional = true }
+confium-tc-cmp20 = { workspace = true, optional = true }
+confium-tc-core = { workspace = true, optional = true }
+confium-tc-ecdh = { workspace = true, optional = true }
+confium-tc-ecies-p256 = { workspace = true, optional = true }
+confium-tc-elgamal-p256 = { workspace = true, optional = true }
+confium-tc-fhe-bfv = { workspace = true, optional = true }
+confium-tc-frost-ed25519 = { workspace = true, optional = true }
+confium-tc-frost-ed448 = { workspace = true, optional = true }
+confium-tc-frost-ml-dsa-65 = { workspace = true, optional = true }
+confium-tc-frost-ml-dsa-87 = { workspace = true, optional = true }
+confium-tc-frost-p256 = { workspace = true, optional = true }
+confium-tc-frost-secp256k1 = { workspace = true, optional = true }
+confium-tc-gg18 = { workspace = true, optional = true }
+confium-tc-keys = { workspace = true, optional = true }
+confium-tc-mayo = { workspace = true, optional = true }
+confium-tc-ml-dsa = { workspace = true, optional = true }
+confium-tc-ml-kem = { workspace = true, optional = true }
+confium-tc-rsa = { workspace = true, optional = true }
+confium-tc-slh-dsa = { workspace = true, optional = true }
+confium-test-harness = { workspace = true, optional = true }
+confium-threshold = { workspace = true, optional = true }
+confium-tls-signer = { workspace = true, optional = true }
+confium-transparency = { workspace = true, optional = true }
+confium-verify = { workspace = true, optional = true }
+confium-verify-pqc = { workspace = true, optional = true }
+confium-verify-server = { workspace = true, optional = true }
+
+[features]
+default = ["full"]
+
+# Everything portable in one build: every use-case feature except the
+# research, platform-bound (store-tpm, store-cloud), wasmtime sandbox
+# and vendored-C on-ramp backends.
+full = [
+  "threshold",
+  "pki",
+  "adapters",
+  "transparency",
+  "signatif",
+  "keyless",
+  "verify",
+  "verify-pqc",
+  "store",
+  "store-pkcs11",
+  "store-openpgp-card",
+  "net",
+  "net-tcp",
+  "net-quic",
+  "net-ws",
+  "net-noise",
+  "services",
+  "crypto-vss",
+  "crypto-zk",
+  "privacy",
+  "patterns",
+  "observability",
+  "deployment",
+  "ceremony",
+  "cbom",
+  "registry",
+  "publish",
+  "conformance",
+  "testing",
+]
+threshold = [
+  "dep:confium-threshold",
+  "dep:confium-tc-core",
+  "dep:confium-tc",
+  "dep:confium-tc-keys",
+  "dep:confium-tc-cmp20",
+  "dep:confium-tc-gg18",
+  "dep:confium-tc-frost-ed25519",
+  "dep:confium-tc-frost-ed448",
+  "dep:confium-tc-frost-p256",
+  "dep:confium-tc-frost-secp256k1",
+  "dep:confium-tc-ecdh",
+  "dep:confium-tc-elgamal-p256",
+  "dep:confium-tc-rsa",
+  "dep:confium-tc-ml-kem",
+  "dep:confium-hybrid-kem",
+  "dep:confium-hqc",
+  "dep:confium-bp512",
+]
+
+# opt-in (not in `full`)
+research = [
+  "dep:confium-tc-ml-dsa",
+  "dep:confium-tc-frost-ml-dsa-65",
+  "dep:confium-tc-frost-ml-dsa-87",
+  "dep:confium-tc-slh-dsa",
+  "dep:confium-tc-mayo",
+  "dep:confium-tc-bls",
+  "dep:confium-tc-ecies-p256",
+  "dep:confium-tc-fhe-bfv",
+  "dep:confium-ring",
+]
+pki = [
+  "dep:confium-pki",
+  "dep:confium-composite",
+  "dep:confium-composite-threshold",
+  "dep:confium-pki-tc",
+  "dep:confium-attributes",
+]
+adapters = [
+  "dep:confium-pkcs11-server",
+  "dep:confium-openssl-provider",
+  "dep:confium-jce-provider",
+  "dep:confium-tls-signer",
+]
+transparency = [
+  "dep:confium-transparency",
+]
+signatif = [
+  "dep:confium-signatif",
+]
+keyless = [
+  "dep:confium-keyless",
+  "dep:confium-oidc",
+]
+verify = [
+  "dep:confium-verify",
+  "dep:confium-verify-server",
+]
+verify-pqc = [
+  "dep:confium-verify-pqc",
+  "confium-verify-pqc/faest",
+  "confium-verify-pqc/hawk",
+  "confium-verify-pqc/mqom",
+  "confium-verify-pqc/qruov",
+  "confium-verify-pqc/uov",
+  "confium-verify-pqc/fn-dsa",
+]
+store = [
+  "dep:confium-store",
+]
+store-pkcs11 = [
+  "dep:confium-store-pkcs11",
+]
+
+# opt-in (not in `full`)
+store-tpm = [
+  "dep:confium-store-tpm",
+]
+
+# opt-in (not in `full`)
+store-cloud = [
+  "dep:confium-store-cloud",
+]
+store-openpgp-card = [
+  "dep:confium-store-openpgp-card",
+]
+net = [
+  "dep:confium-net",
+]
+net-tcp = [
+  "dep:confium-net-tcp",
+]
+net-quic = [
+  "dep:confium-net-quic",
+]
+net-ws = [
+  "dep:confium-net-ws",
+]
+net-noise = [
+  "dep:confium-net-noise",
+]
+services = [
+  "dep:confium-coordinator",
+  "dep:confium-sandbox-process",
+  "dep:confium-daemon",
+]
+
+# opt-in (not in `full`)
+sandbox-wasm = [
+  "dep:confium-sandbox-wasm",
+]
+crypto-vss = [
+  "dep:confium-crypto-vss",
+]
+crypto-zk = [
+  "dep:confium-crypto-zk",
+]
+privacy = [
+  "dep:confium-privacy",
+]
+patterns = [
+  "dep:confium-patterns",
+]
+observability = [
+  "dep:confium-observability",
+]
+deployment = [
+  "dep:confium-deployment",
+]
+ceremony = [
+  "dep:confium-ceremony",
+]
+cbom = [
+  "dep:confium-cbom",
+]
+registry = [
+  "dep:confium-registry",
+]
+publish = [
+  "dep:confium-publish",
+]
+conformance = [
+  "dep:confium-conformance",
+]
+testing = [
+  "dep:confium-mock-plugin",
+  "dep:confium-test-harness",
+]
+
+# opt-in (not in `full`)
+onramp-c = [
+  "confium-verify-pqc/sqisign",
+  "confium-verify-pqc/mayo",
+]
