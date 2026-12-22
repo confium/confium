@@ -7,7 +7,7 @@
 //! See `TODO.roadmap/36-transparency-and-ots.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 mod client;
 mod proof;

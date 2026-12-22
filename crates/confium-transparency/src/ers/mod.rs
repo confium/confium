@@ -11,7 +11,7 @@
 //! See `TODO.roadmap/37-long-term-archival.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
