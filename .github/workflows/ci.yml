@@ -574,10 +574,12 @@ jobs:
         # drop this exclusion once a release publishes it.
         # TEMPORARY: confium (the user-facing umbrella crate) is new and has
         # no baseline yet; drop this exclusion once a release publishes it.
+        # confium-go-bridge is an unpublished staticlib (publish = false) with
+        # no library API surface; it is not semver-checked.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
           --exclude confium-store-tpm --exclude confium-tc --exclude confium-hqc
-          --exclude confium
+          --exclude confium --exclude confium-go-bridge
 
   # ============================================================================
   # Summary
