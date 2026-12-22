@@ -289,6 +289,12 @@ rand-v10 = { package = "rand", version = "0.10" }
 quadric-qruov = "0.2"
 # UOV on-ramp verify-only support (quadric-uov; rust-version 1.95).
 quadric-uov = "0.3"
+# SNOVA on-ramp verify-only support (snova 0.1.3; SHAKE + AES-128
+# public-seed sets). The `speed` execution mode is selected instead of
+# `constant_time`: snova 0.1.3's x86_64 constant-time kernel still pairs
+# `#[inline(always)]` with `#[target_feature]` (E0658), while the verify
+# path handles only public artifacts.
+snova = { version = "0.1.3", default-features = false, features = ["shake", "aes", "speed"] }
 ecdsa = "0.17"
 signature = "3"
 elliptic-curve = { version = "0.14", features = ["getrandom"] }

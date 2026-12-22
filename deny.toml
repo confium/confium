@@ -60,6 +60,14 @@ private = { ignore = true }
 name = "vgzzq"
 allow = ["bzip2-1.0.6"]
 
+# snova — SNOVA reference-compatible signature crate, the confium-verify-pqc
+# on-ramp verify backend for SNOVA. MulanPSL-2.0 is a permissive,
+# OSI-approved license; scoped to this one crate rather than the global
+# allowlist. Repository: https://atomgit.com/i18n-site/rs
+[[licenses.exceptions]]
+name = "snova"
+allow = ["MulanPSL-2.0"]
+
 [bans]
 # Warn on multiple versions of the same crate
 multiple-versions = "warn"
