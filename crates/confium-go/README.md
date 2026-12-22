@@ -65,7 +65,9 @@ Build the C bridge static library and place it in `lib/`:
 ```sh
 cargo build -p confium-go-bridge --release
 mkdir -p crates/confium-go/lib
-cp target/release/libconfium_go.a crates/confium-go/lib/
+# Go's linker rejects the LLVM bitcode sections in Rust staticlibs
+llvm-objcopy --remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline \
+  target/release/libconfium_go.a crates/confium-go/lib/libconfium_go.a
 ```
 
 Then use the package normally — the `cgo` directive in `confium.go`
