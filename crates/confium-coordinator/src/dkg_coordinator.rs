@@ -14,6 +14,7 @@ use std::collections::HashMap;
 /// A DKG contribution from one party.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DkgContribution {
+    /// Index of the contributing party.
     pub party_idx: u32,
     /// Shamir share for each other party.
     pub shares: HashMap<u32, String>,
@@ -24,12 +25,16 @@ pub struct DkgContribution {
 /// DKG session state.
 #[derive(Debug)]
 pub struct DkgSession {
+    /// Threshold T of the DKG.
     pub threshold: u32,
+    /// Number of parties N.
     pub party_count: u32,
+    /// Contributions received so far, keyed by party index.
     pub contributions: HashMap<u32, DkgContribution>,
 }
 
 impl DkgSession {
+    /// Create a DKG session for `threshold`-of-`party_count`.
     pub fn new(threshold: u32, party_count: u32) -> Self {
         Self {
             threshold,
@@ -38,6 +43,7 @@ impl DkgSession {
         }
     }
 
+    /// Validate and record a party's contribution.
     pub fn submit(&mut self, contrib: DkgContribution) -> Result<(), String> {
         if contrib.party_idx == 0 || contrib.party_idx > self.party_count {
             return Err("invalid party index".into());
@@ -49,14 +55,17 @@ impl DkgSession {
         Ok(())
     }
 
+    /// Whether every party has contributed.
     pub fn is_complete(&self) -> bool {
         self.contributions.len() == self.party_count as usize
     }
 
+    /// Number of contributions received.
     pub fn contribution_count(&self) -> usize {
         self.contributions.len()
     }
 
+    /// Party indices that have not yet contributed.
     pub fn missing_parties(&self) -> Vec<u32> {
         (1..=self.party_count)
             .filter(|i| !self.contributions.contains_key(i))

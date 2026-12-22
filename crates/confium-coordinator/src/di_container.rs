@@ -13,6 +13,7 @@ pub struct Container {
 }
 
 impl Container {
+    /// Create an empty container.
     pub fn new() -> Self {
         Self {
             providers: HashMap::new(),

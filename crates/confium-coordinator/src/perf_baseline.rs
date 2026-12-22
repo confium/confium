@@ -7,28 +7,41 @@ use std::path::Path;
 /// A performance measurement.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BenchmarkResult {
+    /// Benchmark name.
     pub name: String,
+    /// Mean duration in nanoseconds.
     pub mean_ns: f64,
+    /// Median duration in nanoseconds.
     pub median_ns: f64,
+    /// Standard deviation in nanoseconds.
     pub stddev_ns: f64,
+    /// Number of samples measured.
     pub samples: usize,
 }
 
 /// A baseline — a set of benchmark results at a point in time.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Baseline {
+    /// Baseline name.
     pub name: String,
+    /// Time the baseline was created.
     pub created_at: jiff::Timestamp,
+    /// Benchmark results captured in the baseline.
     pub results: Vec<BenchmarkResult>,
 }
 
 /// Comparison result between a measurement and a baseline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Comparison {
+    /// Benchmark name.
     pub name: String,
+    /// Baseline duration in nanoseconds.
     pub baseline_ns: f64,
+    /// Current duration in nanoseconds.
     pub current_ns: f64,
+    /// Percentage change from baseline to current.
     pub change_pct: f64,
+    /// Whether the change is classified as a regression.
     pub regression: bool,
 }
 

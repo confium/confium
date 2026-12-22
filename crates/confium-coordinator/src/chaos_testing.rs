@@ -48,13 +48,18 @@ pub struct ChaosTester {
 }
 
 #[derive(Debug, Clone)]
+/// Record of one injected failure.
 pub struct ChaosInjection {
+    /// Operation the failure was injected on.
     pub operation: String,
+    /// Failure mode chosen for the injection.
     pub mode: FailureMode,
+    /// Time the failure was injected.
     pub timestamp: jiff::Timestamp,
 }
 
 impl ChaosTester {
+    /// Create a tester with the given chaos configuration.
     pub fn new(config: ChaosConfig) -> Self {
         Self {
             config,

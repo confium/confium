@@ -43,7 +43,9 @@ pub struct PluginDependency {
 /// Validation result for a manifest.
 #[derive(Debug)]
 pub struct ManifestValidation {
+    /// Whether the manifest passed validation.
     pub valid: bool,
+    /// Validation errors, if any.
     pub errors: Vec<String>,
 }
 

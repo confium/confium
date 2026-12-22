@@ -4,12 +4,17 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// State of a circuit breaker.
 pub enum CircuitState {
+    /// Requests flow normally.
     Closed,
+    /// Requests are rejected after repeated failures.
     Open,
+    /// Probing whether the downstream has recovered.
     HalfOpen,
 }
 
+/// Tracks failures and trips open to fail fast on a failing downstream.
 pub struct CircuitBreaker {
     state: std::sync::Mutex<CircuitState>,
     failure_count: AtomicU32,
@@ -21,6 +26,7 @@ pub struct CircuitBreaker {
 }
 
 impl CircuitBreaker {
+    /// Create a breaker opening after `failure_threshold` failures and closing after `success_threshold` half-open successes, retrying after `timeout`.
     pub fn new(failure_threshold: u32, success_threshold: u32, timeout: Duration) -> Self {
         Self {
             state: std::sync::Mutex::new(CircuitState::Closed),
@@ -33,6 +39,7 @@ impl CircuitBreaker {
         }
     }
 
+    /// Current state, promoting an expired open circuit to half-open.
     pub fn state(&self) -> CircuitState {
         let state = *self.state.lock().unwrap();
         match state {
@@ -48,6 +55,7 @@ impl CircuitBreaker {
         }
     }
 
+    /// Whether a request may proceed in the current state.
     pub fn allow_request(&self) -> bool {
         match self.state() {
             CircuitState::Closed => true,
@@ -56,6 +64,7 @@ impl CircuitBreaker {
         }
     }
 
+    /// Record a successful call, closing a half-open circuit after enough successes.
     pub fn record_success(&self) {
         let observed = self.state();
         let mut state = self.state.lock().unwrap();
@@ -75,6 +84,7 @@ impl CircuitBreaker {
         }
     }
 
+    /// Record a failed call, opening the circuit at the threshold.
     pub fn record_failure(&self) {
         let mut state = self.state.lock().unwrap();
         *self.last_failure.lock().unwrap() = Some(Instant::now());
@@ -93,6 +103,7 @@ impl CircuitBreaker {
         }
     }
 
+    /// Return the breaker to the closed state with counters cleared.
     pub fn reset(&self) {
         *self.state.lock().unwrap() = CircuitState::Closed;
         self.failure_count.store(0, Ordering::SeqCst);

@@ -8,27 +8,44 @@ use std::sync::Mutex;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SessionEvent {
+    /// A session was created.
     Created {
+        /// Session identifier.
         session_id: String,
+        /// Threshold T.
         threshold: u32,
+        /// Number of parties N.
         party_count: u32,
     },
+    /// A signer submitted its commitment.
     CommitmentSubmitted {
+        /// Session identifier.
         session_id: String,
+        /// Identifier of the signer.
         signer_id: String,
     },
+    /// A signer submitted its share.
     ShareSubmitted {
+        /// Session identifier.
         session_id: String,
+        /// Identifier of the signer.
         signer_id: String,
     },
+    /// The session produced its final signature.
     Completed {
+        /// Session identifier.
         session_id: String,
     },
+    /// The session expired before completing.
     Expired {
+        /// Session identifier.
         session_id: String,
     },
+    /// The session was aborted.
     Aborted {
+        /// Session identifier.
         session_id: String,
+        /// Reason the session was aborted.
         reason: String,
     },
 }
@@ -36,19 +53,28 @@ pub enum SessionEvent {
 /// An event log entry with metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EventEntry {
+    /// Monotonically increasing sequence number.
     pub sequence: u64,
+    /// Time the event was appended.
     pub timestamp: Timestamp,
+    /// The session event.
     pub event: SessionEvent,
 }
 
 /// Event-sourced session state projected from events.
 #[derive(Debug, Clone, Default)]
 pub struct SessionProjection {
+    /// Session identifier.
     pub session_id: String,
+    /// Current projected session state.
     pub state: String,
+    /// Threshold T.
     pub threshold: u32,
+    /// Number of parties N.
     pub party_count: u32,
+    /// Commitments submitted so far.
     pub commitments: Vec<String>,
+    /// Shares submitted so far.
     pub shares: Vec<String>,
 }
 
@@ -60,10 +86,12 @@ pub struct EventStore {
 }
 
 impl EventStore {
+    /// Create an empty event store.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Append an event and return its sequence number.
     pub fn append(&self, event: SessionEvent) -> u64 {
         let seq = {
             let mut next = self.next_seq.lock().unwrap();
@@ -79,10 +107,12 @@ impl EventStore {
         seq
     }
 
+    /// Snapshot of all stored events.
     pub fn all_events(&self) -> Vec<EventEntry> {
         self.events.lock().unwrap().clone()
     }
 
+    /// Events belonging to `session_id` in sequence order.
     pub fn events_for_session(&self, session_id: &str) -> Vec<EventEntry> {
         self.events
             .lock()
@@ -93,6 +123,7 @@ impl EventStore {
             .collect()
     }
 
+    /// Project the current state of `session_id` from its events.
     pub fn project_session(&self, session_id: &str) -> Option<SessionProjection> {
         let events = self.events_for_session(session_id);
         if events.is_empty() {
@@ -108,6 +139,7 @@ impl EventStore {
         Some(proj)
     }
 
+    /// Project the state of every session in the log.
     pub fn project_all(&self) -> Vec<SessionProjection> {
         let session_ids: std::collections::HashSet<String> = self
             .events
@@ -122,10 +154,12 @@ impl EventStore {
             .collect()
     }
 
+    /// Number of events stored.
     pub fn event_count(&self) -> usize {
         self.events.lock().unwrap().len()
     }
 
+    /// Replay the log to rebuild projections.
     pub fn replay(&self) {
         // Events are already in the log; projection reads them
         let _ = self.all_events();
