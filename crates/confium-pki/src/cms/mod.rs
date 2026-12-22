@@ -7,7 +7,7 @@
 //! See `TODO.roadmap/32-cert-delegation-cms-xmldsig.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 mod der_encode;
 mod envelope;
