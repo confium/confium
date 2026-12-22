@@ -3,7 +3,7 @@
 //! This crate provides the irreducible primitives that threshold scheme
 //! plugins (CMP20, FROST, GG18) compile against.
 
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![allow(rustdoc::broken_intra_doc_links)]
 #![allow(rustdoc::bare_urls)]
