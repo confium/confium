@@ -30,6 +30,7 @@ pub struct CheckpointManager {
 }
 
 impl CheckpointManager {
+    /// Create a checkpoint manager with `config`.
     pub fn new(config: CheckpointConfig) -> Self {
         Self {
             config,

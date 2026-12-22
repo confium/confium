@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 #![allow(dead_code)]
-#![allow(missing_docs)]
+#![warn(missing_docs)]
 
 mod config;
 mod daemon;

@@ -8,13 +8,19 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum AdminRequest {
     /// Force-expire a specific session.
-    ForceExpireSession { session_id: String },
+    ForceExpireSession {
+        /// Session to force-expire.
+        session_id: String,
+    },
     /// Drain: stop accepting new sessions, let active ones complete.
     Drain,
     /// List all sessions with their states.
     ListSessions,
     /// Purge all sessions for a quorum.
-    PurgeQuorum { quorum_id: String },
+    PurgeQuorum {
+        /// Quorum whose sessions should be purged.
+        quorum_id: String,
+    },
     /// Get diagnostics report.
     GetDiagnostics,
 }
@@ -24,28 +30,56 @@ pub enum AdminRequest {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum AdminResponse {
     /// Operation succeeded.
-    Ok { message: String },
+    Ok {
+        /// Human-readable confirmation message.
+        message: String,
+    },
     /// Session was expired.
-    SessionExpired { session_id: String },
+    SessionExpired {
+        /// Session that was expired.
+        session_id: String,
+    },
     /// Drain initiated.
-    Draining { active_sessions: usize },
+    Draining {
+        /// Number of sessions still active while draining.
+        active_sessions: usize,
+    },
     /// Session list.
-    SessionList { sessions: Vec<SessionSummary> },
+    SessionList {
+        /// Summaries of the listed sessions.
+        sessions: Vec<SessionSummary>,
+    },
     /// Quorum purged.
-    QuorumPurged { quorum_id: String, count: usize },
+    QuorumPurged {
+        /// Quorum that was purged.
+        quorum_id: String,
+        /// Number of sessions purged.
+        count: usize,
+    },
     /// Diagnostics report.
-    Diagnostics { report_json: String },
+    Diagnostics {
+        /// JSON-encoded diagnostics report.
+        report_json: String,
+    },
     /// Error.
-    Error { message: String },
+    Error {
+        /// Error message.
+        message: String,
+    },
 }
 
 /// Summary of a session for admin listing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionSummary {
+    /// Session identifier.
     pub session_id: String,
+    /// Current session state.
     pub state: String,
+    /// Threshold T.
     pub threshold: u32,
+    /// Number of commitments received.
     pub commitments: usize,
+    /// Number of shares received.
     pub shares: usize,
 }
 
@@ -53,8 +87,10 @@ pub struct SessionSummary {
 #[derive(Debug, thiserror::Error)]
 pub enum AdminError {
     #[error("session not found: {0}")]
+    /// Session with the given id was not found.
     SessionNotFound(String),
     #[error("operation not permitted")]
+    /// The requester lacks admin privileges.
     NotPermitted,
 }
 
