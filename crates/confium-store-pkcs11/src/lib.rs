@@ -30,12 +30,17 @@
 //!
 //! # Status
 //!
-//! This is a skeleton crate. The factory loads and initializes the
-//! PKCS#11 module, resolves the configured slot, and opens a logged-in
-//! R/W session. The actual HSM object operations (`put_secret`,
-//! `get_secret`, …) return
-//! [`confium_store::error::Error::NotImplemented`]. Filling them in is
-//! tracked in `TODO.roadmap/18-hardware-keystore-backends.md`.
+//! The factory loads and initializes the PKCS#11 module, resolves the
+//! configured slot, and opens a logged-in R/W session. Against that
+//! session: `sign` signs with the token-held private key labelled
+//! `key_id`; `get_secret` returns the private key's PKCS#11 object
+//! handle (an opaque `*mut c_void` — no raw key bytes leave the token);
+//! `enumerate` lists the token's private / public key objects with
+//! their labels. `put_secret`, `put_public` and `get_public` return
+//! [`confium_store::error::Error::NotImplemented`]: an opaque keyfmt
+//! handle has no exportable byte representation, and token keys are
+//! provisioned in the token itself. See
+//! `TODO.roadmap/18-hardware-keystore-backends.md`.
 //!
 //! # Tests
 //!
