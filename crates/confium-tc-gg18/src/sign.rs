@@ -353,32 +353,11 @@ fn hash_to_scalar(message: &[u8]) -> Scalar {
 }
 
 fn normalize_s_low(s: Scalar) -> Scalar {
-    use crypto_bigint::Limb;
-    use elliptic_curve::Curve;
-    use p256::NistP256;
-    let n_u = <NistP256 as Curve>::ORDER.get();
-    let half = n_u >> 1usize;
-    let s_u = decode_scalar_to_uint(s);
-    if s_u > half {
-        let (s_prime, _) = n_u.borrowing_sub(&s_u, Limb::ZERO);
-        let be = s_prime.to_be_bytes();
-        let src: &[u8] = be.as_slice();
-        let mut bytes = [0u8; 32];
-        let off = src.len().saturating_sub(32);
-        let take = src.len() - off;
-        bytes[..take].copy_from_slice(&src[off..]);
-        let fb: p256::FieldBytes = bytes.into();
-        Option::from(Scalar::from_repr(fb)).unwrap_or(s)
-    } else {
-        s
-    }
-}
-
-fn decode_scalar_to_uint(s: Scalar) -> p256::U256 {
-    use elliptic_curve::Curve;
-    use p256::NistP256;
-    let bytes = s.to_bytes();
-    <NistP256 as Curve>::Uint::from_be_slice(bytes.as_slice())
+    use elliptic_curve::scalar::IsHigh;
+    // Branch-free: high is 0 or 1, so s - high * (2s) equals s when s is
+    // in the low half and -s when it is in the high half.
+    let high = u64::from(s.is_high().unwrap_u8());
+    s - Scalar::from(high) * (s + s)
 }
 
 fn decode_affine(bytes: &[u8]) -> Result<AffinePoint> {
@@ -392,4 +371,28 @@ fn decode_affine(bytes: &[u8]) -> Result<AffinePoint> {
         .ok_or_else(|| scheme_error(Gg18ErrorCode::BAD_ROUND_MESSAGE))?;
     let _ = pt.x();
     Ok(pt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_s_low_is_low_and_idempotent() {
+        use elliptic_curve::Field;
+        use elliptic_curve::rand_core::UnwrapErr;
+        use elliptic_curve::scalar::IsHigh;
+        use getrandom::SysRng;
+        let one = Scalar::ONE;
+        let neg_one = -one;
+        assert_eq!(normalize_s_low(one), one);
+        assert_eq!(normalize_s_low(neg_one), one);
+        for _ in 0..8 {
+            let s = Scalar::random(&mut UnwrapErr(SysRng));
+            let n = normalize_s_low(s);
+            assert!(!bool::from(n.is_high()));
+            assert_eq!(normalize_s_low(n), n);
+            assert!(n == s || n == -s);
+        }
+    }
 }
