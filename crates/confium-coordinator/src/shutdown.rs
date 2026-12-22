@@ -74,6 +74,8 @@ impl ShutdownSignal {
         }
     }
 
+    /// Non-Unix no-op variant of [`Self::install`]; callers must call
+    /// `trigger()` manually.
     #[cfg(not(unix))]
     pub fn install(&self, _drain_timeout: Duration) {}
 
