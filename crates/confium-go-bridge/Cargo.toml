@@ -1,0 +1,23 @@
+[package]
+name = "confium-go-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories = ["cryptography", "authentication"]
+keywords = ["crypto", "threshold", "go", "cgo", "confium"]
+description = "C ABI bridge static library for the Confium Go bindings"
+publish = false
+
+[lib]
+name = "confium_go"
+crate-type = ["staticlib"]
+
+[dependencies]
+confium-tc-cmp20 = { workspace = true }
+confium-tc-gg18 = { workspace = true }
+confium-tc-core = { workspace = true }
+p256 = { workspace = true }

@@ -82,6 +82,7 @@ members = [
     "crates/confium-operator",
     "crates/confium-oidc",
     "crates/confium-node",
+    "crates/confium-go-bridge",
     "crates/confium-fuzz",
     # Product facade crates (Layer 3 entry points).
     "crates/confium-threshold",

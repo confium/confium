@@ -8,16 +8,11 @@ cryptography framework. Opens Confium to the cloud-native ecosystem
 — Kubernetes operators, Terraform providers, Docker plugins, and
 every CNCF project are written in Go.
 
-## Status: scaffold
+## Status: implemented
 
-This package is a **scaffold** — the Go API surface and cgo
-plumbing are defined, but the C bridge that translates Go calls into
-Rust calls (via `extern "C"` shims in `crates/confium-go-bridge/`)
-is not yet implemented. The scaffold lets Go consumers design
-integrations against a stable API before the bridge ships.
-
-When the bridge lands (tracked as TODO 098), every Go program that
-imports this package will get a working binding with no API changes.
+The Go API is backed by the C bridge in `crates/confium-go-bridge`
+(static library `libconfium_go.a`), whose `extern "C"` shims call the
+Rust `confium-tc-cmp20` and `confium-tc-gg18` crates directly.
 
 ## Why Go?
 
@@ -63,15 +58,22 @@ binding load in any other. See
 [`ShareFile`](https://github.com/confium/confium-ruby/blob/main/lib/confium/tc/share_file.rb)
 for the JSON envelope.
 
-## Build (when the bridge ships)
+## Build
+
+Build the C bridge static library and place it in `lib/`:
 
 ```sh
-go get github.com/confium/confium-go
+cargo build -p confium-go-bridge --release
+mkdir -p crates/confium-go/lib
+cp target/release/libconfium_go.a crates/confium-go/lib/
 ```
 
-The package ships with a `cgo` build directive that handles the
-linking automatically. Pre-built static libraries for Linux x86_64,
-macOS arm64, and Windows x86_64 are bundled in `lib/`.
+Then use the package normally — the `cgo` directive in `confium.go`
+links against `lib/libconfium_go.a`:
+
+```sh
+go test ./...
+```
 
 ## License
 
