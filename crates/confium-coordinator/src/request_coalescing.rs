@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+/// Coalesces concurrent identical requests so only one executes.
 pub struct RequestCoalescer<T: Clone + Send + Sync + 'static> {
     pending: Mutex<HashMap<String, CoalescedRequest<T>>>,
 }
@@ -13,12 +14,14 @@ struct CoalescedRequest<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> RequestCoalescer<T> {
+    /// Create an empty coalescer.
     pub fn new() -> Self {
         Self {
             pending: Mutex::new(HashMap::new()),
         }
     }
 
+    /// Register a caller for `key`; returns `true` when the caller should execute the request.
     pub fn begin(&self, key: &str) -> bool {
         let mut pending = self.pending.lock().unwrap();
         if let Some(req) = pending.get_mut(key) {
@@ -36,6 +39,7 @@ impl<T: Clone + Send + Sync + 'static> RequestCoalescer<T> {
         }
     }
 
+    /// Publish `result` for `key` to waiting callers.
     pub fn complete(&self, key: &str, result: T) {
         let mut pending = self.pending.lock().unwrap();
         if let Some(req) = pending.get_mut(key) {
@@ -43,6 +47,7 @@ impl<T: Clone + Send + Sync + 'static> RequestCoalescer<T> {
         }
     }
 
+    /// Take the published result for `key`, if any.
     pub fn collect_result(&self, key: &str) -> Option<T> {
         let mut pending = self.pending.lock().unwrap();
         if let Some(req) = pending.get_mut(key)
@@ -57,10 +62,12 @@ impl<T: Clone + Send + Sync + 'static> RequestCoalescer<T> {
         None
     }
 
+    /// Number of pending request keys.
     pub fn pending_count(&self) -> usize {
         self.pending.lock().unwrap().len()
     }
 
+    /// Number of callers currently waiting on `key`.
     pub fn waiters_for(&self, key: &str) -> usize {
         self.pending
             .lock()

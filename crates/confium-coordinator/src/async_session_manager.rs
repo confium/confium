@@ -99,7 +99,9 @@ impl AsyncSessionManager {
 
 /// Async session info: non-blocking query.
 pub struct AsyncSessionInfo {
+    /// Session identifier.
     pub session_id: SessionId,
+    /// Current session state.
     pub state: SessionState,
 }
 
@@ -110,10 +112,12 @@ pub struct PendingOpsTracker {
 }
 
 impl PendingOpsTracker {
+    /// Create an empty tracker.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Record a pending operation for `session_id`.
     pub fn record_op(&mut self, session_id: &str, op: &str) {
         self.pending
             .entry(session_id.into())
@@ -121,14 +125,17 @@ impl PendingOpsTracker {
             .push(op.into());
     }
 
+    /// Pending operations recorded for `session_id`.
     pub fn pending_ops(&self, session_id: &str) -> Vec<String> {
         self.pending.get(session_id).cloned().unwrap_or_default()
     }
 
+    /// Remove all pending operations for `session_id`.
     pub fn clear_session(&mut self, session_id: &str) {
         self.pending.remove(session_id);
     }
 
+    /// Total number of pending operations across all sessions.
     pub fn total_pending(&self) -> usize {
         self.pending.values().map(|v| v.len()).sum()
     }

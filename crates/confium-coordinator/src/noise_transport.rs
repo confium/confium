@@ -13,6 +13,7 @@ type HmacSha256 = Hmac<Sha256>;
 /// A Noise transport message (encrypted or handshake).
 #[derive(Debug, Clone)]
 pub struct NoiseMessage {
+    /// Encrypted message payload.
     pub ciphertext: Vec<u8>,
 }
 

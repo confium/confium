@@ -14,11 +14,7 @@
 //! - DKG coordination, share refresh
 
 #![deny(unsafe_code)]
-// The coordinator is internal infrastructure with 40+ modules extracted
-// from confium-tc. Most struct fields and methods need doc comments;
-// that's a dedicated effort tracked separately. Allow for now so the
-// crate compiles cleanly.
-#![allow(missing_docs)]
+#![warn(missing_docs)]
 // Many coordinator types are wired up incrementally — pub fields and
 // helpers exist for the next round of integration. Allow dead_code at
 // the crate level rather than annotating each item.

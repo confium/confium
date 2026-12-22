@@ -22,13 +22,18 @@ pub struct RefreshContribution {
 /// A refresh session.
 #[derive(Debug)]
 pub struct RefreshSession {
+    /// Identifier of the refresh session.
     pub session_id: String,
+    /// Threshold T.
     pub threshold: u32,
+    /// Number of parties N.
     pub party_count: u32,
+    /// Refresh contributions received so far, keyed by party index.
     pub contributions: HashMap<u32, RefreshContribution>,
 }
 
 impl RefreshSession {
+    /// Create a refresh session with no contributions.
     pub fn new(session_id: &str, threshold: u32, party_count: u32) -> Self {
         Self {
             session_id: session_id.into(),

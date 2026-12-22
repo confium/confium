@@ -14,12 +14,14 @@ use std::time::{Duration, Instant};
 
 // === Connection Pool ===
 
+/// Bounded per-host pool of reusable connections.
 pub struct ConnectionPool {
     pools: Mutex<HashMap<String, Vec<PooledConn>>>,
     max_per_host: usize,
     idle_timeout: Duration,
 }
 
+/// A connection managed by [`ConnectionPool`].
 pub struct PooledConn {
     host: String,
     created_at: Instant,
@@ -27,6 +29,7 @@ pub struct PooledConn {
 }
 
 impl ConnectionPool {
+    /// Create a pool holding at most `max_per_host` idle connections per host, expiring after `idle_timeout`.
     pub fn new(max_per_host: usize, idle_timeout: Duration) -> Self {
         Self {
             pools: Mutex::new(HashMap::new()),
@@ -35,6 +38,7 @@ impl ConnectionPool {
         }
     }
 
+    /// Take a healthy, non-stale idle connection for `host`, if one exists.
     pub fn acquire(&self, host: &str) -> Option<PooledConn> {
         let mut pools = self.pools.lock().unwrap();
         let pool = pools.entry(host.into()).or_default();
@@ -44,6 +48,7 @@ impl ConnectionPool {
         Some(pool.remove(pos))
     }
 
+    /// Return a connection to the pool unless the host's pool is full.
     pub fn release(&self, conn: PooledConn) {
         let mut pools = self.pools.lock().unwrap();
         let pool = pools.entry(conn.host.clone()).or_default();
@@ -52,6 +57,7 @@ impl ConnectionPool {
         }
     }
 
+    /// Create a fresh healthy connection for `host`.
     pub fn create(&self, host: &str) -> PooledConn {
         PooledConn {
             host: host.into(),
@@ -60,6 +66,7 @@ impl ConnectionPool {
         }
     }
 
+    /// Number of idle connections pooled for `host`.
     pub fn idle_count(&self, host: &str) -> usize {
         self.pools
             .lock()
@@ -69,6 +76,7 @@ impl ConnectionPool {
             .unwrap_or(0)
     }
 
+    /// Drop idle connections older than the idle timeout; returns the number evicted.
     pub fn evict_stale(&self) -> usize {
         let mut pools = self.pools.lock().unwrap();
         let mut evicted = 0;
@@ -84,19 +92,26 @@ impl ConnectionPool {
 // === Health-Check Load Balancer ===
 
 #[derive(Debug, Clone)]
+/// A backend target registered with a load balancer.
 pub struct Backend {
+    /// Backend identifier.
     pub id: String,
+    /// Network address of the backend.
     pub address: String,
+    /// Health score reported for the backend.
     pub health_score: u32,
+    /// Whether the backend is currently healthy.
     pub healthy: bool,
 }
 
+/// Round-robin load balancer that only selects healthy backends.
 pub struct HealthLoadBalancer {
     backends: Mutex<Vec<Backend>>,
     current: AtomicU32,
 }
 
 impl HealthLoadBalancer {
+    /// Create a balancer over the given backends.
     pub fn new(backends: Vec<Backend>) -> Self {
         Self {
             backends: Mutex::new(backends),
@@ -104,6 +119,7 @@ impl HealthLoadBalancer {
         }
     }
 
+    /// Select the next healthy backend round-robin, if any is healthy.
     pub fn select(&self) -> Option<Backend> {
         let backends = self.backends.lock().unwrap();
         let healthy: Vec<&Backend> = backends.iter().filter(|b| b.healthy).collect();
@@ -119,6 +135,7 @@ impl HealthLoadBalancer {
         Some(healthy[idx].clone())
     }
 
+    /// Update the health score and health flag of backend `id`.
     pub fn update_health(&self, id: &str, score: u32, healthy: bool) {
         let mut backends = self.backends.lock().unwrap();
         if let Some(b) = backends.iter_mut().find(|b| b.id == id) {
@@ -127,6 +144,7 @@ impl HealthLoadBalancer {
         }
     }
 
+    /// Number of healthy backends.
     pub fn healthy_count(&self) -> usize {
         self.backends
             .lock()
@@ -136,6 +154,7 @@ impl HealthLoadBalancer {
             .count()
     }
 
+    /// Total number of backends.
     pub fn total_count(&self) -> usize {
         self.backends.lock().unwrap().len()
     }
@@ -143,12 +162,17 @@ impl HealthLoadBalancer {
 
 // === Retry with Jitter ===
 
+/// Jitter strategy applied to exponential retry backoff.
 pub enum JitterStrategy {
+    /// Delay uniformly random in `[0, exponential]`.
     Full,
+    /// Half the exponential delay plus a uniform random `[0, half)`.
     Equal,
+    /// Uniformly random delay in `[0, max_delay]`.
     Decorrelated,
 }
 
+/// Compute the exponential backoff delay for `attempt` with the given jitter strategy.
 pub fn backoff_with_jitter(
     attempt: u32,
     base_delay: Duration,
@@ -176,12 +200,14 @@ pub fn backoff_with_jitter(
 
 // === Graceful Degradation ===
 
+/// Cache serving fresh values, or stale values for graceful degradation.
 pub struct DegradationCache<T: Clone> {
     cache: Mutex<HashMap<String, (T, Instant)>>,
     max_stale: Duration,
 }
 
 impl<T: Clone> DegradationCache<T> {
+    /// Create a cache whose entries go stale after `max_stale`.
     pub fn new(max_stale: Duration) -> Self {
         Self {
             cache: Mutex::new(HashMap::new()),
@@ -189,6 +215,7 @@ impl<T: Clone> DegradationCache<T> {
         }
     }
 
+    /// Insert or refresh `value` under `key`.
     pub fn store(&self, key: &str, value: T) {
         self.cache
             .lock()
@@ -196,6 +223,7 @@ impl<T: Clone> DegradationCache<T> {
             .insert(key.into(), (value, Instant::now()));
     }
 
+    /// Fresh value for `key`, or `None` when missing or stale.
     pub fn get_fresh(&self, key: &str) -> Option<T> {
         let cache = self.cache.lock().unwrap();
         cache
@@ -204,10 +232,12 @@ impl<T: Clone> DegradationCache<T> {
             .map(|(v, _)| v.clone())
     }
 
+    /// Most recent value for `key` regardless of freshness.
     pub fn get_stale(&self, key: &str) -> Option<T> {
         self.cache.lock().unwrap().get(key).map(|(v, _)| v.clone())
     }
 
+    /// Whether `key` is missing or older than `max_stale`.
     pub fn is_stale(&self, key: &str) -> bool {
         let cache = self.cache.lock().unwrap();
         cache
@@ -216,10 +246,12 @@ impl<T: Clone> DegradationCache<T> {
             .unwrap_or(true)
     }
 
+    /// Number of cached entries.
     pub fn entry_count(&self) -> usize {
         self.cache.lock().unwrap().len()
     }
 
+    /// Drop stale entries; returns the number removed.
     pub fn evict_stale(&self) -> usize {
         let mut cache = self.cache.lock().unwrap();
         let before = cache.len();
@@ -231,23 +263,30 @@ impl<T: Clone> DegradationCache<T> {
 // === WebSocket Coordinator ===
 
 #[derive(Debug, Clone)]
+/// Subscription state for one WebSocket session.
 pub struct WsSession {
+    /// Session identifier.
     pub session_id: String,
+    /// Client identifiers subscribed to the session.
     pub subscribers: Vec<String>,
+    /// Time the session was last updated.
     pub last_update: jiff::Timestamp,
 }
 
+/// Tracks WebSocket subscribers per session.
 pub struct WsCoordinator {
     sessions: Mutex<HashMap<String, WsSession>>,
 }
 
 impl WsCoordinator {
+    /// Create a coordinator with no sessions.
     pub fn new() -> Self {
         Self {
             sessions: Mutex::new(HashMap::new()),
         }
     }
 
+    /// Subscribe `client_id` to `session_id`.
     pub fn subscribe(&self, session_id: &str, client_id: &str) {
         let mut sessions = self.sessions.lock().unwrap();
         let session = sessions
@@ -262,6 +301,7 @@ impl WsCoordinator {
         }
     }
 
+    /// Unsubscribe `client_id` from `session_id`.
     pub fn unsubscribe(&self, session_id: &str, client_id: &str) {
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.get_mut(session_id) {
@@ -272,6 +312,7 @@ impl WsCoordinator {
         }
     }
 
+    /// Broadcast an update for `session_id`; returns the recipient list.
     pub fn broadcast(&self, session_id: &str) -> Vec<String> {
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.get_mut(session_id) {
@@ -281,6 +322,7 @@ impl WsCoordinator {
         Vec::new()
     }
 
+    /// Number of subscribers for `session_id`.
     pub fn subscriber_count(&self, session_id: &str) -> usize {
         self.sessions
             .lock()
@@ -290,6 +332,7 @@ impl WsCoordinator {
             .unwrap_or(0)
     }
 
+    /// Number of sessions tracked.
     pub fn active_sessions(&self) -> usize {
         self.sessions.lock().unwrap().len()
     }
@@ -304,18 +347,27 @@ impl Default for WsCoordinator {
 // === Garbled Circuits ===
 
 #[derive(Debug, Clone)]
+/// Pair of garbled-circuit wire labels for the bit values 0 and 1.
 pub struct WireLabel {
+    /// Label for bit value 0.
     pub zero: Vec<u8>,
+    /// Label for bit value 1.
     pub one: Vec<u8>,
 }
 
+/// A garbled AND gate: input labels, output labels, and the encrypted truth table.
 pub struct GarbledGate {
+    /// Label of input wire A.
     pub input_a: WireLabel,
+    /// Label of input wire B.
     pub input_b: WireLabel,
+    /// Labels of the output wire.
     pub output: WireLabel,
+    /// Encrypted 2×2 truth table indexed by the input bit values.
     pub table: [[Vec<u8>; 2]; 2],
 }
 
+/// Build a fresh randomly-labelled garbled AND gate.
 pub fn garble_and_gate() -> GarbledGate {
     use sha2::{Digest, Sha256};
     let a = WireLabel {
@@ -360,6 +412,7 @@ pub fn garble_and_gate() -> GarbledGate {
     }
 }
 
+/// Evaluate a garbled AND gate for the given input labels.
 pub fn evaluate_gate(gate: &GarbledGate, a: &[u8], b: &[u8]) -> Option<Vec<u8>> {
     use sha2::{Digest, Sha256};
     for row in &gate.table {
@@ -380,24 +433,32 @@ pub fn evaluate_gate(gate: &GarbledGate, a: &[u8], b: &[u8]) -> Option<Vec<u8>> 
 
 // === Bulk Signing Pipeline ===
 
+/// Buffers sign items and flushes them as one batch.
 pub struct BulkSignPipeline {
     batch_size: usize,
     pending: Mutex<Vec<BulkSignItem>>,
 }
 
 #[derive(Debug, Clone)]
+/// One signing request in a bulk batch.
 pub struct BulkSignItem {
+    /// Hash of the message to sign.
     pub message_hash: Vec<u8>,
+    /// Quorum that should sign the item.
     pub quorum_id: String,
 }
 
 #[derive(Debug, Clone)]
+/// Signatures produced by a bulk signing batch.
 pub struct BulkSignResult {
+    /// Signatures produced for the flushed items.
     pub signatures: Vec<Vec<u8>>,
+    /// Number of items in the batch.
     pub batch_count: usize,
 }
 
 impl BulkSignPipeline {
+    /// Create a pipeline flushing at `batch_size` items.
     pub fn new(batch_size: usize) -> Self {
         Self {
             batch_size,
@@ -405,21 +466,25 @@ impl BulkSignPipeline {
         }
     }
 
+    /// Enqueue an item; returns `true` when the batch is ready to flush.
     pub fn enqueue(&self, item: BulkSignItem) -> bool {
         let mut pending = self.pending.lock().unwrap();
         pending.push(item);
         pending.len() >= self.batch_size
     }
 
+    /// Take all pending items, leaving the pipeline empty.
     pub fn flush(&self) -> Vec<BulkSignItem> {
         let mut pending = self.pending.lock().unwrap();
         std::mem::take(&mut *pending)
     }
 
+    /// Number of pending items.
     pub fn pending_count(&self) -> usize {
         self.pending.lock().unwrap().len()
     }
 
+    /// Flush pending items and sign them all with `sign_fn`.
     pub fn batch_and_sign<F>(&self, sign_fn: F) -> BulkSignResult
     where
         F: Fn(&[BulkSignItem]) -> Vec<Vec<u8>>,

@@ -5,44 +5,63 @@ use serde::{Deserialize, Serialize};
 /// Marketplace entry for a plugin.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarketplaceEntry {
+    /// The plugin manifest.
     pub manifest: crate::plugin_manifest::PluginManifest,
+    /// Registry metadata for the plugin.
     pub registry: RegistryInfo,
+    /// Installation instructions.
     pub install: InstallInfo,
+    /// Signature verification details.
     pub verification: VerificationInfo,
 }
 
 /// Registry-side metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RegistryInfo {
+    /// Name of the registry publishing the plugin.
     pub registry_name: String,
+    /// Time the plugin was published.
     pub published_at: jiff::Timestamp,
+    /// Number of downloads.
     pub download_count: u64,
+    /// Whether the plugin is featured.
     pub featured: bool,
 }
 
 /// Installation instructions.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallInfo {
+    /// Install command.
     pub command: String,
+    /// Optional URL of the plugin binary.
     pub binary_url: Option<String>,
+    /// Optional SHA-256 checksum of the binary.
     pub checksum_sha256: Option<String>,
 }
 
 /// Signature verification info.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VerificationInfo {
+    /// Identifier of the signer.
     pub signed_by: String,
+    /// Signature algorithm used.
     pub signature_algorithm: String,
+    /// Hex-encoded signature.
     pub signature_hex: String,
+    /// Whether the signature verified.
     pub verified: bool,
 }
 
 /// Marketplace search query.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SearchQuery {
+    /// Free-text search query.
     pub query: Option<String>,
+    /// Filter by plugin interface.
     pub interface: Option<String>,
+    /// Filter by algorithm.
     pub algorithm: Option<String>,
+    /// Filter by minimum version.
     pub min_version: Option<String>,
 }
 

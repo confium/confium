@@ -8,10 +8,15 @@ use std::sync::Mutex;
 /// A distributed lock lease.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Lease {
+    /// Resource the lease is held for.
     pub resource: String,
+    /// Identifier of the lease holder.
     pub holder: String,
+    /// Monotonically increasing fencing token.
     pub fencing_token: u64,
+    /// Time the lease was acquired.
     pub acquired_at: Timestamp,
+    /// Time the lease expires.
     pub expires_at: Timestamp,
 }
 
@@ -23,6 +28,7 @@ pub struct DistributedLockManager {
 }
 
 impl DistributedLockManager {
+    /// Create a manager with no leases.
     pub fn new() -> Self {
         Self {
             leases: Mutex::new(HashMap::new()),

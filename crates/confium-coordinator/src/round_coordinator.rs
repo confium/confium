@@ -112,7 +112,12 @@ pub enum RoundError {
     Aborted(String),
     /// Not enough signers to advance.
     #[error("not enough responses: {have}/{need}")]
-    InsufficientResponses { have: usize, need: usize },
+    InsufficientResponses {
+        /// Number of responses received.
+        have: usize,
+        /// Number of responses required.
+        need: usize,
+    },
 }
 
 /// The multi-round coordinator. Tracks protocol progress across

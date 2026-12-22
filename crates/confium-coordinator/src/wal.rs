@@ -29,20 +29,32 @@ pub struct WalEntry {
 pub enum StateTransition {
     /// Session created.
     Created {
+        /// Identifier of the quorum.
         quorum_id: String,
+        /// Threshold scheme name.
         scheme: String,
+        /// Threshold T.
         threshold: u32,
     },
     /// Commitment received from signer.
-    CommitmentReceived { signer_id: String },
+    CommitmentReceived {
+        /// Identifier of the signer.
+        signer_id: String,
+    },
     /// Share received from signer.
-    ShareReceived { signer_id: String },
+    ShareReceived {
+        /// Identifier of the signer.
+        signer_id: String,
+    },
     /// Session completed (signature aggregated).
     Completed,
     /// Session expired.
     Expired,
     /// Session aborted.
-    Aborted { reason: String },
+    Aborted {
+        /// Reason the session was aborted.
+        reason: String,
+    },
 }
 
 /// Append-only write-ahead log backed by a file.
