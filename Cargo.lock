@@ -1730,6 +1730,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-go-bridge"
+version = "0.10.15"
+dependencies = [
+ "confium-tc-cmp20",
+ "confium-tc-core",
+ "confium-tc-gg18",
+ "p256",
+]
+
+[[package]]
 name = "confium-hqc"
 version = "0.10.15"
 dependencies = [
