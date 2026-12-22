@@ -48,7 +48,7 @@
 // but not yet wired into a route handler.
 #![forbid(unsafe_code)]
 #![allow(dead_code)]
-#![allow(missing_docs)]
+#![warn(missing_docs)]
 
 mod api;
 mod cert;

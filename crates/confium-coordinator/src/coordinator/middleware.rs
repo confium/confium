@@ -3,23 +3,32 @@
 /// A request context passed through the pipeline.
 #[derive(Debug, Clone)]
 pub struct RequestContext {
+    /// Request type name.
     pub request_type: String,
+    /// Signer making the request, if any.
     pub signer_id: Option<String>,
+    /// Quorum targeted, if any.
     pub quorum_id: Option<String>,
+    /// Session targeted, if any.
     pub session_id: Option<String>,
+    /// Request payload size in bytes.
     pub payload_size: usize,
 }
 
 /// Middleware result: continue or reject.
 #[derive(Debug, Clone)]
 pub enum MiddlewareResult {
+    /// Continue to the next middleware.
     Continue,
+    /// Reject the request with the given reason.
     Reject(String),
 }
 
 /// Middleware trait — each stage processes the request.
 pub trait Middleware: Send + Sync {
+    /// Name of the middleware stage.
     fn name(&self) -> &str;
+    /// Process the request, returning continue or reject.
     fn process(&self, ctx: &RequestContext) -> MiddlewareResult;
 }
 
@@ -29,17 +38,20 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
+    /// Create an empty pipeline.
     pub fn new() -> Self {
         Self {
             middlewares: Vec::new(),
         }
     }
 
+    /// Append a middleware and return `self` for chaining.
     pub fn add(&mut self, mw: Box<dyn Middleware>) -> &mut Self {
         self.middlewares.push(mw);
         self
     }
 
+    /// Run the request through all middleware stages.
     pub fn execute(&self, ctx: &RequestContext) -> Result<(), String> {
         for mw in &self.middlewares {
             match mw.process(ctx) {
@@ -52,6 +64,7 @@ impl Pipeline {
         Ok(())
     }
 
+    /// Number of registered middleware stages.
     pub fn middleware_count(&self) -> usize {
         self.middlewares.len()
     }
@@ -67,6 +80,7 @@ impl Default for Pipeline {
 
 /// Rate limiting middleware (uses the rate limiter).
 pub struct RateLimitMiddleware {
+    /// Maximum requests per second.
     pub max_per_second: u32,
 }
 
@@ -86,6 +100,7 @@ impl Middleware for RateLimitMiddleware {
 
 /// Authentication middleware.
 pub struct AuthMiddleware {
+    /// Whether authentication is required.
     pub required: bool,
 }
 
@@ -120,6 +135,7 @@ impl Middleware for PolicyMiddleware {
 
 /// Backpressure middleware.
 pub struct BackpressureMiddleware {
+    /// Maximum accepted payload size in bytes.
     pub max_payload: usize,
 }
 

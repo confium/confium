@@ -9,20 +9,30 @@ use serde::{Deserialize, Serialize};
 /// An OTLP span — OpenTelemetry-compatible trace span.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OtlpSpan {
+    /// Trace identifier.
     pub trace_id: String,
+    /// Span identifier.
     pub span_id: String,
+    /// Parent span identifier, if any.
     pub parent_span_id: Option<String>,
+    /// Span name.
     pub name: String,
+    /// Span start time.
     pub start_time: Timestamp,
+    /// Span end time.
     pub end_time: Timestamp,
+    /// Span attributes.
     pub attributes: Vec<OtlpAttribute>,
+    /// Span status.
     pub status: OtlpStatus,
 }
 
 /// A key-value attribute on a span.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OtlpAttribute {
+    /// Attribute key.
     pub key: String,
+    /// Attribute value.
     pub value: String,
 }
 
@@ -30,17 +40,21 @@ pub struct OtlpAttribute {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub struct OtlpStatus {
+    /// Status code (`ok` or `error`).
     pub code: String,
+    /// Optional status message.
     pub message: Option<String>,
 }
 
 impl OtlpStatus {
+    /// Create an `ok` status.
     pub fn ok() -> Self {
         Self {
             code: "ok".into(),
             message: None,
         }
     }
+    /// Create an `error` status with `msg`.
     pub fn error(msg: &str) -> Self {
         Self {
             code: "error".into(),
@@ -52,33 +66,41 @@ impl OtlpStatus {
 /// Batch of spans for export.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpanBatch {
+    /// Resource-level span groups.
     pub resource_spans: Vec<ResourceSpans>,
 }
 
 /// Resource-level spans (one per service).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResourceSpans {
+    /// Resource attributes.
     pub resource: ResourceAttributes,
+    /// Spans grouped by scope.
     pub scope_spans: Vec<ScopeSpans>,
 }
 
 /// Resource attributes (service name, version, etc.).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResourceAttributes {
+    /// Resource attributes.
     pub attributes: Vec<OtlpAttribute>,
 }
 
 /// Scope-level spans.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScopeSpans {
+    /// Instrumentation scope.
     pub scope: ScopeInfo,
+    /// Spans in this scope.
     pub spans: Vec<OtlpSpan>,
 }
 
 /// Scope metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScopeInfo {
+    /// Scope name.
     pub name: String,
+    /// Scope version.
     pub version: String,
 }
 

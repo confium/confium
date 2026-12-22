@@ -8,16 +8,22 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// Version negotiation request.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VersionHandshake {
+    /// Version offered by the client.
     pub client_version: u32,
+    /// Lowest version the client supports.
     pub min_supported: u32,
 }
 
 /// Version negotiation response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VersionResponse {
+    /// Version supported by the server.
     pub server_version: u32,
+    /// Whether the handshake was accepted.
     pub accepted: bool,
+    /// Version selected for the connection.
     pub negotiated_version: u32,
+    /// Optional reason when rejected.
     pub reason: Option<String>,
 }
 

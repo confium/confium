@@ -8,7 +8,9 @@ use std::sync::Mutex;
 /// A session deadline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDeadline {
+    /// Session identifier.
     pub session_id: String,
+    /// Time by which the session must complete.
     pub deadline: Timestamp,
 }
 
@@ -19,6 +21,7 @@ pub struct SessionTimeoutManager {
 }
 
 impl SessionTimeoutManager {
+    /// Create an empty timeout manager.
     pub fn new() -> Self {
         Self::default()
     }

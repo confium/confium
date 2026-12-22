@@ -8,14 +8,23 @@ use std::sync::Mutex;
 /// A single request log entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestLogEntry {
+    /// Time the request completed.
     pub timestamp: Timestamp,
+    /// Request type.
     pub request_type: String,
+    /// Session identifier, if any.
     pub session_id: Option<String>,
+    /// Signer identifier, if any.
     pub signer_id: Option<String>,
+    /// Request duration in microseconds.
     pub duration_us: u64,
+    /// Whether the request succeeded.
     pub success: bool,
+    /// Error message, if any.
     pub error: Option<String>,
+    /// Request payload size in bytes.
     pub bytes_in: u64,
+    /// Response payload size in bytes.
     pub bytes_out: u64,
 }
 
@@ -26,6 +35,7 @@ pub struct RequestLog {
 }
 
 impl RequestLog {
+    /// Create a log retaining at most `max_entries` entries.
     pub fn new(max_entries: usize) -> Self {
         Self {
             entries: Mutex::new(VecDeque::with_capacity(max_entries)),
@@ -33,6 +43,7 @@ impl RequestLog {
         }
     }
 
+    /// Record an entry, evicting the oldest when full.
     pub fn log(&self, entry: RequestLogEntry) {
         let mut entries = self.entries.lock().unwrap();
         if entries.len() >= self.max_entries {
@@ -41,14 +52,17 @@ impl RequestLog {
         entries.push_back(entry);
     }
 
+    /// Snapshot of all retained entries.
     pub fn entries(&self) -> Vec<RequestLogEntry> {
         self.entries.lock().unwrap().iter().cloned().collect()
     }
 
+    /// Number of retained entries.
     pub fn count(&self) -> usize {
         self.entries.lock().unwrap().len()
     }
 
+    /// Number of retained failed requests.
     pub fn error_count(&self) -> usize {
         self.entries
             .lock()
@@ -58,6 +72,7 @@ impl RequestLog {
             .count()
     }
 
+    /// Average request duration in microseconds, or `0.0` when empty.
     pub fn avg_duration_us(&self) -> f64 {
         let entries = self.entries.lock().unwrap();
         if entries.is_empty() {
@@ -66,6 +81,7 @@ impl RequestLog {
         entries.iter().map(|e| e.duration_us as f64).sum::<f64>() / entries.len() as f64
     }
 
+    /// Remove all entries.
     pub fn clear(&self) {
         self.entries.lock().unwrap().clear();
     }
@@ -78,6 +94,7 @@ pub struct RequestTimer {
 }
 
 impl RequestTimer {
+    /// Start timing a request of the given type.
     pub fn start(request_type: &str) -> Self {
         Self {
             request_type: request_type.into(),
@@ -85,6 +102,7 @@ impl RequestTimer {
         }
     }
 
+    /// Finish timing, logging the request to `log`.
     pub fn finish(self, log: &RequestLog, success: bool, error: Option<String>) {
         log.log(RequestLogEntry {
             timestamp: Timestamp::now(),

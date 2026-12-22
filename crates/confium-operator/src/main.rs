@@ -30,7 +30,7 @@
 //! lets teams design their ceremony workflow against a stable API.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![allow(dead_code)] // CRD/controller types not yet wired into the reconcile loop
 
 mod controller;
@@ -44,6 +44,7 @@ use clap::Parser;
     version,
     about = "Kubernetes operator for Confium threshold signing"
 )]
+/// Command-line arguments for the operator.
 pub struct Args {
     /// Path to the kubeconfig file. Defaults to in-cluster config.
     #[arg(long)]
