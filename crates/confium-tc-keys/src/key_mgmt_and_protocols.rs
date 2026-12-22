@@ -11,45 +11,68 @@ use std::sync::Mutex;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+/// Lifecycle state of a managed threshold key.
 pub enum KeyState {
+    /// Key material generated but not yet activated.
     Generated,
+    /// Key is active and may sign.
     Active,
+    /// Key is temporarily suspended.
     Suspended,
+    /// Key rotation in progress.
     Rotating,
+    /// Key archived and no longer signs.
     Archived,
+    /// Key material destroyed.
     Destroyed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Metadata record for a managed threshold key.
 pub struct KeyRecord {
+    /// Key identifier.
     pub key_id: String,
+    /// Quorum that owns the key.
     pub quorum_id: String,
+    /// Current lifecycle state.
     pub state: KeyState,
+    /// Time the key was generated.
     pub created_at: Timestamp,
+    /// Time the key was last rotated, if any.
     pub rotated_at: Option<Timestamp>,
+    /// Time the key was destroyed, if any.
     pub destroyed_at: Option<Timestamp>,
+    /// Key version, incremented on rotation.
     pub version: u32,
 }
 
 #[derive(Default)]
+/// Manages threshold key lifecycle states and records audit events.
 pub struct KeyLifecycleManager {
     keys: Mutex<HashMap<String, KeyRecord>>,
     audit_log: Mutex<Vec<KeyAuditEntry>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// An audit record of a key lifecycle action.
 pub struct KeyAuditEntry {
+    /// Key the action applied to.
     pub key_id: String,
+    /// Action performed (e.g. `generate`, `rotate`).
     pub action: String,
+    /// Time the action occurred.
     pub timestamp: Timestamp,
+    /// Actor requesting the action.
     pub actor: String,
 }
 
 impl KeyLifecycleManager {
+    /// Create an empty key lifecycle manager.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Generate a new key record in the `generated` state.
     pub fn generate(&self, key_id: &str, quorum_id: &str, actor: &str) -> Result<(), String> {
         let mut keys = self.keys.lock().unwrap();
         if keys.contains_key(key_id) {
@@ -71,14 +94,17 @@ impl KeyLifecycleManager {
         Ok(())
     }
 
+    /// Transition a key to `active`.
     pub fn activate(&self, key_id: &str, actor: &str) -> Result<(), String> {
         self.transition(key_id, KeyState::Active, actor, "activate")
     }
 
+    /// Transition a key to `suspended`.
     pub fn suspend(&self, key_id: &str, actor: &str) -> Result<(), String> {
         self.transition(key_id, KeyState::Suspended, actor, "suspend")
     }
 
+    /// Rotate an active key, incrementing its version.
     pub fn rotate(&self, key_id: &str, actor: &str) -> Result<(), String> {
         let mut keys = self.keys.lock().unwrap();
         let key = keys.get_mut(key_id).ok_or("key not found")?;
@@ -99,10 +125,12 @@ impl KeyLifecycleManager {
         Ok(())
     }
 
+    /// Transition a key to `archived`.
     pub fn archive(&self, key_id: &str, actor: &str) -> Result<(), String> {
         self.transition(key_id, KeyState::Archived, actor, "archive")
     }
 
+    /// Transition a key to `destroyed`.
     pub fn destroy(&self, key_id: &str, actor: &str) -> Result<(), String> {
         let mut keys = self.keys.lock().unwrap();
         let key = keys.get_mut(key_id).ok_or("key not found")?;
@@ -116,10 +144,12 @@ impl KeyLifecycleManager {
         Ok(())
     }
 
+    /// Snapshot of a key record, if it exists.
     pub fn get(&self, key_id: &str) -> Option<KeyRecord> {
         self.keys.lock().unwrap().get(key_id).cloned()
     }
 
+    /// Current lifecycle state of a key, if it exists.
     pub fn state(&self, key_id: &str) -> Option<KeyState> {
         self.keys
             .lock()
@@ -128,14 +158,17 @@ impl KeyLifecycleManager {
             .map(|k| k.state.clone())
     }
 
+    /// Current version of a key, if it exists.
     pub fn version(&self, key_id: &str) -> Option<u32> {
         self.keys.lock().unwrap().get(key_id).map(|k| k.version)
     }
 
+    /// Snapshot of all recorded lifecycle audit entries.
     pub fn audit_log(&self) -> Vec<KeyAuditEntry> {
         self.audit_log.lock().unwrap().clone()
     }
 
+    /// Number of keys in `state`.
     pub fn count_by_state(&self, state: &KeyState) -> usize {
         self.keys
             .lock()
@@ -145,6 +178,7 @@ impl KeyLifecycleManager {
             .count()
     }
 
+    /// Total number of managed keys.
     pub fn key_count(&self) -> usize {
         self.keys.lock().unwrap().len()
     }
@@ -177,25 +211,39 @@ impl KeyLifecycleManager {
 // === Threshold Certificate Authority ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A request to issue a certificate from the threshold CA.
 pub struct CertificateRequest {
+    /// Requested subject common name.
     pub common_name: String,
+    /// Hex-encoded subject public key.
     pub public_key_hex: String,
+    /// Identity requesting the certificate.
     pub requested_by: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// A certificate issued by the threshold CA.
 pub struct IssuedCertificate {
+    /// Serial number of the certificate.
     pub serial: u64,
+    /// Subject common name.
     pub common_name: String,
+    /// Hex-encoded subject public key.
     pub public_key_hex: String,
+    /// Time the certificate was issued.
     pub issued_at: Timestamp,
+    /// Time the certificate expires.
     pub expires_at: Timestamp,
+    /// Issuer name.
     pub issuer: String,
+    /// Hex-encoded CA signature.
     pub signature_hex: String,
+    /// Whether the certificate has been revoked.
     pub revoked: bool,
 }
 
 #[derive(Default)]
+/// In-memory threshold certificate authority.
 pub struct ThresholdCa {
     certs: Mutex<Vec<IssuedCertificate>>,
     serial: Mutex<u64>,
@@ -203,6 +251,7 @@ pub struct ThresholdCa {
 }
 
 impl ThresholdCa {
+    /// Create a CA with the given name.
     pub fn new(ca_name: &str) -> Self {
         Self {
             certs: Mutex::new(Vec::new()),
@@ -211,6 +260,7 @@ impl ThresholdCa {
         }
     }
 
+    /// Issue and sign a certificate for `csr` valid for `validity_days`.
     pub fn issue(
         &self,
         csr: CertificateRequest,
@@ -240,6 +290,7 @@ impl ThresholdCa {
         Ok(cert)
     }
 
+    /// Revoke the certificate with `serial`.
     pub fn revoke(&self, serial: u64) -> Result<(), String> {
         let mut certs = self.certs.lock().unwrap();
         let cert = certs
@@ -250,6 +301,7 @@ impl ThresholdCa {
         Ok(())
     }
 
+    /// Certificate with `serial`, if issued.
     pub fn get(&self, serial: u64) -> Option<IssuedCertificate> {
         self.certs
             .lock()
@@ -259,6 +311,7 @@ impl ThresholdCa {
             .cloned()
     }
 
+    /// Whether `serial` exists and has not been revoked.
     pub fn is_valid(&self, serial: u64) -> bool {
         self.certs
             .lock()
@@ -269,10 +322,12 @@ impl ThresholdCa {
             .unwrap_or(false)
     }
 
+    /// Number of issued certificates.
     pub fn cert_count(&self) -> usize {
         self.certs.lock().unwrap().len()
     }
 
+    /// Number of revoked certificates.
     pub fn revoked_count(&self) -> usize {
         self.certs
             .lock()
@@ -282,6 +337,7 @@ impl ThresholdCa {
             .count()
     }
 
+    /// Serial numbers of all revoked certificates.
     pub fn generate_crl(&self) -> Vec<u64> {
         self.certs
             .lock()
@@ -296,21 +352,29 @@ impl ThresholdCa {
 // === SPDZ-style MPC ===
 
 #[derive(Debug, Clone)]
+/// An SPDZ-style authenticated secret share.
 pub struct SpdzShare {
+    /// Share value.
     pub value: i64,
+    /// MAC over the share value.
     pub mac: i64,
 }
 
+/// One party holding an SPDZ MAC key.
 pub struct SpdzParty {
+    /// Party identifier.
     pub id: u32,
+    /// MAC key used to authenticate shares.
     pub mac_key: i64,
 }
 
 impl SpdzParty {
+    /// Create a party with the given id and MAC key.
     pub fn new(id: u32, mac_key: i64) -> Self {
         Self { id, mac_key }
     }
 
+    /// Split `secret` into `n_parties` authenticated shares.
     pub fn share(&self, secret: i64, n_parties: u32) -> Vec<SpdzShare> {
         use rand_core::{OsRng, RngCore};
         let mut shares = Vec::with_capacity(n_parties as usize);
@@ -331,14 +395,17 @@ impl SpdzParty {
         shares
     }
 
+    /// Check the share's MAC against this party's MAC key.
     pub fn verify_mac(&self, share: &SpdzShare) -> bool {
         share.mac == share.value * self.mac_key
     }
 
+    /// Reconstruct a value by summing shares.
     pub fn open(shares: &[SpdzShare]) -> i64 {
         shares.iter().map(|s| s.value).sum()
     }
 
+    /// Add two vectors of shares element-wise.
     pub fn add(a: &[SpdzShare], b: &[SpdzShare]) -> Vec<SpdzShare> {
         a.iter()
             .zip(b.iter())
@@ -349,6 +416,7 @@ impl SpdzParty {
             .collect()
     }
 
+    /// Multiply every share by a public scalar.
     pub fn scalar_mul(shares: &[SpdzShare], c: i64) -> Vec<SpdzShare> {
         shares
             .iter()
@@ -362,12 +430,14 @@ impl SpdzParty {
 
 // === Secure Sorting ===
 
+/// Sort `values` and return the sorted copy.
 pub fn secure_sort(values: &[i64]) -> Vec<i64> {
     let mut sorted = values.to_vec();
     sorted.sort();
     sorted
 }
 
+/// Sort `values` and also return the permutation applied.
 pub fn secure_sort_with_permutation(values: &[i64]) -> (Vec<i64>, Vec<usize>) {
     let mut indexed: Vec<(usize, i64)> = values.iter().enumerate().map(|(i, &v)| (i, v)).collect();
     indexed.sort_by_key(|&(_, v)| v);
@@ -378,15 +448,18 @@ pub fn secure_sort_with_permutation(values: &[i64]) -> (Vec<i64>, Vec<usize>) {
 
 // === Threshold Statistics ===
 
+/// Sum of the values.
 pub fn threshold_sum(shares: &[i64]) -> i64 {
     shares.iter().sum()
 }
+/// Mean of the values, or `0.0` when empty.
 pub fn threshold_mean(shares: &[i64]) -> f64 {
     if shares.is_empty() {
         return 0.0;
     }
     threshold_sum(shares) as f64 / shares.len() as f64
 }
+/// Sample variance of the values, or `0.0` below two values.
 pub fn threshold_variance(shares: &[i64]) -> f64 {
     if shares.len() < 2 {
         return 0.0;
@@ -398,15 +471,19 @@ pub fn threshold_variance(shares: &[i64]) -> f64 {
         .sum::<f64>()
         / (shares.len() - 1) as f64
 }
+/// Number of values.
 pub fn threshold_count(shares: &[i64]) -> usize {
     shares.len()
 }
+/// Minimum value, if any.
 pub fn threshold_min(shares: &[i64]) -> Option<i64> {
     shares.iter().copied().min()
 }
+/// Maximum value, if any.
 pub fn threshold_max(shares: &[i64]) -> Option<i64> {
     shares.iter().copied().max()
 }
+/// Median value, if any.
 pub fn threshold_median(shares: &[i64]) -> Option<f64> {
     if shares.is_empty() {
         return None;
@@ -424,18 +501,26 @@ pub fn threshold_median(shares: &[i64]) -> Option<f64> {
 // === Commitment-Based Voting ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Commitment of one voter in a commit-reveal ballot.
 pub struct VoteCommitment {
+    /// Voter identifier.
     pub voter: String,
+    /// Hex-encoded commitment.
     pub commitment_hex: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Revealed vote of one voter.
 pub struct VoteReveal {
+    /// Voter identifier.
     pub voter: String,
+    /// Vote choice.
     pub vote: String,
+    /// Hex-encoded opening nonce.
     pub nonce_hex: String,
 }
 
+/// Two-phase commit-reveal voting ballot.
 pub struct CommitRevealVote {
     commitments: Mutex<Vec<VoteCommitment>>,
     reveals: Mutex<Vec<VoteReveal>>,
@@ -443,6 +528,7 @@ pub struct CommitRevealVote {
 }
 
 impl CommitRevealVote {
+    /// Create an empty ballot.
     pub fn new() -> Self {
         Self {
             commitments: Mutex::new(Vec::new()),
@@ -451,6 +537,7 @@ impl CommitRevealVote {
         }
     }
 
+    /// Record a voter's commitment during the commit phase.
     pub fn commit(&self, voter: &str, commitment_hex: &str) -> Result<(), String> {
         if *self.committed.lock().unwrap() {
             return Err("commit phase ended".into());
@@ -467,10 +554,12 @@ impl CommitRevealVote {
         Ok(())
     }
 
+    /// Close the commit phase and open the reveal phase.
     pub fn end_commit_phase(&self) {
         *self.committed.lock().unwrap() = true;
     }
 
+    /// Reveal a vote with its opening nonce.
     pub fn reveal(&self, voter: &str, vote: &str, nonce_hex: &str) -> Result<(), String> {
         if !*self.committed.lock().unwrap() {
             return Err("commit phase not ended".into());
@@ -492,6 +581,7 @@ impl CommitRevealVote {
         Ok(())
     }
 
+    /// Count revealed votes per vote choice.
     pub fn tally(&self) -> HashMap<String, usize> {
         let mut counts = HashMap::new();
         for reveal in self.reveals.lock().unwrap().iter() {
@@ -500,9 +590,11 @@ impl CommitRevealVote {
         counts
     }
 
+    /// Number of commitments received.
     pub fn voter_count(&self) -> usize {
         self.commitments.lock().unwrap().len()
     }
+    /// Number of reveals received.
     pub fn reveal_count(&self) -> usize {
         self.reveals.lock().unwrap().len()
     }
@@ -517,11 +609,15 @@ impl Default for CommitRevealVote {
 // === Verifiable Shuffle ===
 
 #[derive(Debug, Clone)]
+/// Proof accompanying a verifiable shuffle.
 pub struct ShuffleProof {
+    /// Shuffled elements.
     pub permuted: Vec<[u8; 32]>,
+    /// Hex-encoded proof transcript.
     pub proof_hex: String,
 }
 
+/// Shuffle `elements` and return the shuffled output, proof, and permutation.
 pub fn shuffle(elements: &[[u8; 32]]) -> (Vec<[u8; 32]>, ShuffleProof, Vec<usize>) {
     use rand_core::{OsRng, RngCore};
     let n = elements.len();
@@ -551,6 +647,7 @@ pub fn shuffle(elements: &[[u8; 32]]) -> (Vec<[u8; 32]>, ShuffleProof, Vec<usize
     )
 }
 
+/// Verify that `shuffled` is a valid shuffle of `original` under `proof`.
 pub fn verify_shuffle(original: &[[u8; 32]], shuffled: &[[u8; 32]], proof: &ShuffleProof) -> bool {
     // Check: shuffled is a permutation of original (same multiset)
     let mut orig_sorted = original.to_vec();
@@ -572,6 +669,7 @@ pub fn verify_shuffle(original: &[[u8; 32]], shuffled: &[[u8; 32]], proof: &Shuf
 
 // === Threshold Random Beacon ===
 
+/// Threshold random beacon producing per-round randomness.
 pub struct ThresholdBeacon {
     round: Mutex<u64>,
     shares: Mutex<HashMap<u64, Vec<Vec<u8>>>>,
@@ -579,6 +677,7 @@ pub struct ThresholdBeacon {
 }
 
 impl ThresholdBeacon {
+    /// Create a beacon with threshold `threshold`.
     pub fn new(threshold: u32) -> Self {
         Self {
             round: Mutex::new(0),
@@ -587,6 +686,7 @@ impl ThresholdBeacon {
         }
     }
 
+    /// Advance to the next round and return its number.
     pub fn next_round(&self) -> u64 {
         let mut r = self.round.lock().unwrap();
         *r += 1;
@@ -594,6 +694,7 @@ impl ThresholdBeacon {
         *r
     }
 
+    /// Submit a round share for `round`.
     pub fn submit_share(&self, round: u64, share: Vec<u8>) -> Result<(), String> {
         let mut shares = self.shares.lock().unwrap();
         let round_shares = shares.get_mut(&round).ok_or("invalid round")?;
@@ -601,6 +702,7 @@ impl ThresholdBeacon {
         Ok(())
     }
 
+    /// Whether `round` has reached the threshold of shares.
     pub fn is_ready(&self, round: u64) -> bool {
         self.shares
             .lock()
@@ -610,6 +712,7 @@ impl ThresholdBeacon {
             .unwrap_or(false)
     }
 
+    /// Produce the round's output once ready, or `None` if not.
     pub fn produce_output(&self, round: u64) -> Option<[u8; 32]> {
         if !self.is_ready(round) {
             return None;
@@ -629,6 +732,7 @@ impl ThresholdBeacon {
         Some(output)
     }
 
+    /// Current round number.
     pub fn current_round(&self) -> u64 {
         *self.round.lock().unwrap()
     }
@@ -636,6 +740,7 @@ impl ThresholdBeacon {
 
 // === Multi-Party Key Refresh ===
 
+/// Multi-party key refresh collecting per-party contributions.
 pub struct KeyRefreshProtocol {
     threshold: u32,
     party_count: u32,
@@ -643,6 +748,7 @@ pub struct KeyRefreshProtocol {
 }
 
 impl KeyRefreshProtocol {
+    /// Create a refresh protocol for `threshold`-of-`party_count` parties.
     pub fn new(threshold: u32, party_count: u32) -> Self {
         Self {
             threshold,
@@ -651,6 +757,7 @@ impl KeyRefreshProtocol {
         }
     }
 
+    /// Validate and record a party's refresh contribution.
     pub fn submit_contribution(&self, party_idx: u32, contribution: Vec<u8>) -> Result<(), String> {
         if party_idx == 0 || party_idx > self.party_count {
             return Err("invalid party index".into());
@@ -663,10 +770,12 @@ impl KeyRefreshProtocol {
         Ok(())
     }
 
+    /// Whether every party has contributed.
     pub fn is_complete(&self) -> bool {
         self.contributions.lock().unwrap().len() == self.party_count as usize
     }
 
+    /// Combine contributions into the refresh delta once complete.
     pub fn compute_refresh_delta(&self) -> Option<Vec<u8>> {
         if !self.is_complete() {
             return None;
@@ -682,12 +791,14 @@ impl KeyRefreshProtocol {
         Some(delta)
     }
 
+    /// Party indices that have not yet contributed.
     pub fn missing_parties(&self) -> Vec<u32> {
         (1..=self.party_count)
             .filter(|i| !self.contributions.lock().unwrap().contains_key(i))
             .collect()
     }
 
+    /// Number of contributions received.
     pub fn contribution_count(&self) -> usize {
         self.contributions.lock().unwrap().len()
     }
