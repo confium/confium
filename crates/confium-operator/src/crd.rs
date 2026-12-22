@@ -23,6 +23,7 @@ pub struct SigningCeremonySpec {
 /// Reference to a ConfigMap containing the message to sign.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfigMapRef {
+    #[serde(rename = "configMap")]
     pub config_map: String,
     pub key: String,
 }
@@ -35,6 +36,7 @@ pub struct SecretRef {
 
 /// Status of a signing ceremony.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SigningCeremonyStatus {
     pub phase: CeremonyPhase,
     pub started_at: Option<String>,
@@ -146,6 +148,36 @@ mod tests {
         let yaml = crd_yaml();
         let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).expect("CRD YAML must parse");
         assert_eq!(parsed["kind"], "CustomResourceDefinition");
+    }
+
+    #[test]
+    fn ceremony_spec_deserializes_crd_field_names() {
+        let json = r#"{
+            "scheme": "cmp20",
+            "threshold": 3,
+            "partyCount": 5,
+            "messageRef": { "configMap": "release-artifact", "key": "release.tar.gz" },
+            "outputRef": { "secret": "release-signature" }
+        }"#;
+        let spec: SigningCeremonySpec = serde_json::from_str(json).unwrap();
+        assert_eq!(spec.party_count, 5);
+        assert_eq!(spec.message_ref.config_map, "release-artifact");
+        assert_eq!(spec.output_ref.secret, "release-signature");
+    }
+
+    #[test]
+    fn ceremony_status_serializes_camel_case() {
+        let status = SigningCeremonyStatus {
+            phase: CeremonyPhase::Completed,
+            started_at: Some("2026-01-01T00:00:00Z".into()),
+            completed_at: Some("2026-01-01T00:00:01Z".into()),
+            signature_secret: Some("release-signature".into()),
+            error: None,
+        };
+        let json = serde_json::to_string(&status).unwrap();
+        assert!(json.contains("\"startedAt\""));
+        assert!(json.contains("\"completedAt\""));
+        assert!(json.contains("\"signatureSecret\""));
     }
 
     #[test]
