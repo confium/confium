@@ -24,7 +24,10 @@ pub enum IntegrityIssue {
     ZeroScalar,
     /// Scalar bytes are wrong length.
     #[error("scalar has wrong length: {actual} (expected 32)")]
-    ScalarLength { actual: usize },
+    ScalarLength {
+        /// Actual length in bytes.
+        actual: usize,
+    },
     /// Scalar is >= curve order.
     #[error("scalar >= curve order")]
     ScalarOutOfRange,
@@ -52,7 +55,10 @@ pub enum IntegrityIssue {
     ZeroThreshold,
     /// Public key is wrong length.
     #[error("public key has wrong length: {actual} (expected 33 or 65)")]
-    PublicKeyLength { actual: usize },
+    PublicKeyLength {
+        /// Actual length in bytes.
+        actual: usize,
+    },
     /// Public key hex is invalid.
     #[error("public key hex is invalid: {0}")]
     PublicKeyHex(String),

@@ -12,28 +12,34 @@ use sha2::{Digest, Sha256};
 /// A derivation path component (index + hardened flag).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PathIndex {
+    /// Child index.
     pub index: u32,
+    /// Whether the derivation is hardened.
     pub hardened: bool,
 }
 
 /// A BIP-32 derivation path.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DerivationPath {
+    /// Path components from root to leaf.
     pub components: Vec<PathIndex>,
 }
 
 impl DerivationPath {
+    /// Create an empty derivation path.
     pub fn new() -> Self {
         Self {
             components: Vec::new(),
         }
     }
 
+    /// Append a path component and return `self` for chaining.
     pub fn push(&mut self, index: u32, hardened: bool) -> &mut Self {
         self.components.push(PathIndex { index, hardened });
         self
     }
 
+    /// Number of components in the path.
     pub fn depth(&self) -> usize {
         self.components.len()
     }
@@ -62,6 +68,7 @@ fn reduce_to_scalar(mut bytes: [u8; 32]) -> Scalar {
     }
 }
 
+/// Derive the child secret scalar from `parent` along `component`.
 pub fn derive_child_scalar(parent: &Scalar, component: &PathIndex) -> Scalar {
     let parent_bytes = parent.to_repr();
     let mut hasher = Sha256::new();
