@@ -144,6 +144,18 @@ a debug build, and the CI budget is deliberately dominated by the
 is exercised cost-free (no FIPS 205 computation) in the dealer unit
 tests.
 
+## Constant-time and side-channel posture
+
+The threshold layer is **not constant-time**. The GF(2^8) arithmetic in
+`gf::mul` loops over the bits of its operand (`while b != 0`, `if b & 1
+!= 0`) and `gf::inv` branches on zero, so the byte-wise Shamir/Lagrange
+share arithmetic is secret-dependent. The control-layer combiner also
+transiently reconstructs the full `(SK.seed ‖ SK.prf)` seed in memory
+(see the one-time-leak analysis above). The FIPS 205 hash/sign core is
+the upstream `slh-dsa` crate. Do not expose the threshold paths to a
+local timing adversary; constant-time GF(2^8) arithmetic and a
+distributed signing construction are required before any production use.
+
 ## Trust model and assumptions
 
 1. **The dealer is trusted and air-gapped.** It holds the seed,

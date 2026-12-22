@@ -219,9 +219,14 @@ where
     scalar_from_bytes_mod_n::<C>(x.as_slice())
 }
 
-/// Normalize `s` to the low half of the group order (BIP-62 convention).
+/// Normalize `s` to the low half of the group order (BIP-62 convention),
+/// without branching on the high bit (`s` is derived from the secret
+/// nonce).
 pub fn normalize_s_low<C: Cmp20Curve>(s: ScalarOf<C>) -> ScalarOf<C> {
-    if bool::from(s.is_high()) { -s } else { s }
+    // high is 0 or 1: s - high * (2s) evaluates to s when low, -s when
+    // high, using only scalar field arithmetic (no data-dependent branch).
+    let high = u64::from(s.is_high().unwrap_u8());
+    s - ScalarOf::<C>::from(high) * (s + s)
 }
 
 /// [`Cmp20Curve`] scalar length as a `const`-friendly alias.
@@ -325,5 +330,24 @@ mod tests {
 
         // Determinism: identical bytes give identical scalars.
         assert_eq!(scalar_from_bytes_mod_n::<p521::NistP521>(&small), s);
+    }
+
+    #[test]
+    fn normalize_s_low_is_low_and_idempotent() {
+        use elliptic_curve::Field;
+        use elliptic_curve::rand_core::UnwrapErr;
+        use elliptic_curve::scalar::IsHigh;
+        use getrandom::SysRng;
+        let one = p256::Scalar::ONE;
+        let neg_one = -one;
+        assert_eq!(normalize_s_low::<p256::NistP256>(one), one);
+        assert_eq!(normalize_s_low::<p256::NistP256>(neg_one), one);
+        for _ in 0..8 {
+            let s = p256::Scalar::random(&mut UnwrapErr(SysRng));
+            let n = normalize_s_low::<p256::NistP256>(s);
+            assert!(!bool::from(n.is_high()));
+            assert_eq!(normalize_s_low::<p256::NistP256>(n), n);
+            assert!(n == s || n == -s);
+        }
     }
 }

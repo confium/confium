@@ -50,10 +50,26 @@ The threshold PQC crates state their posture in their own `SECURITY.md`:
 | `confium-tc-ml-dsa` | **Not constant-time** — polynomial layer written for clarity (data-dependent decompose, min-based norms) | `confium-tc-ml-dsa/SECURITY.md` |
 | `confium-tc-ml-kem` | **Not constant-time** — threshold layer (GF(2^8) arithmetic, blob encoding, seed reconstruction) written for clarity | `confium-tc-ml-kem/SECURITY.md` |
 | `confium-tc-mayo` | **Not constant-time** — field arithmetic, Gaussian elimination, share serialization prioritize clarity | `confium-tc-mayo/SECURITY.md` |
+| `confium-tc-slh-dsa` | **Not constant-time** — `gf::mul` loops over the operand bits (`while b != 0`, `if b & 1 != 0`), so the GF(2^8) Shamir layer is secret-dependent; the combiner also transiently reconstructs the full seed | `confium-tc-slh-dsa/SECURITY.md` |
 
 The single-party primitives those crates call (`ml-dsa`, `ml-kem`) are the
 upstream crates' own and are not hardened by Confium. Do not expose these
 threshold paths to a local timing adversary.
+
+### Classical threshold schemes
+
+The classical T-of-N schemes run their arithmetic on RustCrypto/dalek scalar
+backends whose scalar and point operations are constant-time by design:
+
+| Scheme | Status | Notes |
+|--------|--------|-------|
+| CMP20 (`confium-tc-cmp20`) | CT for scalar/point ops; protocol layer reviewed | `normalize_s_low` (BIP-62 low-s normalization) is branch-free (scalar arithmetic select, no `if is_high()`). Share/scalar parsing uses `CtOption` → `Option`; rejection is on public protocol messages. |
+| GG18 (`confium-tc-gg18`) | CT for scalar/point ops; protocol layer reviewed | Same branch-free `normalize_s_low`. The simplified signing protocol reveals nonces in the clear by design (see its module docs) — that is a protocol limitation, not a timing issue. |
+| FROST-Ed25519 / FROST-P256 / FROST-secp256k1 / FROST-Ed448 | CT for scalar/point ops (curve backends); signing paths reviewed | Secret handling is through `curve25519-dalek` / `p256` / `k256` / `ed448-goldilocks` scalars; data-dependent branches in the reviewed signing paths only involve public values (verification outcomes, party ids, message lengths). |
+| Paillier / MtA | **Soft** — uses `num-bigint` (not CT) | Mitigation as in the best-effort table below: operated on blinded inputs. |
+
+The per-crate CT posture for the post-quantum threshold layers is in their
+own `SECURITY.md` files (linked in the table above).
 
 ### CT-best-effort (not audited; treat as soft)
 
