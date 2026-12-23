@@ -34,19 +34,21 @@ pub const ML_KEM_N: usize = 256;
 /// One polynomial in `R_q = Z_3329[X] / (X^256 + 1)` stored canonically in `[0, q)`.
 pub type KemPoly = [u16; ML_KEM_N];
 
-/// Add two elements modulo `q = 3329`.
+/// Add two elements modulo `q = 3329` (branch-free).
 #[inline]
 #[must_use]
 pub const fn q_add(a: u16, b: u16) -> u16 {
     let s = a + b;
-    if s >= ML_KEM_Q { s - ML_KEM_Q } else { s }
+    let ge = 1 - (((s as u32).wrapping_sub(ML_KEM_Q as u32)) >> 31) as u16;
+    s - ge * ML_KEM_Q
 }
 
-/// Subtract `b` from `a` modulo `q = 3329`.
+/// Subtract `b` from `a` modulo `q = 3329` (branch-free).
 #[inline]
 #[must_use]
 pub const fn q_sub(a: u16, b: u16) -> u16 {
-    if a >= b { a - b } else { a + ML_KEM_Q - b }
+    let borrow = (((a as u32).wrapping_sub(b as u32)) >> 31) as u16;
+    a.wrapping_sub(b).wrapping_add(borrow * ML_KEM_Q)
 }
 
 /// Multiply two elements modulo `q = 3329`.
@@ -73,13 +75,14 @@ pub const fn q_inv(a: u16) -> u16 {
 }
 
 /// Multiply two polynomials in `Z_3329[X] / (X^256 + 1)`.
+///
+/// The coefficient loop is unconditional (a zero `a[i]` still sweeps the
+/// whole row, each product is zero) and the modular helpers are
+/// branch-free, so no branch depends on the secret coefficients.
 #[must_use]
 pub fn poly_mul(a: &KemPoly, b: &KemPoly) -> KemPoly {
     let mut out = [0u16; ML_KEM_N];
     for (i, &ai) in a.iter().enumerate() {
-        if ai == 0 {
-            continue;
-        }
         for (j, &bj) in b.iter().enumerate() {
             let prod = q_mul(ai, bj);
             if i + j < ML_KEM_N {
@@ -513,9 +516,7 @@ pub fn fo_oblivious_select(
         for byte_idx in 0..SHARED_SECRET_SIZE {
             let mut m_byte = 0u8;
             for bit in 0..8 {
-                if masked[p][byte_idx * 8 + bit] {
-                    m_byte |= 1u8 << bit;
-                }
+                m_byte |= u8::from(masked[p][byte_idx * 8 + bit]) << bit;
             }
             out[p][byte_idx] = k_perp_shares[p][byte_idx] ^ m_byte;
         }
@@ -550,6 +551,28 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn q_add_q_sub_are_wrapping_mod_q() {
+        let q = u32::from(ML_KEM_Q);
+        let samples = [0u16, 1, 2, 1664, 3328];
+        for &a in &samples {
+            for &b in &samples {
+                let expected_add = ((u32::from(a) + u32::from(b)) % q) as u16;
+                assert_eq!(q_add(a, b), expected_add, "q_add({a}, {b})");
+                let expected_sub = ((u32::from(a) + q - u32::from(b)) % q) as u16;
+                assert_eq!(q_sub(a, b), expected_sub, "q_sub({a}, {b})");
+            }
+        }
+        for a in 0..40u16 {
+            for b in (0..ML_KEM_Q).step_by(37) {
+                let expected_add = ((u32::from(a) + u32::from(b)) % q) as u16;
+                assert_eq!(q_add(a, b), expected_add);
+                let expected_sub = ((u32::from(a) + q - u32::from(b)) % q) as u16;
+                assert_eq!(q_sub(a, b), expected_sub);
+            }
+        }
     }
 
     #[test]

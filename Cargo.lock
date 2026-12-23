@@ -1565,6 +1565,7 @@ dependencies = [
  "confium-tc-gg18",
  "confium-tc-mayo",
  "confium-tc-ml-dsa",
+ "confium-tc-ml-kem",
  "confium-tc-slh-dsa",
  "confium-transparency",
  "criterion",

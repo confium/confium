@@ -279,9 +279,7 @@ pub fn a2b_64_mod_q(arith_shares: &[&[u16]], pool: &mut LaneBeaverPool) -> Resul
         for (lane, &v) in vals.iter().enumerate() {
             let v = u64::from(v % ML_KEM_Q);
             for (bit, slot) in s.iter_mut().enumerate() {
-                if (v >> bit) & 1 == 1 {
-                    slot[party] |= 1u64 << lane;
-                }
+                slot[party] |= ((v >> bit) & 1) << lane;
             }
         }
         s

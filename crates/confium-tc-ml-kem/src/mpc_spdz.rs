@@ -261,7 +261,7 @@ fn share_auth_lane(
     out[n - 1].val = val ^ val_sum;
 
     for bit in 0..64 {
-        let target_mac = if (val >> bit) & 1 == 1 { alpha } else { 0 };
+        let target_mac = alpha & 0u64.wrapping_sub((val >> bit) & 1);
         let mut mac_sum = 0u64;
         for slot in out.iter_mut().take(n - 1) {
             let m = rng.next().expect("rng");
@@ -467,9 +467,7 @@ impl SpdzContext {
 
         for rec in &self.opened {
             for bit in 0..64 {
-                if (rec.opened_val >> bit) & 1 == 1 {
-                    v_acc ^= weight;
-                }
+                v_acc ^= weight & 0u64.wrapping_sub((rec.opened_val >> bit) & 1);
                 for (dst, macs) in m_acc.iter_mut().zip(rec.party_macs.iter()) {
                     *dst ^= gf2_64_mul(weight, macs[bit]);
                 }
