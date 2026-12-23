@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Kani proofs for the COSE CBOR reader bounds by @[object]
 
+### Other
+
+- Release v0.10.17 by @[object]
+
+### Added
+
+- Kani proofs for the COSE CBOR reader bounds by @[object]
+
 ### Fixed
 
 - Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
