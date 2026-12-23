@@ -9,7 +9,7 @@
 //! - AUT slot (authentication)
 //!
 //! Real hardware integration is provided by the `pcsc-backend` feature,
-//! which adds [`PcscOpenpgpCardBackend`] (via the `openpgp-card` +
+//! which adds `PcscOpenpgpCardBackend` (via the `openpgp-card` +
 //! `card-backend-pcsc` crates, which depend on PCSC). Without that
 //! feature this crate provides the trait interface and an in-memory
 //! mock backend for testing.
