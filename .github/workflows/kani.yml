@@ -1,8 +1,8 @@
 # Kani formal-verification proofs.
 #
-# Runs the Kani proof harnesses (currently the Merkle pow2 split in
-# confium-transparency) on pull requests that touch them, weekly, and on
-# manual dispatch.
+# Runs the Kani proof harnesses (the Merkle pow2 split and the OTS wire
+# parser cursor bounds in confium-transparency) on pull requests that
+# touch them, weekly, and on manual dispatch.
 
 name: Kani
 
@@ -10,6 +10,7 @@ on:
   pull_request:
     paths:
       - "crates/confium-transparency/src/merkle.rs"
+      - "crates/confium-transparency/src/ots/wire.rs"
       - ".github/workflows/kani.yml"
   schedule:
     - cron: "0 5 * * 1"
