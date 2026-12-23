@@ -16,12 +16,20 @@ pub const fn add(a: u8, b: u8) -> u8 {
 }
 
 /// Multiplication in `GF(16) = F_2[x] / (x^4 + x + 1)`.
+///
+/// Branch-free carry-less multiply: each bit of `b` is expanded to a
+/// full-width mask with `wrapping_sub` (passed through `black_box` so
+/// LLVM cannot turn the loop-invariant scalar bits into unswitched
+/// branches).
 #[inline]
 #[must_use]
 pub const fn mul(a: u8, b: u8) -> u8 {
     let a = a & 0x0f;
     let b = b & 0x0f;
-    let p = ((a & 1) * b) ^ ((a & 2) * b) ^ ((a & 4) * b) ^ ((a & 8) * b);
+    let p = (a & core::hint::black_box(0u8.wrapping_sub(b & 1)))
+        ^ ((a << 1) & core::hint::black_box(0u8.wrapping_sub((b >> 1) & 1)))
+        ^ ((a << 2) & core::hint::black_box(0u8.wrapping_sub((b >> 2) & 1)))
+        ^ ((a << 3) & core::hint::black_box(0u8.wrapping_sub((b >> 3) & 1)));
     let top = p & 0xf0;
     (p ^ (top >> 4) ^ (top >> 3)) & 0x0f
 }
@@ -45,7 +53,10 @@ pub const fn inv(a: u8) -> u8 {
 #[must_use]
 const fn mul_fx8(a: u8, b: u64) -> u64 {
     let a = (a & 0x0f) as u64;
-    let p = ((a & 1) * b) ^ ((a & 2) * b) ^ ((a & 4) * b) ^ ((a & 8) * b);
+    let p = (b & core::hint::black_box(0u64.wrapping_sub(a & 1)))
+        ^ ((b << 1) & core::hint::black_box(0u64.wrapping_sub((a >> 1) & 1)))
+        ^ ((b << 2) & core::hint::black_box(0u64.wrapping_sub((a >> 2) & 1)))
+        ^ ((b << 3) & core::hint::black_box(0u64.wrapping_sub((a >> 3) & 1)));
     let top = p & 0xf0f0_f0f0_f0f0_f0f0;
     (p ^ (top >> 4) ^ (top >> 3)) & 0x0f0f_0f0f_0f0f_0f0f
 }
