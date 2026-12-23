@@ -221,9 +221,6 @@ pub fn expand_secret_key(set: ParamSet, csk: &[u8]) -> Result<ExpandedSecretKey>
     for r in 0..params.o {
         for c in 0..params.v {
             let o_val = o_mat[c * params.o + r];
-            if o_val == 0 {
-                continue;
-            }
             for col in 0..params.o {
                 let src = &p1o_p2[(c * params.o + col) * limbs..(c * params.o + col + 1) * limbs];
                 let dst =
@@ -333,12 +330,8 @@ pub fn whip_grid(params: &Params, grid: &[u64]) -> Vec<u8> {
             temp[i] = temp[i - 1];
         }
         temp[0] = 0;
-        if top != 0 {
-            for (t, &ft) in params.f_tail.iter().enumerate() {
-                if ft != 0 {
-                    temp[t] ^= mul(ft, top);
-                }
-            }
+        for (t, &ft) in params.f_tail.iter().enumerate() {
+            temp[t] ^= mul(ft, top);
         }
 
         let rc = &grid[(row * k + col) * limbs..(row * k + col + 1) * limbs];
@@ -382,9 +375,7 @@ pub fn compute_a_matrix(params: &Params, mtmp: &[u64]) -> Vec<u8> {
                 let dst_col = dst_block * o + c_idx;
                 for deg in 0..m {
                     let val = mvec_get_nibble(mvec, deg);
-                    if val != 0 {
-                        ext[(deg + l) * ko + dst_col] ^= val;
-                    }
+                    ext[(deg + l) * ko + dst_col] ^= val;
                 }
             }
         }
@@ -397,14 +388,9 @@ pub fn compute_a_matrix(params: &Params, mtmp: &[u64]) -> Vec<u8> {
         let shift = deg - m;
         let src_row = &ext[deg * ko..(deg + 1) * ko];
         for (t, &ft) in params.f_tail.iter().enumerate() {
-            if ft == 0 {
-                continue;
-            }
             let dst_row = &mut out[(shift + t) * ko..(shift + t + 1) * ko];
             for (dst, &v) in dst_row.iter_mut().zip(src_row) {
-                if v != 0 {
-                    *dst ^= mul(ft, v);
-                }
+                *dst ^= mul(ft, v);
             }
         }
     }
@@ -498,9 +484,6 @@ pub fn verify_expanded(epk: &ExpandedPublicKey, message: &[u8], sig: &[u8]) -> R
     for row in 0..p.k {
         for j in 0..p.n {
             let sv = s[row * p.n + j];
-            if sv == 0 {
-                continue;
-            }
             for col in 0..p.k {
                 let src = &ps[(j * p.k + col) * limbs..(j * p.k + col + 1) * limbs];
                 let dst = &mut sps[(row * p.k + col) * limbs..(row * p.k + col + 1) * limbs];

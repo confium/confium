@@ -6,8 +6,6 @@ use crate::error::{Error, Result};
 /// Maximum number of Shamir parties over `GF(16)` (`|F_16^*| = 15`).
 pub const MAX_PARTIES: usize = 15;
 
-const INV_TABLE: [u8; 16] = [0, 1, 9, 14, 13, 11, 7, 6, 15, 2, 12, 5, 10, 4, 3, 8];
-
 /// Addition/subtraction in `GF(16)` (characteristic 2).
 #[inline]
 #[must_use]
@@ -27,10 +25,17 @@ pub const fn mul(a: u8, b: u8) -> u8 {
 }
 
 /// Multiplicative inverse in `GF(16)` (`0` maps to `0`).
+///
+/// Computed as `a^14 = a^2 · a^4 · a^8` by a fixed squaring chain —
+/// branch-free, with no lookup indexed by the secret element. `0^14 = 0`
+/// naturally.
 #[inline]
 #[must_use]
 pub const fn inv(a: u8) -> u8 {
-    INV_TABLE[(a & 0x0f) as usize]
+    let a2 = mul(a, a);
+    let a4 = mul(a2, a2);
+    let a8 = mul(a4, a4);
+    mul(mul(a8, a4), a2)
 }
 
 /// Multiply 8 GF(16) elements stored in the low nibble of each byte of `b` by scalar `a`.
@@ -53,11 +58,11 @@ pub const fn mul_limb(a: u8, limb: u64) -> u64 {
 }
 
 /// `dst[i] ^= mul_limb(scalar, src[i])` across `m_vec_limbs`.
+///
+/// The sweep is unconditional — a zero scalar still visits every limb
+/// (each product is zero), so the loop never branches on the scalar.
 #[inline]
 pub fn mvec_mul_add(src: &[u64], scalar: u8, dst: &mut [u64]) {
-    if scalar == 0 {
-        return;
-    }
     for (d, &s) in dst.iter_mut().zip(src) {
         *d ^= mul_limb(scalar, s);
     }
@@ -220,6 +225,9 @@ pub fn validate_roster(threshold: usize, party_count: usize) -> Result<()> {
 
 /// Matrix multiplication over `GF(16)`: `C = A * B` where `A` is `rows x inner`
 /// and `B` is `inner x cols` (row-major, one field element per byte).
+///
+/// The coefficient loop is unconditional: zero entries still multiply
+/// through (the product is zero), so no branch depends on `A`'s values.
 #[must_use]
 pub fn mat_mul(a: &[u8], b: &[u8], rows: usize, inner: usize, cols: usize) -> Vec<u8> {
     debug_assert_eq!(a.len(), rows * inner);
@@ -229,9 +237,6 @@ pub fn mat_mul(a: &[u8], b: &[u8], rows: usize, inner: usize, cols: usize) -> Ve
         let a_row = &a[r * inner..(r + 1) * inner];
         let c_row = &mut c[r * cols..(r + 1) * cols];
         for (k, &aik) in a_row.iter().enumerate() {
-            if aik == 0 {
-                continue;
-            }
             let b_row = &b[k * cols..(k + 1) * cols];
             for (dst, &bkj) in c_row.iter_mut().zip(b_row) {
                 *dst ^= mul(aik, bkj);
@@ -378,7 +383,11 @@ mod tests {
 
     #[test]
     fn gf16_field_axioms_and_limb_mul() {
+        // Expected inverses, pinned against the reference polynomial.
+        let inv_expected: [u8; 16] = [0, 1, 9, 14, 13, 11, 7, 6, 15, 2, 12, 5, 10, 4, 3, 8];
         for a in 0..16u8 {
+            assert_eq!(inv(a), inv_expected[a as usize], "inv({a})");
+            assert_eq!(inv(a) & 0x0f, inv(a), "inv({a}) stays in the field");
             if a != 0 {
                 assert_eq!(mul(a, inv(a)), 1);
             }

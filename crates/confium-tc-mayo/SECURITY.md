@@ -22,7 +22,14 @@ MAYO-2, MAYO-3, and MAYO-5 public keys and signatures.
    has no MACs or zero-knowledge proofs of share consistency; a
    malicious party can cause verification failure (detected by the final
    standard MAYO verify check) or probe rank failure.
-3. **Not constant-time.** Field arithmetic, Gaussian elimination, and
-   share serialization prioritize clarity over side-channel hardening.
+3. **Partially constant-time.** The `GF(16)` scalar arithmetic is
+   branch-free: `mul`/`mul_limb` are pure bitwise operations, `inv` is a
+   fixed squaring chain (`a^14`, zero maps to zero), and the matrix
+   sweeps (`mvec_mul_add`, `mat_mul`) process every entry unconditionally
+   with no zero-skip branch. Gaussian elimination (`is_full_rank`,
+   `solve_linear_system`), share serialization, and the protocol control
+   flow are **not** audited for constant-time behaviour, so the protocol
+   as a whole remains unsuitable wherever a local timing adversary can
+   observe signing.
 4. **No NIST CSOR OID.** MAYO is a NIST Round 3 on-ramp candidate; wire
    format follows the Round 3 reference submission (`mayo-sys`).

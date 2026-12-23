@@ -18,6 +18,9 @@ confium-transparency = { path = "../confium-transparency", version = "0.10.17" }
 confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.17" }
 confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.17" }
 confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.17" }
+confium-tc-mayo = { path = "../confium-tc-mayo", version = "0.10.17" }
+confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.17" }
+confium-tc-slh-dsa = { path = "../confium-tc-slh-dsa", version = "0.10.17" }
 jiff = { workspace = true }
 criterion = { workspace = true }
 ed25519-dalek = { workspace = true }
