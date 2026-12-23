@@ -150,7 +150,7 @@ pub fn mul(a: u32, b: u32) -> u32 {
 /// the result is congruent to `x` and lies in `(−m/2, m/2]` (negative
 /// values stored as `q − |x|`). `m` must be even and `m < q`.
 ///
-/// Branch-free: the remainder comes from [`ct_divrem`] (Barrett, no
+/// Branch-free: the remainder comes from `ct_divrem` (Barrett, no
 /// division on the secret), and the sign choice is a constant-time
 /// select.
 #[must_use]
@@ -312,7 +312,7 @@ pub fn power2round(t: &Poly) -> (Poly, Poly) {
 /// FIPS 204 Algorithm 36 Decompose (runtime modulus): `(r1, r0)` with
 /// `r = 2γ2·r1 + r0`, handling the `r − r0 = q − 1` edge case.
 ///
-/// Branch-free: the quotient comes from [`ct_divrem`] (Barrett, no
+/// Branch-free: the quotient comes from `ct_divrem` (Barrett, no
 /// division on the secret dividend), and the `q − 1` edge case is a
 /// constant-time select instead of a branch.
 #[must_use]
