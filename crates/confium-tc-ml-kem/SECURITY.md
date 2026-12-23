@@ -107,13 +107,15 @@ formally audited, no malicious-security MACs yet).
 
 ## Constant-time and side-channel posture
 
-The threshold layer (GF(2^8) multiply/interpolate, blob encoding, seed
-reconstruction) is written for clarity and is **not constant-time**. The
-single-party primitives are the `ml-kem` crate's own; this crate adds no
-hardening of its own around them. Where a local timing or memory
-adversary can observe the combiner, the reconstructed seed is exposed —
-which is the control-not-computation boundary above, not an incidental
-gap.
+The GF(2^8) arithmetic is branch-free (`gf::mul` is a fixed 8-step
+loop, `gf::inv` a fixed squaring chain, `gf::pow` a fixed 16-step
+loop). The rest of the threshold layer — blob encoding, seed
+reconstruction, combiner control flow — is not audited for
+constant-time behaviour. The single-party primitives are the `ml-kem`
+crate's own; this crate adds no hardening of its own around them.
+Where a local timing or memory adversary can observe the combiner, the
+reconstructed seed is exposed — which is the control-not-computation
+boundary above, not an incidental gap.
 
 ## Differences from published threshold PQC KEM constructions
 

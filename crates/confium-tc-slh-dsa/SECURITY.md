@@ -146,15 +146,16 @@ tests.
 
 ## Constant-time and side-channel posture
 
-The threshold layer is **not constant-time**. The GF(2^8) arithmetic in
-`gf::mul` loops over the bits of its operand (`while b != 0`, `if b & 1
-!= 0`) and `gf::inv` branches on zero, so the byte-wise Shamir/Lagrange
-share arithmetic is secret-dependent. The control-layer combiner also
-transiently reconstructs the full `(SK.seed ‖ SK.prf)` seed in memory
-(see the one-time-leak analysis above). The FIPS 205 hash/sign core is
+The GF(2^8) arithmetic is branch-free (`gf::mul` is a fixed 8-step
+loop, `gf::inv` a fixed squaring chain, `gf::pow` a fixed 16-step
+loop), so the byte-wise Shamir/Lagrange share arithmetic no longer
+loops over operand bits. The control-layer combiner still transiently
+reconstructs the full `(SK.seed ‖ SK.prf)` seed in memory (see the
+one-time-leak analysis above), and the rest of the protocol layer is
+not audited for constant-time behaviour. The FIPS 205 hash/sign core is
 the upstream `slh-dsa` crate. Do not expose the threshold paths to a
-local timing adversary; constant-time GF(2^8) arithmetic and a
-distributed signing construction are required before any production use.
+local timing adversary; a distributed signing construction is required
+before any production use.
 
 ## Trust model and assumptions
 
