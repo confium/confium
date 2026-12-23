@@ -551,11 +551,6 @@ jobs:
       - name: Check semver compatibility
         # confium-store-tpm is excluded because its `tpm` feature pulls
         # tss-esapi-sys, whose build script cannot build on CI runners
-        # (no TSS system libraries / unsupported target tuple). The
-        # crate publishes; its semver baseline just cannot be built
-        # there.
-        # confium-store-tpm is excluded because its `tpm` feature pulls
-        # tss-esapi-sys, whose build script cannot build on CI runners
         # (no TSS system libraries / unsupported target tuple); its API
         # surface is covered by the workspace test jobs instead.
         # (confium-bp512 / confium-tc-ecdh / confium-threshold carry the
@@ -563,23 +558,16 @@ jobs:
         # are non-breaking; verified: all three check 208/208 against the
         # v0.10.11 baseline.)
         #
-        # The temporary exclusions for confium-tls-signer (#526),
-        # confium-tc-bls (#527) and the new confium-tc-frost-secp256k1
-        # crate were dropped after v0.10.14 shipped: the baseline now
-        # contains the #[non_exhaustive] enums and the new crate.
-        # TEMPORARY: confium-tc removed its mock byte-XOR reshare module
-        # (#553); real proactive refresh lives in the scheme crates. Drop
-        # this exclusion once the baseline no longer contains the module.
-        # TEMPORARY: confium-hqc is a new crate with no baseline yet;
-        # drop this exclusion once a release publishes it.
-        # TEMPORARY: confium (the user-facing umbrella crate) is new and has
-        # no baseline yet; drop this exclusion once a release publishes it.
+        # Temporary exclusions have all been dropped: confium-tls-signer
+        # (#526), confium-tc-bls (#527), confium-tc-frost-secp256k1 and
+        # confium-tc's removed mock reshare module (#553) after v0.10.14;
+        # confium-hqc and the confium umbrella crate after v0.10.16
+        # published the first baseline versions of both.
         # confium-go-bridge is an unpublished staticlib (publish = false) with
         # no library API surface; it is not semver-checked.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
-          --exclude confium-store-tpm --exclude confium-tc --exclude confium-hqc
-          --exclude confium --exclude confium-go-bridge
+          --exclude confium-store-tpm --exclude confium-go-bridge
 
   # ============================================================================
   # Summary
