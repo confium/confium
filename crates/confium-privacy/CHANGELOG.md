@@ -9,6 +9,15 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Fixed
 
+- Never generate a zero pairwise mask in secure aggregation by @[object]
+
+### Other
+
+- Enable #![warn(missing_docs)] on confium-privacy ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+- Triage TODO/FIXME markers to issue references ([#536](https://github.com/confium/confium/pull/536)) by @[object]
+
+### Fixed
+
 - Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
 
 ### Other

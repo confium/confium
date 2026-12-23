@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Enable #![warn(missing_docs)] on nested coordinator modules and binary roots ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+
+### Other
+
 - Chore(deps)(deps): bump the cargo-dependencies group across 1 directory with 4 updates by @[object]
 
 ### Other

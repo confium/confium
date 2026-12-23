@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Triage TODO/FIXME markers to issue references ([#536](https://github.com/confium/confium/pull/536)) by @[object]
+
 ### Added
 
 - MQOM verify-only backend + workspace MSRV 1.95 ([#525](https://github.com/confium/confium/pull/525)) by @[object]
