@@ -22,6 +22,11 @@ schemes (e.g. CNML for metrology) adopt the framework through this crate:
   acceptance policies producing graduated trust decisions.
 - **Revocation** — signed CRLs, artifact-to-authority-state hash
   bindings, transitive propagation, and forward/reverse queries.
+- **Hardware attestation** — a verified Yubico PIV attestation becomes
+  an `identity`-dimension co-signature block: the attested on-card key
+  signs the artifact input and the block's signer reference records
+  device serial, firmware, form factor, PIN/touch policy, key origin
+  and the attestation-certificate fingerprint.
 - **Ceremony records** — verifiable transcripts of threshold ceremonies.
 - **Registries** — the five scheme-maintained registries (dimensions,
   algorithms, ceremony types, format profiles, scope dimensions).

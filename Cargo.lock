@@ -1878,6 +1878,7 @@ dependencies = [
 name = "confium-it"
 version = "0.10.15"
 dependencies = [
+ "aes-gcm",
  "confium-api",
  "confium-composite",
  "confium-coordinator",
@@ -1885,6 +1886,9 @@ dependencies = [
  "confium-mock-plugin",
  "confium-net",
  "confium-net-noise",
+ "confium-pki",
+ "confium-signatif",
+ "confium-store-openpgp-card",
  "confium-tc",
  "confium-tc-cmp20",
  "confium-tc-frost-ed448",
@@ -1897,14 +1901,17 @@ dependencies = [
  "confium-verify-pqc",
  "ed25519-dalek",
  "getrandom 0.4.4",
+ "hkdf",
  "jiff 1.1.1",
  "libloading 0.9.1",
  "ml-dsa",
  "p256",
+ "pcsc",
  "proptest",
  "rand_core 0.6.4",
  "serde_json",
  "sha2 0.11.3",
+ "x25519-dalek",
 ]
 
 [[package]]
@@ -2182,6 +2189,7 @@ dependencies = [
  "proptest",
  "rand_core 0.6.4",
  "rcgen",
+ "rsa",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2586,7 +2594,6 @@ name = "confium-tc-gg18"
 version = "0.10.15"
 dependencies = [
  "confium-tc",
- "crypto-bigint",
  "elliptic-curve",
  "getrandom 0.4.4",
  "inventory",
