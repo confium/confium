@@ -29,7 +29,7 @@ confium-ceremony = { workspace = true, optional = true }
 confium-composite = { workspace = true, optional = true }
 confium-composite-threshold = { workspace = true, optional = true }
 confium-coordinator = { workspace = true, optional = true }
-confium_core = { package = "confium-core", path = "../confium-core", version = "0.10.15" }
+confium_core = { package = "confium-core", path = "../confium-core", version = "0.10.16" }
 confium-crypto-vss = { workspace = true, optional = true }
 confium-crypto-zk = { workspace = true, optional = true }
 confium-daemon = { workspace = true, optional = true }

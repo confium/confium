@@ -30,7 +30,9 @@ pub struct OtChoice {
 /// Sender's encrypted messages.
 #[derive(Debug, Clone)]
 pub struct OtEncrypted {
+    /// Encryption of message 0.
     pub e0: Vec<u8>,
+    /// Encryption of message 1.
     pub e1: Vec<u8>,
 }
 

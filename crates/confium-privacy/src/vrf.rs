@@ -17,15 +17,20 @@ use sha2::{Digest, Sha256};
 /// A VRF proof: (gamma, c, s).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VrfProof {
+    /// Hex-encoded `gamma` group element.
     pub gamma_hex: String,
+    /// Hex-encoded challenge `c`.
     pub c_hex: String,
+    /// Hex-encoded response `s`.
     pub s_hex: String,
 }
 
 /// A VRF output: the deterministic pseudo-random value + proof.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VrfOutput {
+    /// Hex-encoded PRF output hash.
     pub output_hex: String,
+    /// Proof of correct evaluation.
     pub proof: VrfProof,
 }
 

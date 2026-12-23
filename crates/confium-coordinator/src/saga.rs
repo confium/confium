@@ -6,8 +6,11 @@ use std::collections::HashMap;
 /// A saga step with forward action and compensation.
 #[derive(Debug, Clone)]
 pub struct SagaStep {
+    /// Step name.
     pub name: String,
+    /// Whether the forward action succeeded.
     pub completed: bool,
+    /// Whether the forward action failed.
     pub failed: bool,
 }
 
@@ -15,23 +18,34 @@ pub struct SagaStep {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SagaState {
+    /// Steps are executing.
     Running,
+    /// All steps completed successfully.
     Completed,
+    /// Undoing completed steps after a failure.
     Compensating,
+    /// All completed steps were undone.
     Compensated,
+    /// A step failed and compensation is not possible or failed.
     Failed,
 }
 
 /// A saga orchestrating multi-step ceremonies.
 pub struct Saga {
+    /// Identifier of the saga.
     pub saga_id: String,
+    /// Steps in execution order.
     pub steps: Vec<SagaStep>,
+    /// Current saga state.
     pub state: SagaState,
+    /// Index of the step currently executing.
     pub current_step: usize,
+    /// Per-step result values keyed by step name.
     pub results: HashMap<String, String>,
 }
 
 impl Saga {
+    /// Create a running saga with the named steps.
     pub fn new(saga_id: &str, step_names: &[&str]) -> Self {
         let steps = step_names
             .iter()
@@ -103,11 +117,13 @@ impl Saga {
         Ok(())
     }
 
+    /// Fraction of steps completed (`0.0`–`1.0`).
     pub fn progress(&self) -> f64 {
         let completed = self.steps.iter().filter(|s| s.completed).count();
         completed as f64 / self.steps.len().max(1) as f64
     }
 
+    /// Names of the completed steps.
     pub fn completed_steps(&self) -> Vec<&str> {
         self.steps
             .iter()
@@ -116,6 +132,7 @@ impl Saga {
             .collect()
     }
 
+    /// Number of steps in the saga.
     pub fn step_count(&self) -> usize {
         self.steps.len()
     }

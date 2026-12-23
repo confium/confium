@@ -9,74 +9,104 @@ use serde::{Deserialize, Serialize};
 /// A Grafana dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Dashboard {
+    /// Dashboard title.
     pub title: String,
+    /// Stable dashboard identifier.
     pub uid: String,
     #[serde(rename = "schemaVersion")]
+    /// Grafana schema version.
     pub schema_version: u32,
+    /// Dashboard version.
     pub version: u32,
+    /// Auto-refresh interval.
     pub refresh: String,
+    /// Default time range.
     pub time: TimeRange,
+    /// Template variable definitions.
     pub templating: Templating,
+    /// Dashboard panels.
     pub panels: Vec<Panel>,
 }
 
 /// Time range for the dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimeRange {
+    /// Start of the range.
     pub from: String,
+    /// End of the range.
     pub to: String,
 }
 
 /// Templating variables.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Templating {
+    /// Template variables.
     pub list: Vec<TemplateVar>,
 }
 
 /// A template variable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TemplateVar {
+    /// Variable name.
     pub name: String,
     #[serde(rename = "type")]
+    /// Variable type.
     pub var_type: String,
+    /// Variable query.
     pub query: String,
+    /// Currently selected value.
     pub current: TemplateCurrent,
 }
 
 /// Current value for a template variable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TemplateCurrent {
+    /// Display text of the value.
     pub text: String,
+    /// Value of the selected option.
     pub value: String,
 }
 
 /// A dashboard panel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Panel {
+    /// Panel identifier.
     pub id: u32,
+    /// Panel title.
     pub title: String,
     #[serde(rename = "type")]
+    /// Panel visualization type.
     pub panel_type: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// Optional datasource name.
     pub datasource: Option<String>,
+    /// Grid position and size.
     pub grid_pos: GridPos,
+    /// Prometheus query targets.
     pub targets: Vec<Target>,
 }
 
 /// Grid position.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GridPos {
+    /// Height in grid units.
     pub h: u32,
+    /// Width in grid units.
     pub w: u32,
+    /// Horizontal position in grid units.
     pub x: u32,
+    /// Vertical position in grid units.
     pub y: u32,
 }
 
 /// A Prometheus query target.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Target {
+    /// PromQL expression.
     pub expr: String,
+    /// Legend format string.
     pub legend_format: String,
+    /// Target reference id.
     pub ref_id: String,
 }
 

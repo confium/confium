@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 /// ElGamal ciphertext: (ephemeral point, encrypted point).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ciphertext {
+    /// Hex-encoded first component `c1`.
     pub c1_hex: String,
+    /// Hex-encoded second component `c2`.
     pub c2_hex: String,
 }
 

@@ -13,6 +13,7 @@ pub struct CoordinatorBuilder {
 }
 
 impl CoordinatorBuilder {
+    /// Create a builder with default configuration.
     pub fn new() -> Self {
         Self {
             container: Container::new(),

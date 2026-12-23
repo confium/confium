@@ -42,9 +42,10 @@
 //! ```
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![allow(ambiguous_glob_reexports)]
 
+pub mod attestation;
 pub mod cert;
 pub mod csr;
 pub mod path;

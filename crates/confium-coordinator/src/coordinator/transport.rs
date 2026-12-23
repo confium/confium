@@ -8,7 +8,9 @@ use std::io::{Read, Write};
 /// Transport mode — client or server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransportMode {
+    /// Client side of the connection.
     Client,
+    /// Server side of the connection.
     Server,
 }
 
@@ -29,6 +31,7 @@ pub struct PlaintextTransport {
 }
 
 impl PlaintextTransport {
+    /// Wrap a plaintext TCP stream.
     pub fn new(stream: std::net::TcpStream) -> Self {
         let peer = stream.peer_addr().ok().map(|a| a.to_string());
         Self {

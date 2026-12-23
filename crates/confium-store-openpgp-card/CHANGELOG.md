@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Real PC/SC hardware backend for OpenPGP cards by @[object]
+
+### Fixed
+
+- Drop broken intra-doc link; remove unused crypto-bigint dep by @[object]
+
+### Other
+
+- Enable #![warn(missing_docs)] on the 16 fully documented crates ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+- Triage TODO/FIXME markers to issue references ([#536](https://github.com/confium/confium/pull/536)) by @[object]
+
+### Added
+
 - BrainpoolP512r1 curve, RFC 9980 OpenPGP PQC, rnp-rs 0.1.21 (#449, #461, #383) by @[object]
 
 ### Other

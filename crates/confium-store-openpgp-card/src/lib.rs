@@ -8,14 +8,16 @@
 //! - DEC slot (decryption)
 //! - AUT slot (authentication)
 //!
-//! Real hardware integration requires `openpgp-card` + `card-backend-pcsc`
-//! crates, which depend on PCSC. This crate provides the trait interface
-//! and an in-memory mock backend for testing.
+//! Real hardware integration is provided by the `pcsc-backend` feature,
+//! which adds `PcscOpenpgpCardBackend` (via the `openpgp-card` +
+//! `card-backend-pcsc` crates, which depend on PCSC). Without that
+//! feature this crate provides the trait interface and an in-memory
+//! mock backend for testing.
 //!
 //! See `TODO.roadmap/34-identity-and-hardware.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 mod backend;
 mod slot;
@@ -28,3 +30,9 @@ mod rnp_backend;
 
 #[cfg(feature = "rnp-backend")]
 pub use rnp_backend::*;
+
+#[cfg(feature = "pcsc-backend")]
+mod pcsc_backend;
+
+#[cfg(feature = "pcsc-backend")]
+pub use pcsc_backend::*;

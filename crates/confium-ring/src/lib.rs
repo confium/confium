@@ -12,7 +12,7 @@
 //! See `TODO.roadmap/39-threshold-ring-signatures.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 use serde::{Deserialize, Serialize};
 

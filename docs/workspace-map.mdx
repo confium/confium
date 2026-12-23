@@ -1,4 +1,4 @@
-<!-- 85 crates total, 85 categorized -->
+<!-- 86 crates total, 86 categorized -->
 
 ---
 title: Workspace map
@@ -7,7 +7,7 @@ description: Every Confium Rust crate organized by pillar with one-line descript
 
 # Workspace map
 
-The Confium Rust workspace contains 85 crates organized by concern. Users add one crate — [`confium`](https://docs.rs/confium) — with use-case features; the rest are its modules.
+The Confium Rust workspace contains 86 crates organized by concern. Users add one crate — [`confium`](https://docs.rs/confium) — with use-case features; the rest are its modules.
 This page maps every crate to its pillar and role. The same catalogue is generated
 for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/ecosystem/crates/).
 
@@ -25,7 +25,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | **PKI-replacement adapters** | Drop-in adapters that let existing consumers keep their APIs: PKCS#11 v3.0 server, OpenSSL 3.0 provider, TLS 1.3 signer and JCE provider. |
 | **Services & coordination** | The signing coordinator, signerd, the verification server, the OIDC verifier and observability. |
 | **Product facades** | Curated entry points for the deployment modes — Threshold, Keyless, Verify — plus the SIGNATIF verification framework. |
-| **CLI, daemon & bindings** | The command-line tool, the JSON-RPC daemon and the Node.js and WASM bindings (Python and Go live beside the workspace). |
+| **CLI, daemon & bindings** | The command-line tool, the JSON-RPC daemon, the Node.js and WASM bindings, and the Go cgo bridge (the Go package and the Python bindings live beside the workspace). |
 | **Deployment & operations** | Deployment manifests and actor identity, auditable ceremony transcripts, the Kubernetes operator and threshold key patterns. |
 | **Testing, conformance & tooling** | ACVP and cross-language conformance vectors, the NIST MPTS evaluation harness, runnable examples, benchmarks, fuzz targets and cross-crate tests. |
 
@@ -86,7 +86,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | `confium-hqc` | HQC (FIPS 207) post-quantum KEM support — the standard parameter sets HQC-128/192/256 |
 | `confium-privacy` | Privacy-preserving crypto: MPC, PSI, PIR, differential privacy, ring signatures |
 | `confium-ring` | Threshold ring signatures for anonymous signing in Confium |
-| `confium-verify-pqc` | Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, HAWK, MAYO, MQOM, QR-UOV, SQIsign, UOV) and FN-DSA (Falcon) |
+| `confium-verify-pqc` | Verify-only support for NIST on-ramp Round 3 PQC signature candidates (FAEST, HAWK, MAYO, MQOM, QR-UOV, SNOVA, SQIsign, UOV) and FN-DSA (Falcon) |
 
 ## PKI & certificates
 
@@ -161,6 +161,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | `confium-cli` | Command-line interface for the Confium threshold cryptography framework |
 | `confium-daemon` | JSON-RPC daemon for the Confium threshold cryptography framework |
 | `confium-node` | Node.js bindings for the Confium threshold cryptography framework |
+| `confium-go-bridge` | C ABI static-library bridge backing the Go bindings (`crates/confium-go`) |
 | `confium-wasm` | Browser/Node.js verifier package for Confium — composite signatures, transparency proofs, certificate validation. WASM-bindgen surface; verifier-only by design. |
 
 ## Deployment & operations

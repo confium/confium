@@ -11,41 +11,59 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeRole {
+    /// Node follows the current leader.
     Follower,
+    /// Node is soliciting votes.
     Candidate,
+    /// Node is the current leader.
     Leader,
 }
 
 /// Vote request from a candidate.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoteRequest {
+    /// Candidate's election term.
     pub term: u64,
+    /// Identifier of the candidate.
     pub candidate_id: String,
+    /// Index of the candidate's last log entry.
     pub last_log_index: u64,
+    /// Term of the candidate's last log entry.
     pub last_log_term: u64,
 }
 
 /// Vote response from a peer.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoteResponse {
+    /// Responder's current term.
     pub term: u64,
+    /// Whether the vote was granted.
     pub vote_granted: bool,
 }
 
 /// Election state for one coordinator instance.
 #[derive(Debug, Clone)]
 pub struct ElectionState {
+    /// Identifier of this node.
     pub node_id: String,
+    /// Current role of this node.
     pub role: NodeRole,
+    /// Current election term.
     pub current_term: u64,
+    /// Candidate voted for in this term, if any.
     pub voted_for: Option<String>,
+    /// Known leader, if any.
     pub leader_id: Option<String>,
+    /// Time of the last leader heartbeat.
     pub last_heartbeat: Timestamp,
+    /// Total number of nodes in the cluster.
     pub cluster_size: usize,
+    /// Vote responses received this election, keyed by voter.
     pub votes_received: HashMap<String, bool>,
 }
 
 impl ElectionState {
+    /// Create a follower state for `node_id` in a cluster of `cluster_size`.
     pub fn new(node_id: String, cluster_size: usize) -> Self {
         Self {
             node_id,
@@ -59,6 +77,7 @@ impl ElectionState {
         }
     }
 
+    /// Step down to follower in `term`.
     pub fn become_follower(&mut self, term: u64, leader_id: Option<String>) {
         self.role = NodeRole::Follower;
         self.current_term = term;
@@ -68,6 +87,7 @@ impl ElectionState {
         self.votes_received.clear();
     }
 
+    /// Start a new election term as candidate.
     pub fn become_candidate(&mut self) {
         self.current_term += 1;
         self.role = NodeRole::Candidate;
@@ -85,12 +105,14 @@ impl ElectionState {
         }
     }
 
+    /// Become leader for the current term.
     pub fn become_leader(&mut self) {
         self.role = NodeRole::Leader;
         self.leader_id = Some(self.node_id.clone());
         self.last_heartbeat = Timestamp::now();
     }
 
+    /// Record a vote from `voter_id`; returns `true` when a majority elects this node.
     pub fn record_vote(&mut self, voter_id: &str, granted: bool) -> bool {
         self.votes_received.insert(voter_id.into(), granted);
         let votes = self.votes_received.values().filter(|&&v| v).count();
@@ -103,6 +125,7 @@ impl ElectionState {
         }
     }
 
+    /// Handle a vote request and return this node's response.
     pub fn handle_vote_request(&mut self, req: &VoteRequest) -> VoteResponse {
         if req.term > self.current_term {
             self.become_follower(req.term, None);
@@ -118,6 +141,7 @@ impl ElectionState {
         }
     }
 
+    /// Handle a vote response, stepping down on a higher term.
     pub fn handle_vote_response(&mut self, voter: &str, resp: VoteResponse) -> bool {
         if resp.term > self.current_term {
             self.become_follower(resp.term, None);

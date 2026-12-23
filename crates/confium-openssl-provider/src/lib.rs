@@ -22,7 +22,7 @@
 //! See `TODO.roadmap/28-mode2-pki-replacement.md` for full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 
 pub mod dispatch;
 

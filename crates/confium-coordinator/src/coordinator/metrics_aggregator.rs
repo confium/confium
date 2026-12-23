@@ -5,29 +5,48 @@ use serde::{Deserialize, Serialize};
 /// Metrics from a single coordinator instance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstanceMetrics {
+    /// Identifier of the coordinator instance.
     pub instance_id: String,
+    /// Number of active sessions.
     pub active_sessions: u64,
+    /// Total sessions created.
     pub total_created: u64,
+    /// Total sessions completed.
     pub total_completed: u64,
+    /// Total sessions expired.
     pub total_expired: u64,
+    /// Number of registered signers.
     pub registered_signers: u64,
+    /// Number of aggregations attempted.
     pub aggregations_attempted: u64,
+    /// Number of aggregations that failed.
     pub aggregations_failed: u64,
 }
 
 /// Aggregated metrics across multiple coordinator instances.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AggregatedMetrics {
+    /// Number of contributing instances.
     pub instance_count: usize,
+    /// Total active sessions across instances.
     pub total_active_sessions: u64,
+    /// Total sessions created.
     pub total_created: u64,
+    /// Total sessions completed.
     pub total_completed: u64,
+    /// Total sessions expired.
     pub total_expired: u64,
+    /// Total registered signers.
     pub total_signers: u64,
+    /// Total aggregations attempted.
     pub total_aggregations: u64,
+    /// Total aggregation failures.
     pub total_failures: u64,
+    /// Fraction of aggregations that succeeded.
     pub overall_success_rate: f64,
+    /// Mean active sessions per instance.
     pub avg_sessions_per_instance: f64,
+    /// Maximum active sessions on any instance.
     pub max_active_sessions: u64,
 }
 

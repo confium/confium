@@ -127,13 +127,13 @@ implementations are closed for modification. Examples:
 
 ### Unsafe code is gated
 
-65 crates carry `#![forbid(unsafe_code)]`. The 15 crates that contain
+70 crates carry `#![forbid(unsafe_code)]`. The 15 crates that contain
 unsafe code carry `#![deny(unsafe_code)]` at the crate root, with
 `#[allow(unsafe_code)]` applied only at the specific FFI boundary items
 (e.g. `confium-core` plugin-loader entry points, `confium-tc` FFI
-bindings, `confium-coordinator` libc signal handling). All FFI in
-`confium-core` uses `#[unsafe(no_mangle)]` per edition 2024
-requirements.
+bindings, `confium-coordinator` libc signal handling). `confium-acvp` is
+a test-only crate with no library target. All FFI in `confium-core`
+uses `#[unsafe(no_mangle)]` per edition 2024 requirements.
 
 ### No vendor SDKs
 

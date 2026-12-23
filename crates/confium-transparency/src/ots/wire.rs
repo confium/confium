@@ -322,6 +322,60 @@ impl Cursor<'_> {
     }
 }
 
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// `Cursor::u8` returns the byte at `pos` and advances by one, or
+    /// errors without moving `pos`; `pos` never exceeds the input length.
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn cursor_u8_is_total_and_bounded() {
+        let data: [u8; 2] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let mut cur = Cursor {
+            bytes: &data[..len],
+            pos: 0,
+        };
+        match cur.u8() {
+            Ok(b) => {
+                assert!(len >= 1);
+                assert_eq!(b, data[0]);
+                assert_eq!(cur.pos, 1);
+            }
+            Err(_) => assert_eq!(cur.pos, 0),
+        }
+        assert!(cur.pos <= len);
+    }
+
+    /// `Cursor::varuint` is total for any input slice: no shift can
+    /// overflow (the `shift > 63` check stops before the next shift) and
+    /// `pos` stays within the input. A successful decode consumes 1..=10
+    /// bytes.
+    #[kani::proof]
+    #[kani::unwind(14)]
+    fn cursor_varuint_is_total_and_bounded() {
+        let data: [u8; 12] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let mut cur = Cursor {
+            bytes: &data[..len],
+            pos: 0,
+        };
+        let before = cur.pos;
+        let res = cur.varuint();
+        assert!(cur.pos <= len);
+        match res {
+            Ok(_) => {
+                assert!(cur.pos > before);
+                assert!(cur.pos - before <= 10);
+            }
+            Err(_) => {}
+        }
+    }
+}
+
 fn parse_node(cur: &mut Cursor<'_>) -> Result<TimestampNode, WireError> {
     parse_node_depth(cur, 0)
 }

@@ -11,16 +11,35 @@ use std::time::Duration;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum DomainEvent {
-    Created { id: String, payload: String },
-    Updated { id: String, payload: String },
-    Deleted { id: String },
+    /// A new record was created.
+    Created {
+        /// Record identifier.
+        id: String,
+        /// Serialized record payload.
+        payload: String,
+    },
+    /// An existing record was updated.
+    Updated {
+        /// Record identifier.
+        id: String,
+        /// Serialized record payload.
+        payload: String,
+    },
+    /// A record was deleted.
+    Deleted {
+        /// Record identifier.
+        id: String,
+    },
 }
 
 /// An entry in the event store with metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AsyncEventEntry {
+    /// Monotonically increasing event sequence number.
     pub sequence: u64,
+    /// Time the event was recorded.
     pub timestamp: Timestamp,
+    /// The domain event that occurred.
     pub event: DomainEvent,
 }
 
@@ -149,6 +168,7 @@ pub struct AsyncProjection {
 }
 
 impl AsyncProjection {
+    /// Create an empty projection.
     pub fn new() -> Self {
         Self::default()
     }

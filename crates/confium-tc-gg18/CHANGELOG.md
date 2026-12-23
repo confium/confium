@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Drop broken intra-doc link; remove unused crypto-bigint dep by @[object]
+- Branch-free low-s normalization + SLH-DSA/classical CT posture docs ([#518](https://github.com/confium/confium/pull/518)) by @[object]
+
+### Fixed
+
 - Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
 
 ### Added

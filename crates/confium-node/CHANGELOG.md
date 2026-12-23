@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Ship the WASM verifier as confium/wasm in the confium package ([#580](https://github.com/confium/confium/pull/580)) by @[object]
+
+### Other
+
+- Enable #![warn(missing_docs)] on the 16 fully documented crates ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+- Triage TODO/FIXME markers to issue references ([#536](https://github.com/confium/confium/pull/536)) by @[object]
+- Publish the combined package as @confium/confium ([#580](https://github.com/confium/confium/pull/580)) by @[object]
+
+### Added
+
 - Conformance fixture, binding verifiers, profile ([#522](https://github.com/confium/confium/pull/522)) by @[object]
 
 ### Other

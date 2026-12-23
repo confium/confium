@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Forbid unsafe code in confium-tc-core; fix unsafe-code counts in architecture doc by @[object]
+- Document public items and enable #![warn(missing_docs)] ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+- Triage TODO/FIXME markers to issue references ([#536](https://github.com/confium/confium/pull/536)) by @[object]
+
 ### Added
 
 - Remaining proactive refresh + drop the mock reshare modules (#530, #553) by @[object]

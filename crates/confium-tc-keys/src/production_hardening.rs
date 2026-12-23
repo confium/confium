@@ -12,21 +12,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 // === Tamper-Evident Audit Log (Merkle-backed) ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Hash-chained audit log entry.
 pub struct TamperProofEntry {
+    /// Monotonically increasing entry sequence number.
     pub sequence: u64,
+    /// Time the entry was appended.
     pub timestamp: Timestamp,
+    /// Type of audited event.
     pub event_type: String,
+    /// Hex-encoded event payload.
     pub payload_hex: String,
+    /// Hex-encoded hash of the previous entry.
     pub prev_hash_hex: String,
+    /// Hex-encoded hash of this entry.
     pub entry_hash_hex: String,
 }
 
+/// Append-only hash-chained audit log.
 pub struct TamperProofLog {
     entries: Mutex<Vec<TamperProofEntry>>,
     root: Mutex<String>,
 }
 
 impl TamperProofLog {
+    /// Create an empty log with a zero root hash.
     pub fn new() -> Self {
         Self {
             entries: Mutex::new(Vec::new()),
@@ -34,6 +43,7 @@ impl TamperProofLog {
         }
     }
 
+    /// Append an event and return its sequence number.
     pub fn append(&self, event_type: &str, payload: &[u8]) -> u64 {
         let mut entries = self.entries.lock().unwrap();
         let seq = entries.len() as u64 + 1;
@@ -60,6 +70,7 @@ impl TamperProofLog {
         seq
     }
 
+    /// Verify the hash chain over all entries.
     pub fn verify_integrity(&self) -> bool {
         let entries = self.entries.lock().unwrap();
         let mut prev_hash = "0".repeat(64);
@@ -85,12 +96,15 @@ impl TamperProofLog {
         true
     }
 
+    /// Hex-encoded root hash of the log.
     pub fn root_hash(&self) -> String {
         self.root.lock().unwrap().clone()
     }
+    /// Number of log entries.
     pub fn entry_count(&self) -> usize {
         self.entries.lock().unwrap().len()
     }
+    /// Snapshot of all log entries.
     pub fn entries(&self) -> Vec<TamperProofEntry> {
         self.entries.lock().unwrap().clone()
     }
@@ -105,10 +119,15 @@ impl Default for TamperProofLog {
 // === Session Garbage Collector ===
 
 #[derive(Debug, Clone)]
+/// Garbage-collection settings for expired sessions.
 pub struct GcConfig {
+    /// Maximum age of completed sessions to retain.
     pub max_completed_age: Span,
+    /// Maximum age of expired sessions to retain.
     pub max_expired_age: Span,
+    /// Maximum number of sessions kept.
     pub max_retained: usize,
+    /// Seconds between GC runs.
     pub gc_interval_secs: u64,
 }
 
@@ -124,18 +143,24 @@ impl Default for GcConfig {
 }
 
 #[derive(Debug, Clone)]
+/// Minimal session metadata inspected by the garbage collector.
 pub struct GcSessionInfo {
+    /// Session identifier.
     pub session_id: String,
+    /// Session state label.
     pub state: String,
+    /// Time the session was last updated.
     pub last_updated: Timestamp,
 }
 
+/// Drops expired sessions according to a [`GcConfig`].
 pub struct SessionGarbageCollector {
     config: GcConfig,
     collected: AtomicU64,
 }
 
 impl SessionGarbageCollector {
+    /// Create a collector with `config`.
     pub fn new(config: GcConfig) -> Self {
         Self {
             config,
@@ -143,6 +168,7 @@ impl SessionGarbageCollector {
         }
     }
 
+    /// Remove expired sessions from `sessions`; returns the number collected.
     pub fn collect(&self, sessions: &mut Vec<GcSessionInfo>) -> usize {
         let now = Timestamp::now();
         let before = sessions.len();
@@ -166,6 +192,7 @@ impl SessionGarbageCollector {
         collected
     }
 
+    /// Cumulative number of sessions collected.
     pub fn total_collected(&self) -> u64 {
         self.collected.load(Ordering::SeqCst)
     }
@@ -174,14 +201,21 @@ impl SessionGarbageCollector {
 // === Suspicious Signer Quarantine ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Track record of one signer.
 pub struct SignerReputation {
+    /// Signer identifier.
     pub signer_id: String,
+    /// Number of good interactions observed.
     pub good_count: u32,
+    /// Number of bad interactions observed.
     pub bad_count: u32,
+    /// Whether the signer is currently quarantined.
     pub quarantined: bool,
+    /// End of the quarantine period, if quarantined.
     pub quarantine_until: Option<Timestamp>,
 }
 
+/// Quarantines signers with repeated bad behaviour.
 pub struct SignerQuarantine {
     reputations: Mutex<HashMap<String, SignerReputation>>,
     bad_threshold: u32,
@@ -189,6 +223,7 @@ pub struct SignerQuarantine {
 }
 
 impl SignerQuarantine {
+    /// Create a quarantine applying a `bad_threshold` of bad reports for `quarantine_duration`.
     pub fn new(bad_threshold: u32, quarantine_duration: Span) -> Self {
         Self {
             reputations: Mutex::new(HashMap::new()),
@@ -197,6 +232,7 @@ impl SignerQuarantine {
         }
     }
 
+    /// Record a good interaction for `signer_id`.
     pub fn record_good(&self, signer_id: &str) {
         let mut reps = self.reputations.lock().unwrap();
         let rep = reps
@@ -215,6 +251,7 @@ impl SignerQuarantine {
         }
     }
 
+    /// Record a bad interaction, quarantining at the threshold.
     pub fn record_bad(&self, signer_id: &str) {
         let mut reps = self.reputations.lock().unwrap();
         let rep = reps
@@ -233,6 +270,7 @@ impl SignerQuarantine {
         }
     }
 
+    /// Whether `signer_id` is currently quarantined.
     pub fn is_quarantined(&self, signer_id: &str) -> bool {
         let reps = self.reputations.lock().unwrap();
         reps.get(signer_id)
@@ -248,10 +286,12 @@ impl SignerQuarantine {
             .unwrap_or(false)
     }
 
+    /// Snapshot of `signer_id`'s reputation, if known.
     pub fn reputation(&self, signer_id: &str) -> Option<SignerReputation> {
         self.reputations.lock().unwrap().get(signer_id).cloned()
     }
 
+    /// Number of signers currently quarantined.
     pub fn quarantined_count(&self) -> usize {
         self.reputations
             .lock()
@@ -261,6 +301,7 @@ impl SignerQuarantine {
             .count()
     }
 
+    /// Lift quarantine for `signer_id`.
     pub fn release(&self, signer_id: &str) {
         if let Some(rep) = self.reputations.lock().unwrap().get_mut(signer_id) {
             rep.quarantined = false;
@@ -272,18 +313,26 @@ impl SignerQuarantine {
 // === Time-Locked Threshold Signatures ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Time-lock condition gating a signature.
 pub struct TimeLockCondition {
+    /// Time at which the signature becomes usable.
     pub unlock_at: Timestamp,
 }
 
+/// Signature session locked until a point in time.
 pub struct TimeLockedSession {
+    /// Session identifier.
     pub session_id: String,
+    /// Time-lock condition.
     pub condition: TimeLockCondition,
+    /// Stored signature once produced.
     pub signature: Option<Vec<u8>>,
+    /// Whether the time lock has elapsed.
     pub ready: bool,
 }
 
 impl TimeLockedSession {
+    /// Create a session unlocking at `unlock_at`.
     pub fn new(session_id: &str, unlock_at: Timestamp) -> Self {
         Self {
             session_id: session_id.into(),
@@ -293,6 +342,7 @@ impl TimeLockedSession {
         }
     }
 
+    /// Mark the session ready if the unlock time has passed; returns readiness.
     pub fn check_unlock(&mut self) -> bool {
         if Timestamp::now() >= self.condition.unlock_at {
             self.ready = true;
@@ -300,6 +350,7 @@ impl TimeLockedSession {
         self.ready
     }
 
+    /// Store the signature once the session is unlocked.
     pub fn store_signature(&mut self, sig: Vec<u8>) -> Result<(), String> {
         if !self.ready {
             return Err("not unlocked yet".into());
@@ -312,14 +363,33 @@ impl TimeLockedSession {
 // === Conditional Threshold Signatures ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Condition that must hold before a threshold signature is released.
 pub enum SigningCondition {
+    /// Unconditionally satisfied.
     Always,
-    QuorumVote { required: u32 },
-    OracleValue { oracle_id: String, min_value: f64 },
-    TimeWindow { start: Timestamp, end: Timestamp },
+    /// Satisfied once `required` votes have been cast.
+    QuorumVote {
+        /// Minimum number of votes required.
+        required: u32,
+    },
+    /// Satisfied once the oracle value reaches `min_value`.
+    OracleValue {
+        /// Oracle identifier.
+        oracle_id: String,
+        /// Minimum acceptable oracle value.
+        min_value: f64,
+    },
+    /// Satisfied during the time window `[start, end]`.
+    TimeWindow {
+        /// Start of the window.
+        start: Timestamp,
+        /// End of the window.
+        end: Timestamp,
+    },
 }
 
 impl SigningCondition {
+    /// Evaluate the condition against `context`.
     pub fn evaluate(&self, context: &SigningContext) -> bool {
         match self {
             Self::Always => true,
@@ -336,21 +406,30 @@ impl SigningCondition {
 }
 
 #[derive(Debug, Clone, Default)]
+/// Context values used to evaluate a [`SigningCondition`].
 pub struct SigningContext {
+    /// Number of votes cast.
     pub vote_count: usize,
+    /// Latest oracle value, if available.
     pub oracle_value: Option<f64>,
 }
 
 // === Cross-Quorum Signature Aggregation ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Aggregate signature produced across multiple quorums.
 pub struct CrossQuorumAggSig {
+    /// Quorums that contributed.
     pub quorum_ids: Vec<String>,
+    /// Hex-encoded hash of the signed message.
     pub message_hash_hex: String,
+    /// Hex-encoded aggregate signature.
     pub aggregate_signature_hex: String,
+    /// Time the aggregate was produced.
     pub timestamp: Timestamp,
 }
 
+/// Aggregate signatures from multiple quorums over `message_hash`.
 pub fn aggregate_cross_quorum(
     quorum_sigs: &[(String, Vec<u8>)],
     message_hash: &[u8],
@@ -372,11 +451,17 @@ pub fn aggregate_cross_quorum(
 // === Configuration Hot-Reload ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Runtime configuration of the coordinator.
 pub struct CoordinatorConfig {
+    /// Maximum number of concurrent sessions.
     pub max_sessions: usize,
+    /// Session timeout in seconds.
     pub session_timeout_secs: u64,
+    /// Request rate limit per minute.
     pub rate_limit_per_minute: u32,
+    /// Threshold schemes permitted.
     pub allowed_schemes: Vec<String>,
+    /// Configuration version, incremented on reload.
     pub config_version: u32,
 }
 
@@ -392,6 +477,7 @@ impl Default for CoordinatorConfig {
     }
 }
 
+/// Hot-reloadable coordinator configuration.
 pub struct ConfigManager {
     config: Mutex<CoordinatorConfig>,
     reload_count: AtomicU64,
@@ -399,6 +485,7 @@ pub struct ConfigManager {
 }
 
 impl ConfigManager {
+    /// Create a manager holding `initial`.
     pub fn new(initial: CoordinatorConfig) -> Self {
         Self {
             config: Mutex::new(initial),
@@ -407,6 +494,7 @@ impl ConfigManager {
         }
     }
 
+    /// Replace the configuration and bump its version.
     pub fn reload(&self, new_config: CoordinatorConfig) {
         let mut config = self.config.lock().unwrap();
         let old_version = config.config_version;
@@ -418,15 +506,19 @@ impl ConfigManager {
         *self.last_reload.lock().unwrap() = Some(Timestamp::now());
     }
 
+    /// Snapshot of the current configuration.
     pub fn config(&self) -> CoordinatorConfig {
         self.config.lock().unwrap().clone()
     }
+    /// Number of reloads performed.
     pub fn reload_count(&self) -> u64 {
         self.reload_count.load(Ordering::SeqCst)
     }
+    /// Time of the last reload, if any.
     pub fn last_reload(&self) -> Option<Timestamp> {
         *self.last_reload.lock().unwrap()
     }
+    /// Current configuration version.
     pub fn config_version(&self) -> u32 {
         self.config.lock().unwrap().config_version
     }
@@ -435,15 +527,22 @@ impl ConfigManager {
 // === Wallet Policy Language ===
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+/// Policy constraining wallet transactions.
 pub struct WalletPolicy {
+    /// Minimum number of required signers.
     pub required_signers: u32,
+    /// Total number of signers.
     pub total_signers: u32,
+    /// Maximum allowed transaction amount.
     pub max_amount: Option<u64>,
+    /// Allow-list of recipients, when restricted.
     pub allowed_recipients: Option<HashSet<String>>,
+    /// Allowed time window `[start, end]`, when restricted.
     pub time_window: Option<(Timestamp, Timestamp)>,
 }
 
 impl WalletPolicy {
+    /// Check `ctx` against the policy.
     pub fn evaluate(&self, ctx: &WalletTxContext) -> Result<(), String> {
         if ctx.signer_count < self.required_signers as usize {
             return Err(format!(
@@ -472,20 +571,26 @@ impl WalletPolicy {
 }
 
 #[derive(Debug, Clone)]
+/// Transaction context evaluated against a [`WalletPolicy`].
 pub struct WalletTxContext {
+    /// Number of signers available.
     pub signer_count: usize,
+    /// Transaction amount.
     pub amount: u64,
+    /// Transaction recipient.
     pub recipient: String,
 }
 
 // === Replay Protection ===
 
+/// Tracks consumed nonces to reject replays.
 pub struct ReplayProtection {
     seen_nonces: Mutex<HashSet<Vec<u8>>>,
     max_cache_size: usize,
 }
 
 impl ReplayProtection {
+    /// Create a replay cache bounded to `max_cache_size` nonces.
     pub fn new(max_cache_size: usize) -> Self {
         Self {
             seen_nonces: Mutex::new(HashSet::new()),
@@ -493,6 +598,7 @@ impl ReplayProtection {
         }
     }
 
+    /// Record `nonce` and return `true` if it has not been seen before.
     pub fn check_and_consume(&self, nonce: &[u8]) -> bool {
         let mut seen = self.seen_nonces.lock().unwrap();
         if seen.contains(nonce) {
@@ -510,10 +616,12 @@ impl ReplayProtection {
         true
     }
 
+    /// Whether `nonce` has already been consumed.
     pub fn is_seen(&self, nonce: &[u8]) -> bool {
         self.seen_nonces.lock().unwrap().contains(nonce)
     }
 
+    /// Number of nonces currently tracked.
     pub fn cache_size(&self) -> usize {
         self.seen_nonces.lock().unwrap().len()
     }
@@ -521,6 +629,7 @@ impl ReplayProtection {
 
 // === Proactive Security Scheduler ===
 
+/// Schedules periodic proactive key refreshes.
 pub struct ProactiveScheduler {
     last_refresh: Mutex<Timestamp>,
     refresh_interval: Span,
@@ -529,6 +638,7 @@ pub struct ProactiveScheduler {
 }
 
 impl ProactiveScheduler {
+    /// Create a scheduler refreshing every `refresh_interval`.
     pub fn new(refresh_interval: Span) -> Self {
         Self {
             last_refresh: Mutex::new(Timestamp::now()),
@@ -538,6 +648,7 @@ impl ProactiveScheduler {
         }
     }
 
+    /// Whether auto-refresh is enabled and a refresh is due.
     pub fn should_refresh(&self) -> bool {
         if !*self.auto_refresh.lock().unwrap() {
             return false;
@@ -546,21 +657,26 @@ impl ProactiveScheduler {
         Timestamp::now() >= self.next_refresh_at()
     }
 
+    /// Record a completed refresh and reset the timer.
     pub fn mark_refreshed(&self) {
         *self.last_refresh.lock().unwrap() = Timestamp::now();
         self.refresh_count.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// Enable or disable automatic refresh.
     pub fn set_auto_refresh(&self, enabled: bool) {
         *self.auto_refresh.lock().unwrap() = enabled;
     }
+    /// Number of refreshes performed.
     pub fn refresh_count(&self) -> u64 {
         self.refresh_count.load(Ordering::SeqCst)
     }
+    /// Time of the last refresh.
     pub fn last_refresh(&self) -> Timestamp {
         *self.last_refresh.lock().unwrap()
     }
 
+    /// Time the next refresh is due.
     pub fn next_refresh_at(&self) -> Timestamp {
         *self.last_refresh.lock().unwrap() + self.refresh_interval
     }

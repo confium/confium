@@ -10,13 +10,16 @@ use sha2::{Digest, Sha256};
 /// A scanning key (public) used by the scanner to detect stealth addresses.
 #[derive(Debug, Clone)]
 pub struct ScanPubkey {
+    /// Scanning public key point.
     pub point: AffinePoint,
 }
 
 /// The spending key (secret) used to spend from stealth addresses.
 #[derive(Debug, Clone)]
 pub struct SpendKeypair {
+    /// Spending secret scalar.
     pub secret: Scalar,
+    /// Spending public key point.
     pub public: AffinePoint,
 }
 

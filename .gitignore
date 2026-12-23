@@ -472,3 +472,6 @@ crates/*/proptest-regressions/
 crates/confium-wasm/pkg/
 crates/confium-python/scripts/__pycache__/
 *.cdx.json.bak
+
+# Go binding: static library produced by confium-go-bridge
+crates/confium-go/lib/

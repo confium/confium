@@ -25,12 +25,14 @@
 //!
 //! ## Status
 //!
-//! Scaffold: the CRD definition + controller loop are defined but
-//! the actual Kubernetes client integration is stubbed. The scaffold
-//! lets teams design their ceremony workflow against a stable API.
+//! The controller watches `ConfiumSigningCeremony` objects through
+//! `kube-rs`, reads the message from the referenced ConfigMap, runs the
+//! in-process threshold ceremony (CMP20 or GG18), writes the resulting
+//! signature to the referenced Secret, and updates the resource status
+//! (`keygenrunning` → `completed` / `failed`).
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![allow(dead_code)] // CRD/controller types not yet wired into the reconcile loop
 
 mod controller;
@@ -44,6 +46,7 @@ use clap::Parser;
     version,
     about = "Kubernetes operator for Confium threshold signing"
 )]
+/// Command-line arguments for the operator.
 pub struct Args {
     /// Path to the kubeconfig file. Defaults to in-cluster config.
     #[arg(long)]
@@ -70,7 +73,8 @@ async fn main() -> anyhow::Result<()> {
     let args = Args::parse();
     tracing::info!("starting confium-operator");
 
-    let controller = controller::CeremonyController::new(args.namespace.clone());
+    let controller = controller::CeremonyController::new(args.namespace.clone())
+        .with_kubeconfig(args.kubeconfig.clone());
 
     if args.once {
         controller.reconcile_once().await?;

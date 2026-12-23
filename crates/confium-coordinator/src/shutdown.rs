@@ -74,6 +74,8 @@ impl ShutdownSignal {
         }
     }
 
+    /// Non-Unix no-op variant of [`Self::install`]; callers must call
+    /// `trigger()` manually.
     #[cfg(not(unix))]
     pub fn install(&self, _drain_timeout: Duration) {}
 
@@ -95,9 +97,15 @@ impl ShutdownSignal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DrainResult {
     /// All sessions completed within the timeout.
-    Drained { sessions_completed: usize },
+    Drained {
+        /// Number of sessions that completed during the drain window.
+        sessions_completed: usize,
+    },
     /// Timeout elapsed; some sessions were force-expired.
-    TimedOut { force_expired: usize },
+    TimedOut {
+        /// Number of sessions that were force-expired at timeout.
+        force_expired: usize,
+    },
 }
 
 /// Manages the shutdown drain process for a coordinator.

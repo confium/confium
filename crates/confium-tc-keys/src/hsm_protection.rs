@@ -38,9 +38,13 @@ pub trait HsmBackend: Send + Sync {
 /// HSM errors.
 #[derive(Debug)]
 pub enum HsmError {
+    /// The requested key or share was not found; carries the key identifier.
     KeyNotFound(String),
+    /// The HSM attestation verification failed.
     AttestationFailed,
+    /// The HSM operation failed; carries a description.
     OperationFailed(String),
+    /// The backend does not support this operation.
     Unsupported,
 }
 
@@ -121,18 +125,22 @@ pub struct ShareVault {
 }
 
 impl ShareVault {
+    /// Create a share vault backed by `backend`.
     pub fn new(backend: Box<dyn HsmBackend>) -> Self {
         Self { backend }
     }
 
+    /// Seal a party's share under the vault backend.
     pub fn store(&self, party_idx: u32, share: &[u8]) -> Result<SealedShare, HsmError> {
         self.backend.seal(share, &format!("party-{party_idx}"))
     }
 
+    /// Unseal a previously sealed share.
     pub fn retrieve(&self, sealed: &SealedShare) -> Result<Vec<u8>, HsmError> {
         self.backend.unseal(sealed)
     }
 
+    /// Request an attestation over `challenge` from the HSM.
     pub fn attest(&self, challenge: &[u8]) -> Result<Vec<u8>, HsmError> {
         self.backend.attest(challenge)
     }

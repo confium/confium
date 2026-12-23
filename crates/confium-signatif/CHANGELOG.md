@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Hardware-rooted composite, sealed share, and attestation identity by @[object]
+
+### Other
+
+- Triage TODO/FIXME markers to issue references ([#536](https://github.com/confium/confium/pull/536)) by @[object]
+
 ### Fixed
 
 - Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]

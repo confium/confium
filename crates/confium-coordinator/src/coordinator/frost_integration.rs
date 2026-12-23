@@ -7,30 +7,42 @@ use serde::{Deserialize, Serialize};
 /// FROST signing scheme type.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FrostScheme {
+    /// FROST over Ed25519.
     Ed25519,
+    /// FROST over P-256.
     P256,
 }
 
 /// FROST session metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrostSession {
+    /// Session identifier.
     pub session_id: SessionId,
+    /// FROST scheme.
     pub scheme: FrostScheme,
+    /// Threshold T.
     pub threshold: u32,
+    /// Number of parties N.
     pub party_count: u32,
+    /// Hex-encoded hash of the message being signed.
     pub message_hash_hex: String,
+    /// Partial signatures received so far.
     pub partial_signatures: Vec<PartialFrostSig>,
 }
 
 /// A partial FROST signature from one party.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartialFrostSig {
+    /// Identifier of the signing party.
     pub signer_id: String,
+    /// Party index.
     pub party_idx: u32,
+    /// Hex-encoded partial signature.
     pub partial_sig_hex: String,
 }
 
 impl FrostSession {
+    /// Create a FROST session with no partial signatures.
     pub fn new(
         session_id: &str,
         scheme: FrostScheme,
@@ -48,6 +60,7 @@ impl FrostSession {
         }
     }
 
+    /// Validate and record a party's partial signature.
     pub fn submit_partial(&mut self, partial: PartialFrostSig) -> Result<(), String> {
         if partial.party_idx == 0 || partial.party_idx > self.party_count {
             return Err("invalid party index".into());
@@ -63,16 +76,19 @@ impl FrostSession {
         Ok(())
     }
 
+    /// Whether enough partial signatures have been collected.
     pub fn is_ready(&self) -> bool {
         self.partial_signatures.len() >= self.threshold as usize
     }
 
+    /// Party indices that have not yet submitted a partial signature.
     pub fn missing_parties(&self) -> Vec<u32> {
         (1..=self.party_count)
             .filter(|i| !self.partial_signatures.iter().any(|s| s.party_idx == *i))
             .collect()
     }
 
+    /// Partial signatures ordered by party index.
     pub fn ordered_partials(&self) -> Vec<&PartialFrostSig> {
         let mut partials = self.partial_signatures.iter().collect::<Vec<_>>();
         partials.sort_by_key(|p| p.party_idx);

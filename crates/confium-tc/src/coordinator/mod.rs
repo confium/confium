@@ -10,7 +10,7 @@
 //! See `TODO.roadmap/29-tc-coordinator-design.md` for the full spec.
 
 #![forbid(unsafe_code)]
-#![allow(missing_docs)] // tracked in issue #538 (missing_docs)
+#![warn(missing_docs)]
 #![allow(clippy::module_inception)]
 
 pub mod audit;

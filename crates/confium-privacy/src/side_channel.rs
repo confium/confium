@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 /// A single timing measurement.
 #[derive(Debug, Clone)]
 pub struct TimingSample {
+    /// Label of the measured operation.
     pub label: String,
+    /// Measured elapsed time.
     pub duration: Duration,
 }
 
@@ -41,11 +43,17 @@ pub fn measure_n<F: Fn()>(label: &str, n: usize, f: F) -> Vec<TimingSample> {
 /// Statistics over a set of timing samples.
 #[derive(Debug, Clone)]
 pub struct TimingStats {
+    /// Number of samples.
     pub count: usize,
+    /// Fastest sample.
     pub min: Duration,
+    /// Slowest sample.
     pub max: Duration,
+    /// Arithmetic mean.
     pub mean: Duration,
+    /// Median duration.
     pub median: Duration,
+    /// Standard deviation.
     pub stddev: Duration,
 }
 
