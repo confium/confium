@@ -333,6 +333,154 @@ impl<'a> CborReader<'a> {
     }
 }
 
+#[cfg(kani)]
+mod kani_proofs {
+    use super::CborReader;
+
+    /// `CborReader::read_bytes` is bounded and exact: on success it
+    /// returns exactly `n` bytes from the old position, advances `pos`
+    /// by `n`, and never positions past the end of the input (an
+    /// adversarial `n` near `usize::MAX` cannot overflow past
+    /// `checked_add`); on failure `pos` is unchanged.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn cbor_read_bytes_is_bounded_and_exact() {
+        let data: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        let pos: usize = kani::any();
+        let n: usize = kani::any();
+        kani::assume(len <= data.len());
+        kani::assume(pos <= len);
+        let mut reader = CborReader {
+            bytes: &data[..len],
+            pos,
+        };
+        match reader.read_bytes(n) {
+            Some(slice) => {
+                let end = pos.checked_add(n).expect("success implies no overflow");
+                assert!(end <= len);
+                assert_eq!(slice, &data[pos..end]);
+                assert_eq!(reader.pos, end);
+            }
+            None => assert_eq!(reader.pos, pos),
+        }
+        assert!(reader.pos <= len);
+    }
+
+    /// `CborReader::read_uint` is total (never panics) and bounded for
+    /// every `info` byte and every position inside the input: the
+    /// decoded value matches the CBOR additional-information encoding
+    /// (inline 0..=23, or 1/2/4/8 following big-endian bytes) and `pos`
+    /// advances by exactly the bytes consumed (0 on failure).
+    #[kani::proof]
+    #[kani::unwind(10)]
+    fn cbor_read_uint_is_total_and_bounded() {
+        let data: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        let pos: usize = kani::any();
+        let info: u8 = kani::any();
+        kani::assume(len <= data.len());
+        kani::assume(pos <= len);
+        let mut reader = CborReader {
+            bytes: &data[..len],
+            pos,
+        };
+        let result = reader.read_uint(info);
+        assert!(reader.pos <= len);
+        match info {
+            0..=23 => {
+                assert_eq!(result, Some(u64::from(info)));
+                assert_eq!(reader.pos, pos);
+            }
+            24 => {
+                if pos < len {
+                    assert_eq!(result, Some(u64::from(data[pos])));
+                    assert_eq!(reader.pos, pos + 1);
+                } else {
+                    assert_eq!(result, None);
+                    assert_eq!(reader.pos, pos);
+                }
+            }
+            25 => {
+                if len - pos >= 2 {
+                    assert_eq!(
+                        result,
+                        Some(u64::from(u16::from_be_bytes([data[pos], data[pos + 1]])))
+                    );
+                    assert_eq!(reader.pos, pos + 2);
+                } else {
+                    assert_eq!(result, None);
+                    assert_eq!(reader.pos, pos);
+                }
+            }
+            26 => {
+                if len - pos >= 4 {
+                    assert_eq!(
+                        result,
+                        Some(u64::from(u32::from_be_bytes([
+                            data[pos],
+                            data[pos + 1],
+                            data[pos + 2],
+                            data[pos + 3],
+                        ])))
+                    );
+                    assert_eq!(reader.pos, pos + 4);
+                } else {
+                    assert_eq!(result, None);
+                    assert_eq!(reader.pos, pos);
+                }
+            }
+            27 => {
+                if len - pos >= 8 {
+                    assert_eq!(
+                        result,
+                        Some(u64::from_be_bytes([
+                            data[pos],
+                            data[pos + 1],
+                            data[pos + 2],
+                            data[pos + 3],
+                            data[pos + 4],
+                            data[pos + 5],
+                            data[pos + 6],
+                            data[pos + 7],
+                        ]))
+                    );
+                    assert_eq!(reader.pos, pos + 8);
+                } else {
+                    assert_eq!(result, None);
+                    assert_eq!(reader.pos, pos);
+                }
+            }
+            _ => {
+                assert_eq!(result, None);
+                assert_eq!(reader.pos, pos);
+            }
+        }
+    }
+
+    /// `CborReader::check_count` is exact: it accepts a declared
+    /// array/map count only when it cannot exceed the remaining input
+    /// bytes (so the `Vec::with_capacity` is bounded by the input).
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn cbor_check_count_bounds_allocation() {
+        let data: [u8; 4] = kani::any();
+        let len: usize = kani::any();
+        let pos: usize = kani::any();
+        let count: usize = kani::any();
+        kani::assume(len <= data.len());
+        kani::assume(pos <= len);
+        let reader = CborReader {
+            bytes: &data[..len],
+            pos,
+        };
+        match reader.check_count(count) {
+            Some(()) => assert!(count <= len - pos),
+            None => assert!(count > len - pos),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 enum CborValue<'a> {
     Unsigned(u64),
