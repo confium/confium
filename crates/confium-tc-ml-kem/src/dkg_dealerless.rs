@@ -48,6 +48,7 @@
 //! per-party noise or run MPC CBD during keygen.
 
 use sha3::{Digest as _, Sha3_256};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::error::{Error, Result};
@@ -435,7 +436,9 @@ impl DealerlessDkgParty {
                 });
                 continue;
             }
-            if rho_commit_hash(reveal.party_id, &reveal.rho_share) != commit.rho_commit {
+            if !bool::from(
+                rho_commit_hash(reveal.party_id, &reveal.rho_share).ct_eq(&commit.rho_commit),
+            ) {
                 complaints.push(DkgComplaint {
                     accuser: self.party_id,
                     accused: reveal.party_id,
@@ -605,7 +608,7 @@ impl DealerlessDkgParty {
 
             // 1. Check binding hash commitment to the pairwise share.
             let expected_digest = b.share_digests[usize::from(self.party_id) - 1];
-            if share_digest(s) != expected_digest {
+            if !bool::from(share_digest(s).ct_eq(&expected_digest)) {
                 complaints.push(DkgComplaint {
                     accuser: self.party_id,
                     accused: sender,

@@ -24,6 +24,7 @@
 //! encoding than the η-range packing inside the expanded key.
 
 use ml_dsa::MlDsaParams;
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::encode::{decode_eta, decode_t0, pack_bits, unpack_bits};
@@ -469,7 +470,7 @@ pub fn parse_share<P: MlDsaParams>(bytes: &[u8]) -> Result<PartyShare> {
         s2_bytes,
         t0_bytes,
     );
-    if recomputed != commitment {
+    if !bool::from(recomputed.ct_eq(&commitment)) {
         return Err(Error::ShareCommitmentMismatch);
     }
 

@@ -41,6 +41,7 @@
 //! rosters should instead sample narrower per-party noise or run MPC CBD
 //! during keygen.
 
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::encode::encode_t1;
@@ -435,7 +436,9 @@ impl MlDsaDealerlessDkgParty {
                 });
                 continue;
             }
-            if rho_commit_hash(reveal.party_id, &reveal.rho_share) != commit.rho_commit {
+            if !bool::from(
+                rho_commit_hash(reveal.party_id, &reveal.rho_share).ct_eq(&commit.rho_commit),
+            ) {
                 complaints.push(DkgComplaint {
                     accuser: self.party_id,
                     accused: reveal.party_id,
@@ -581,7 +584,7 @@ impl MlDsaDealerlessDkgParty {
             }
 
             let expected_digest = b.share_digests[usize::from(self.party_id) - 1];
-            if share_digest(s) != expected_digest {
+            if !bool::from(share_digest(s).ct_eq(&expected_digest)) {
                 complaints.push(DkgComplaint {
                     accuser: self.party_id,
                     accused: sender,

@@ -110,7 +110,9 @@ formally audited; no malicious-security MACs yet).
 
 The GF(2^8) arithmetic is branch-free (`gf::mul` is a fixed 8-step
 loop, `gf::inv` a fixed squaring chain, `gf::pow` a fixed 16-step
-loop). The rest of the threshold layer — blob encoding, seed
+loop). Commitment, commitment-list digest, and share-digest comparisons
+use `subtle::ConstantTimeEq`. The rest of the threshold layer — blob
+encoding, seed
 reconstruction, combiner control flow — is not audited for
 constant-time behaviour. The single-party primitives are the `ml-kem`
 crate's own; this crate adds no hardening of its own around them.
