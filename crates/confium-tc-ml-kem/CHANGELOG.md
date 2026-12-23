@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Constant-time hash comparisons in threshold PQC by @[object]
+- Constant-time GF(16) arithmetic and CT timing coverage by @[object]
+- Constant-time scalar and GF(2^8) arithmetic by @[object]
+
+### Added
+
 - Remaining proactive refresh + drop the mock reshare modules (#530, #553) by @[object]
 
 ### Fixed
