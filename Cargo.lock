@@ -2631,6 +2631,7 @@ dependencies = [
  "aes",
  "getrandom 0.4.4",
  "shake",
+ "subtle",
  "thiserror 2.0.21",
  "zeroize",
 ]
