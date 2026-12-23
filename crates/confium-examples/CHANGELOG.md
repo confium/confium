@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Update Cargo.lock dependencies by @[object]
+
+### Other
+
 - Rename the Node binding to the bare npm name confium ([#580](https://github.com/confium/confium/pull/580)) by @[object]
 
 ### Fixed
