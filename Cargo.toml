@@ -106,7 +106,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.10.16"
+version = "0.10.17"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ribose Open <open.source@ribose.com>"]
@@ -116,94 +116,94 @@ repository = "https://github.com/confium/confium"
 categories = ["authentication", "cryptography"]
 
 [workspace.dependencies]
-confium-api = { path = "crates/confium-api", version = "0.10.16" }
-confium-attributes = { path = "crates/confium-attributes", version = "0.10.16" }
-confium-bp512 = { path = "crates/confium-bp512", version = "0.10.16" }
-confium-ceremony = { path = "crates/confium-ceremony", version = "0.10.16" }
-confium-signatif = { path = "crates/confium-signatif", version = "0.10.16" }
-confium-core = { path = "crates/confium-core", version = "0.10.16" }
-confium-composite = { path = "crates/confium-composite", version = "0.10.16" }
-confium-composite-threshold = { path = "crates/confium-composite-threshold", version = "0.10.16" }
-confium-deployment = { path = "crates/confium-deployment", version = "0.10.16" }
-confium-daemon = { path = "crates/confium-daemon", version = "0.10.16" }
-confium-jce-provider = { path = "crates/confium-jce-provider", version = "0.10.16" }
-confium-macros = { path = "crates/confium-macros", version = "0.10.16" }
-confium-mock-plugin = { path = "crates/confium-mock-plugin", version = "0.10.16" }
-confium-net = { path = "crates/confium-net", version = "0.10.16" }
-confium-net-noise = { path = "crates/confium-net-noise", version = "0.10.16" }
-confium-net-quic = { path = "crates/confium-net-quic", version = "0.10.16" }
-confium-net-tcp = { path = "crates/confium-net-tcp", version = "0.10.16" }
-confium-net-ws = { path = "crates/confium-net-ws", version = "0.10.16" }
-confium-openssl-provider = { path = "crates/confium-openssl-provider", version = "0.10.16" }
-confium-patterns = { path = "crates/confium-patterns", version = "0.10.16" }
-confium-pki = { path = "crates/confium-pki", version = "0.10.16" }
-confium-pkcs11-server = { path = "crates/confium-pkcs11-server", version = "0.10.16" }
-confium-registry = { path = "crates/confium-registry", version = "0.10.16" }
-confium-ring = { path = "crates/confium-ring", version = "0.10.16" }
-confium-sandbox-process = { path = "crates/confium-sandbox-process", version = "0.10.16" }
-confium-sandbox-wasm = { path = "crates/confium-sandbox-wasm", version = "0.10.16" }
-confium-store = { path = "crates/confium-store", version = "0.10.16" }
-confium-store-cloud = { path = "crates/confium-store-cloud", version = "0.10.16" }
-confium-store-openpgp-card = { path = "crates/confium-store-openpgp-card", version = "0.10.16" }
-confium-store-pkcs11 = { path = "crates/confium-store-pkcs11", version = "0.10.16" }
-confium-store-tpm = { path = "crates/confium-store-tpm", version = "0.10.16" }
-confium-tc = { path = "crates/confium-tc", version = "0.10.16" }
-confium-tc-bls = { path = "crates/confium-tc-bls", version = "0.10.16" }
-confium-tc-cmp20 = { path = "crates/confium-tc-cmp20", version = "0.10.16" }
-confium-tc-ecdh = { path = "crates/confium-tc-ecdh", version = "0.10.16" }
-confium-tc-ecies-p256 = { path = "crates/confium-tc-ecies-p256", version = "0.10.16" }
-confium-tc-elgamal-p256 = { path = "crates/confium-tc-elgamal-p256", version = "0.10.16" }
-confium-tc-fhe-bfv = { path = "crates/confium-tc-fhe-bfv", version = "0.10.16" }
-confium-tc-frost-ed25519 = { path = "crates/confium-tc-frost-ed25519", version = "0.10.16" }
-confium-tc-frost-ed448 = { path = "crates/confium-tc-frost-ed448", version = "0.10.16" }
-confium-tc-frost-secp256k1 = { path = "crates/confium-tc-frost-secp256k1", version = "0.10.16" }
-confium-tc-frost-ml-dsa-65 = { path = "crates/confium-tc-frost-ml-dsa-65", version = "0.10.16" }
-confium-tc-frost-ml-dsa-87 = { path = "crates/confium-tc-frost-ml-dsa-87", version = "0.10.16" }
-confium-tc-frost-p256 = { path = "crates/confium-tc-frost-p256", version = "0.10.16" }
-confium-tc-gg18 = { path = "crates/confium-tc-gg18", version = "0.10.16" }
-confium-tc-mayo = { path = "crates/confium-tc-mayo", version = "0.10.16" }
-confium-tc-ml-dsa = { path = "crates/confium-tc-ml-dsa", version = "0.10.16" }
-confium-tc-ml-kem = { path = "crates/confium-tc-ml-kem", version = "0.10.16" }
-confium-hybrid-kem = { path = "crates/confium-hybrid-kem", version = "0.10.16" }
-confium-tc-slh-dsa = { path = "crates/confium-tc-slh-dsa", version = "0.10.16" }
-confium-tc-rsa = { path = "crates/confium-tc-rsa", version = "0.10.16" }
-confium-test-harness = { path = "crates/confium-test-harness", version = "0.10.16" }
-confium-tls-signer = { path = "crates/confium-tls-signer", version = "0.10.16" }
-confium-transparency = { path = "crates/confium-transparency", version = "0.10.16" }
-confium-wasm = { path = "crates/confium-wasm", version = "0.10.16" }
+confium-api = { path = "crates/confium-api", version = "0.10.17" }
+confium-attributes = { path = "crates/confium-attributes", version = "0.10.17" }
+confium-bp512 = { path = "crates/confium-bp512", version = "0.10.17" }
+confium-ceremony = { path = "crates/confium-ceremony", version = "0.10.17" }
+confium-signatif = { path = "crates/confium-signatif", version = "0.10.17" }
+confium-core = { path = "crates/confium-core", version = "0.10.17" }
+confium-composite = { path = "crates/confium-composite", version = "0.10.17" }
+confium-composite-threshold = { path = "crates/confium-composite-threshold", version = "0.10.17" }
+confium-deployment = { path = "crates/confium-deployment", version = "0.10.17" }
+confium-daemon = { path = "crates/confium-daemon", version = "0.10.17" }
+confium-jce-provider = { path = "crates/confium-jce-provider", version = "0.10.17" }
+confium-macros = { path = "crates/confium-macros", version = "0.10.17" }
+confium-mock-plugin = { path = "crates/confium-mock-plugin", version = "0.10.17" }
+confium-net = { path = "crates/confium-net", version = "0.10.17" }
+confium-net-noise = { path = "crates/confium-net-noise", version = "0.10.17" }
+confium-net-quic = { path = "crates/confium-net-quic", version = "0.10.17" }
+confium-net-tcp = { path = "crates/confium-net-tcp", version = "0.10.17" }
+confium-net-ws = { path = "crates/confium-net-ws", version = "0.10.17" }
+confium-openssl-provider = { path = "crates/confium-openssl-provider", version = "0.10.17" }
+confium-patterns = { path = "crates/confium-patterns", version = "0.10.17" }
+confium-pki = { path = "crates/confium-pki", version = "0.10.17" }
+confium-pkcs11-server = { path = "crates/confium-pkcs11-server", version = "0.10.17" }
+confium-registry = { path = "crates/confium-registry", version = "0.10.17" }
+confium-ring = { path = "crates/confium-ring", version = "0.10.17" }
+confium-sandbox-process = { path = "crates/confium-sandbox-process", version = "0.10.17" }
+confium-sandbox-wasm = { path = "crates/confium-sandbox-wasm", version = "0.10.17" }
+confium-store = { path = "crates/confium-store", version = "0.10.17" }
+confium-store-cloud = { path = "crates/confium-store-cloud", version = "0.10.17" }
+confium-store-openpgp-card = { path = "crates/confium-store-openpgp-card", version = "0.10.17" }
+confium-store-pkcs11 = { path = "crates/confium-store-pkcs11", version = "0.10.17" }
+confium-store-tpm = { path = "crates/confium-store-tpm", version = "0.10.17" }
+confium-tc = { path = "crates/confium-tc", version = "0.10.17" }
+confium-tc-bls = { path = "crates/confium-tc-bls", version = "0.10.17" }
+confium-tc-cmp20 = { path = "crates/confium-tc-cmp20", version = "0.10.17" }
+confium-tc-ecdh = { path = "crates/confium-tc-ecdh", version = "0.10.17" }
+confium-tc-ecies-p256 = { path = "crates/confium-tc-ecies-p256", version = "0.10.17" }
+confium-tc-elgamal-p256 = { path = "crates/confium-tc-elgamal-p256", version = "0.10.17" }
+confium-tc-fhe-bfv = { path = "crates/confium-tc-fhe-bfv", version = "0.10.17" }
+confium-tc-frost-ed25519 = { path = "crates/confium-tc-frost-ed25519", version = "0.10.17" }
+confium-tc-frost-ed448 = { path = "crates/confium-tc-frost-ed448", version = "0.10.17" }
+confium-tc-frost-secp256k1 = { path = "crates/confium-tc-frost-secp256k1", version = "0.10.17" }
+confium-tc-frost-ml-dsa-65 = { path = "crates/confium-tc-frost-ml-dsa-65", version = "0.10.17" }
+confium-tc-frost-ml-dsa-87 = { path = "crates/confium-tc-frost-ml-dsa-87", version = "0.10.17" }
+confium-tc-frost-p256 = { path = "crates/confium-tc-frost-p256", version = "0.10.17" }
+confium-tc-gg18 = { path = "crates/confium-tc-gg18", version = "0.10.17" }
+confium-tc-mayo = { path = "crates/confium-tc-mayo", version = "0.10.17" }
+confium-tc-ml-dsa = { path = "crates/confium-tc-ml-dsa", version = "0.10.17" }
+confium-tc-ml-kem = { path = "crates/confium-tc-ml-kem", version = "0.10.17" }
+confium-hybrid-kem = { path = "crates/confium-hybrid-kem", version = "0.10.17" }
+confium-tc-slh-dsa = { path = "crates/confium-tc-slh-dsa", version = "0.10.17" }
+confium-tc-rsa = { path = "crates/confium-tc-rsa", version = "0.10.17" }
+confium-test-harness = { path = "crates/confium-test-harness", version = "0.10.17" }
+confium-tls-signer = { path = "crates/confium-tls-signer", version = "0.10.17" }
+confium-transparency = { path = "crates/confium-transparency", version = "0.10.17" }
+confium-wasm = { path = "crates/confium-wasm", version = "0.10.17" }
 # Layer 0: Shared crypto (publishable).
-confium-crypto-vss = { path = "crates/confium-crypto-vss", version = "0.10.16" }
-confium-crypto-zk = { path = "crates/confium-crypto-zk", version = "0.10.16" }
-confium-privacy = { path = "crates/confium-privacy", version = "0.10.16" }
-confium-observability = { path = "crates/confium-observability", version = "0.10.16" }
+confium-crypto-vss = { path = "crates/confium-crypto-vss", version = "0.10.17" }
+confium-crypto-zk = { path = "crates/confium-crypto-zk", version = "0.10.17" }
+confium-privacy = { path = "crates/confium-privacy", version = "0.10.17" }
+confium-observability = { path = "crates/confium-observability", version = "0.10.17" }
 # Layer 3: Threshold core + components.
-confium-tc-core = { path = "crates/confium-tc-core", version = "0.10.16" }
-confium-tc-keys = { path = "crates/confium-tc-keys", version = "0.10.16" }
-confium-coordinator = { path = "crates/confium-coordinator", version = "0.10.16" }
-confium-pki-tc = { path = "crates/confium-pki-tc", version = "0.10.16" }
+confium-tc-core = { path = "crates/confium-tc-core", version = "0.10.17" }
+confium-tc-keys = { path = "crates/confium-tc-keys", version = "0.10.17" }
+confium-coordinator = { path = "crates/confium-coordinator", version = "0.10.17" }
+confium-pki-tc = { path = "crates/confium-pki-tc", version = "0.10.17" }
 # Deployable surfaces.
-confium-signerd = { path = "crates/confium-signerd", version = "0.10.16" }
-confium-log-server = { path = "crates/confium-log-server", version = "0.10.16" }
-confium-log-monitor = { path = "crates/confium-log-monitor", version = "0.10.16" }
-confium-verify-server = { path = "crates/confium-verify-server", version = "0.10.16" }
-confium-operator = { path = "crates/confium-operator", version = "0.10.16" }
-confium-oidc = { path = "crates/confium-oidc", version = "0.10.16" }
-confium-node = { path = "crates/confium-node", version = "0.10.16" }
-confium-fuzz = { path = "crates/confium-fuzz", version = "0.10.16" }
+confium-signerd = { path = "crates/confium-signerd", version = "0.10.17" }
+confium-log-server = { path = "crates/confium-log-server", version = "0.10.17" }
+confium-log-monitor = { path = "crates/confium-log-monitor", version = "0.10.17" }
+confium-verify-server = { path = "crates/confium-verify-server", version = "0.10.17" }
+confium-operator = { path = "crates/confium-operator", version = "0.10.17" }
+confium-oidc = { path = "crates/confium-oidc", version = "0.10.17" }
+confium-node = { path = "crates/confium-node", version = "0.10.17" }
+confium-fuzz = { path = "crates/confium-fuzz", version = "0.10.17" }
 # Product facade crates (Layer 3 entry points).
-confium-threshold = { path = "crates/confium-threshold", version = "0.10.16" }
-confium-keyless = { path = "crates/confium-keyless", version = "0.10.16" }
-confium-verify = { path = "crates/confium-verify", version = "0.10.16" }
+confium-threshold = { path = "crates/confium-threshold", version = "0.10.17" }
+confium-keyless = { path = "crates/confium-keyless", version = "0.10.17" }
+confium-verify = { path = "crates/confium-verify", version = "0.10.17" }
 # NIST on-ramp Round 3 verify-only support (issue #419). The -sys
 # crates vendor upstream reference C and stay unpublished; the facade
 # depends on them, so it is unpublished for now as well.
 sqisign-sys = { path = "crates/sqisign-sys" }
 mayo-sys = { path = "crates/mayo-sys" }
 confium-verify-pqc = { path = "crates/confium-verify-pqc" }
-confium-hqc = { path = "crates/confium-hqc", version = "0.10.16" }
-confium-cbom = { path = "crates/confium-cbom", version = "0.10.16" }
-confium-conformance = { path = "crates/confium-conformance", version = "0.10.16" }
-confium-publish = { path = "crates/confium-publish", version = "0.10.16" }
+confium-hqc = { path = "crates/confium-hqc", version = "0.10.17" }
+confium-cbom = { path = "crates/confium-cbom", version = "0.10.17" }
+confium-conformance = { path = "crates/confium-conformance", version = "0.10.17" }
+confium-publish = { path = "crates/confium-publish", version = "0.10.17" }
 
 cc = "1"
 faest = { version = "0.3", default-features = false, features = ["std"] }

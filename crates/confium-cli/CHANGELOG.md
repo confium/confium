@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Update Cargo.lock dependencies by @[object]
+
 ### Added
 
 - Conformance fixture, binding verifiers, profile ([#522](https://github.com/confium/confium/pull/522)) by @[object]
