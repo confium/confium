@@ -149,7 +149,9 @@ tests.
 The GF(2^8) arithmetic is branch-free (`gf::mul` is a fixed 8-step
 loop, `gf::inv` a fixed squaring chain, `gf::pow` a fixed 16-step
 loop), so the byte-wise Shamir/Lagrange share arithmetic no longer
-loops over operand bits. The control-layer combiner still transiently
+loops over operand bits. Commitment, commitment-list digest, and
+share-digest comparisons use `subtle::ConstantTimeEq`. The
+control-layer combiner still transiently
 reconstructs the full `(SK.seed ‖ SK.prf)` seed in memory (see the
 one-time-leak analysis above), and the rest of the protocol layer is
 not audited for constant-time behaviour. The FIPS 205 hash/sign core is

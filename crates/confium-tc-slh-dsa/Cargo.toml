@@ -25,6 +25,7 @@ rand_core = { workspace = true }
 serde = { workspace = true }
 shake = { workspace = true }
 slh-dsa = { workspace = true, features = ["zeroize"] }
+subtle = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true }
 

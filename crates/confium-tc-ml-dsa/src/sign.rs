@@ -55,6 +55,7 @@ use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
 use ml_dsa::{MlDsaParams, Signature, VerifyingKey};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::dealer::PartyShare;
@@ -411,7 +412,7 @@ impl<P: MlDsaParams> SignSession<P> {
             let Some(expected_commit) = self.peer_commits.get(&x) else {
                 return Err(Error::InvalidCommitment { party: x });
             };
-            if &seeds.commit_hash(self.params.tag, x) != expected_commit {
+            if !bool::from(seeds.commit_hash(self.params.tag, x).ct_eq(expected_commit)) {
                 return Err(Error::InvalidCommitment { party: x });
             }
             if self.peer_seeds.insert(x, seeds).is_some() {

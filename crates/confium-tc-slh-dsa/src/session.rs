@@ -20,6 +20,7 @@
 //! memory. The signing cost is the standard SLH-DSA cost — see
 //! [`crate::SECURITY`].
 
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::dealer::{self, PartyShare};
@@ -129,7 +130,11 @@ impl SigningSession {
                     "verification key differs across shares",
                 ));
             }
-            if share.commitment_digest() != parsed[0].commitment_digest() {
+            if !bool::from(
+                share
+                    .commitment_digest()
+                    .ct_eq(parsed[0].commitment_digest()),
+            ) {
                 return Err(Error::ShareListMismatch(
                     "commitment digest differs across shares",
                 ));

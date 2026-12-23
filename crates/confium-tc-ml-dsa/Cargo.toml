@@ -24,6 +24,7 @@ getrandom = { workspace = true }
 inventory = { workspace = true }
 ml-dsa = { workspace = true }
 shake = { workspace = true }
+subtle = { workspace = true }
 thiserror = { workspace = true }
 typenum = { workspace = true }
 zeroize = { workspace = true }

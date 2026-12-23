@@ -36,6 +36,7 @@
 //!               seed byte)
 //! ```
 
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::error::{Error, Result};
@@ -333,7 +334,7 @@ pub fn parse_share(bytes: &[u8]) -> Result<PartyShare> {
         &encapsulation_key,
         &share_bytes,
     );
-    if recomputed != commitment {
+    if !bool::from(recomputed.ct_eq(&commitment)) {
         return Err(Error::ShareCommitmentMismatch);
     }
 
@@ -364,10 +365,13 @@ pub fn verify_against_commitment_list(share: &PartyShare, commitments: &[[u8; 32
         parts.push(&commitment[..]);
     }
     let digest = shake256_32(&parts);
-    if digest != *share.commitment_digest() {
+    if !bool::from(digest.ct_eq(share.commitment_digest())) {
         return Err(Error::ShareListMismatch("commitment list digest mismatch"));
     }
-    if !commitments.iter().any(|c| c == share.commitment()) {
+    if !commitments
+        .iter()
+        .any(|c| bool::from(c.ct_eq(share.commitment())))
+    {
         return Err(Error::ShareCommitmentMismatch);
     }
     Ok(())

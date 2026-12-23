@@ -15,6 +15,7 @@
 //! combiner it hands its shares to) transiently holds the full seed in
 //! memory. See [`crate::SECURITY`].
 
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::dealer::{self, PartyShare};
@@ -131,7 +132,11 @@ impl DecapSession {
                     "encapsulation key differs across shares",
                 ));
             }
-            if share.commitment_digest() != parsed[0].commitment_digest() {
+            if !bool::from(
+                share
+                    .commitment_digest()
+                    .ct_eq(parsed[0].commitment_digest()),
+            ) {
                 return Err(Error::ShareListMismatch(
                     "commitment digest differs across shares",
                 ));

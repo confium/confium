@@ -18,6 +18,7 @@
 //! zeroizing it immediately) to emit standard `CMSLH` share blobs compatible
 //! with [`crate::inprocess::threshold_sign`].
 
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::dealer::{DealerOutput, pack_share_blobs};
@@ -339,7 +340,7 @@ impl SlhDealerlessDkgParty {
                 });
                 continue;
             }
-            if pk_seed_commit_hash(sender, &b.pk_seed_share) != c.pk_seed_commit {
+            if !bool::from(pk_seed_commit_hash(sender, &b.pk_seed_share).ct_eq(&c.pk_seed_commit)) {
                 complaints.push(SlhDkgComplaint {
                     accuser: self.party_id,
                     accused: sender,
@@ -348,7 +349,7 @@ impl SlhDealerlessDkgParty {
                 continue;
             }
             let expected_digest = b.share_digests[usize::from(self.party_id) - 1];
-            if share_digest(s) != expected_digest {
+            if !bool::from(share_digest(s).ct_eq(&expected_digest)) {
                 complaints.push(SlhDkgComplaint {
                     accuser: self.party_id,
                     accused: sender,

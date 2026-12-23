@@ -2645,6 +2645,7 @@ dependencies = [
  "inventory",
  "ml-dsa",
  "shake",
+ "subtle",
  "thiserror 2.0.21",
  "typenum",
  "zeroize",
@@ -2662,6 +2663,7 @@ dependencies = [
  "serde",
  "sha3 0.12.0",
  "shake",
+ "subtle",
  "thiserror 2.0.21",
  "zeroize",
 ]
@@ -2694,6 +2696,7 @@ dependencies = [
  "serde",
  "shake",
  "slh-dsa",
+ "subtle",
  "thiserror 2.0.21",
  "zeroize",
 ]
