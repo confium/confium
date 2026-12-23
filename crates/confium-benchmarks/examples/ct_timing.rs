@@ -8,6 +8,7 @@
 use confium_benchmarks::ct::{T_THRESHOLD, passes, timing_test};
 use confium_tc_mayo::gf16;
 use confium_tc_ml_dsa::poly as mldsa_poly;
+use confium_tc_ml_kem::mpc_fo::{KemPoly, poly_mul as mlkem_poly_mul};
 use confium_tc_slh_dsa::gf as gf256;
 use ed25519_dalek::{Signer as _, SigningKey};
 use p256::elliptic_curve::PrimeField;
@@ -183,6 +184,21 @@ fn main() {
         MEASUREMENTS,
     );
     report("mayo gf16 rank/solve (density class)", t, &mut failed);
+
+    // 9. ML-KEM MPC-over-FO ring multiplication (CT-claimed: unconditional
+    //    coefficient sweep). Class A has one nonzero coefficient, which a
+    //    zero-skip guard would skip almost entirely; class B is dense.
+    let mut sparse = [0u16; 256];
+    sparse[0] = 1;
+    let mut dense = [0u16; 256];
+    for (i, c) in dense.iter_mut().enumerate() {
+        *c = (i as u16 * 13 + 7) % 3329;
+    }
+    let rhs = [5u16; 256];
+    let a: Vec<KemPoly> = vec![sparse];
+    let b: Vec<KemPoly> = vec![dense];
+    let t = timing_test(|x: &KemPoly| mlkem_poly_mul(x, &rhs), &a, &b, 2_000);
+    report("ml-kem mpc_fo poly_mul (sparsity class)", t, &mut failed);
 
     if failed > 0 {
         eprintln!("{failed} timing check(s) exceeded |t| = {T_THRESHOLD}");
