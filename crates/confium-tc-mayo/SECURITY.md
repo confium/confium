@@ -26,10 +26,13 @@ MAYO-2, MAYO-3, and MAYO-5 public keys and signatures.
    branch-free: `mul`/`mul_limb` are pure bitwise operations, `inv` is a
    fixed squaring chain (`a^14`, zero maps to zero), and the matrix
    sweeps (`mvec_mul_add`, `mat_mul`) process every entry unconditionally
-   with no zero-skip branch. Gaussian elimination (`is_full_rank`,
-   `solve_linear_system`), share serialization, and the protocol control
-   flow are **not** audited for constant-time behaviour, so the protocol
-   as a whole remains unsuitable wherever a local timing adversary can
-   observe signing.
+   with no zero-skip branch. `is_full_rank` and `solve_linear_system` run
+   a masked Gauss-Jordan elimination: the pivot row is chosen by
+   constant-time select over all rows, and normalization, elimination and
+   the final scatter into `x` use `subtle` selects with no
+   secret-dependent branch or secret-indexed memory access. Share
+   serialization and the protocol control flow are **not** audited for
+   constant-time behaviour, so the protocol as a whole remains unsuitable
+   wherever a local timing adversary can observe signing.
 4. **No NIST CSOR OID.** MAYO is a NIST Round 3 on-ramp candidate; wire
    format follows the Round 3 reference submission (`mayo-sys`).

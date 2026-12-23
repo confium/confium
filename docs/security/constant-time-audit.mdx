@@ -49,7 +49,7 @@ The threshold PQC crates state their posture in their own `SECURITY.md`:
 |-------|--------|--------|
 | `confium-tc-ml-dsa` | **Partially constant-time** — scalar arithmetic (`add`/`sub`/`neg`/`mod_pm_m`/`decompose_m`/`use_hint_m`/`poly_infinity_norm`) is branch-free with Barrett-style divrem; blob encoding, sampling and protocol control flow not audited | `confium-tc-ml-dsa/SECURITY.md` |
 | `confium-tc-ml-kem` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv`; blob encoding, seed reconstruction, combiner control flow not audited | `confium-tc-ml-kem/SECURITY.md` |
-| `confium-tc-mayo` | **Partially constant-time** — branch-free GF(16) `mul`/`inv`/`mvec_mul_add`/`mat_mul`; Gaussian elimination, share serialization and protocol control flow not audited | `confium-tc-mayo/SECURITY.md` |
+| `confium-tc-mayo` | **Partially constant-time** — branch-free GF(16) `mul`/`inv`/`mvec_mul_add`/`mat_mul` and masked Gauss-Jordan elimination (`is_full_rank`/`solve_linear_system`); share serialization and protocol control flow not audited | `confium-tc-mayo/SECURITY.md` |
 | `confium-tc-slh-dsa` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv`; the combiner still transiently reconstructs the full seed and the protocol layer is not audited | `confium-tc-slh-dsa/SECURITY.md` |
 
 The single-party primitives those crates call (`ml-dsa`, `ml-kem`) are the
@@ -107,7 +107,7 @@ Use `subtle::ConstantTimeEq` / `subtle::ConditionallySelectable` instead. The `s
 
 `confium-benchmarks` ships a dudect-style timing harness (`confium_benchmarks::ct`): inputs from two classes (e.g. scalars whose LSB is 0 vs 1) are interleaved in pseudo-random order, each call is timed, and Welch's t statistic between the classes is computed. With 20,000 measurements a secret-dependent branch shows up as |t| > 4.5; a constant-time operation stays below.
 
-The `ct_timing` example runs the checks on the CT-claimed operations (`p256` scalar multiplication, Ed25519 signing, and the branch-free threshold ML-DSA, GF(2^8), and GF(16) arithmetic):
+The `ct_timing` example runs the checks on the CT-claimed operations (`p256` scalar multiplication, Ed25519 signing, the branch-free threshold ML-DSA, GF(2^8), and GF(16) arithmetic, and the masked GF(16) linear solve):
 
 ```sh
 cargo run --release -p confium-benchmarks --example ct_timing

@@ -162,6 +162,28 @@ fn main() {
     );
     report("mayo gf16 inv (operand class)", t, &mut failed);
 
+    // 8. MAYO GF(16) rank check + linear solve (CT-claimed: masked
+    //    Gauss-Jordan). Class A is the identity, whose elimination a
+    //    skip guard would almost entirely skip; class B is the dense
+    //    off-diagonal-ones matrix (J + I, its own inverse in char 2),
+    //    which visits every factor.
+    let identity: Vec<u8> = (0..64).map(|i| u8::from(i / 8 == i % 8)).collect();
+    let dense: Vec<u8> = (0..64).map(|i| u8::from(i / 8 != i % 8)).collect();
+    let rhs: Vec<u8> = (0..8u8).map(|i| i + 1).collect();
+    let a: Vec<(Vec<u8>, Vec<u8>)> = vec![(identity, rhs.clone())];
+    let b: Vec<(Vec<u8>, Vec<u8>)> = vec![(dense, rhs)];
+    let t = timing_test(
+        |(matrix, y): &(Vec<u8>, Vec<u8>)| {
+            let rank = gf16::is_full_rank(matrix, 8, 8);
+            let solved = gf16::solve_linear_system(matrix, y, 8, 8).is_some();
+            black_box(rank) & solved
+        },
+        &a,
+        &b,
+        MEASUREMENTS,
+    );
+    report("mayo gf16 rank/solve (density class)", t, &mut failed);
+
     if failed > 0 {
         eprintln!("{failed} timing check(s) exceeded |t| = {T_THRESHOLD}");
         std::process::exit(1);

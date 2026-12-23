@@ -1,6 +1,8 @@
 //! Finite-field arithmetic, Shamir sharing, and linear algebra over
 //! `GF(16) = F_2[x] / (x^4 + x + 1)`.
 
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+
 use crate::error::{Error, Result};
 
 /// Maximum number of Shamir parties over `GF(16)` (`|F_16^*| = 15`).
@@ -284,95 +286,126 @@ pub fn random_invertible_matrix(dim: usize) -> Result<Vec<u8>> {
     }
 }
 
+/// Masked pivot search: the first unused row whose `col` entry is nonzero.
+///
+/// Returns `(row, found)`; `row` is only meaningful when `found` is set —
+/// otherwise it is `0` and every caller masks its use.
+fn select_pivot(a: &[u8], used: &[Choice], rows: usize, cols: usize, col: usize) -> (u32, Choice) {
+    let mut found = Choice::from(0u8);
+    let mut row = 0u32;
+    for r in 0..rows {
+        let take = a[r * cols + col].ct_ne(&0u8) & !used[r] & !found;
+        row = u32::conditional_select(&row, &(r as u32), take);
+        found |= take;
+    }
+    (row, found)
+}
+
 /// Check whether an `rows x cols` matrix over `GF(16)` has full row rank (`rows`).
+///
+/// Branch-free Gauss-Jordan elimination: every column is processed, the
+/// pivot row is chosen by masked selection over all rows, and both the
+/// row normalization and the elimination are written through constant-time
+/// selects — no secret-dependent branch and no secret-indexed memory
+/// access.
 #[must_use]
 pub fn is_full_rank(mat: &[u8], rows: usize, cols: usize) -> bool {
     let mut a = mat.to_vec();
-    let mut pivot_row = 0usize;
+    let mut used = vec![Choice::from(0u8); rows];
+    let mut piv = vec![0u8; cols];
+    let mut rank = 0u32;
     for col in 0..cols {
-        if pivot_row == rows {
-            break;
-        }
-        let Some(found) = (pivot_row..rows).find(|&r| a[r * cols + col] != 0) else {
-            continue;
-        };
-        if found != pivot_row {
-            for c in col..cols {
-                a.swap(pivot_row * cols + c, found * cols + c);
+        let (pivot, found) = select_pivot(&a, &used, rows, cols, col);
+        // Extract the chosen row into `piv` without indexing by `pivot`.
+        for r in 0..rows {
+            let hit = found & (r as u32).ct_eq(&pivot);
+            for (c, slot) in piv.iter_mut().enumerate() {
+                *slot = u8::conditional_select(slot, &a[r * cols + c], hit);
             }
         }
-        let piv_inv = inv(a[pivot_row * cols + col]);
-        for c in col..cols {
-            a[pivot_row * cols + c] = mul(a[pivot_row * cols + c], piv_inv);
+        // Normalize: multiply by inv(piv[col]) when a pivot was found,
+        // otherwise by 1 (a no-op).
+        let scale = u8::conditional_select(&1u8, &inv(piv[col]), found);
+        for slot in &mut piv {
+            *slot = mul(*slot, scale);
         }
-        for r in (pivot_row + 1)..rows {
-            let factor = a[r * cols + col];
-            if factor != 0 {
-                for c in col..cols {
-                    let pv = a[pivot_row * cols + c];
-                    a[r * cols + c] ^= mul(factor, pv);
-                }
+        // Write the normalized pivot row back and eliminate every row.
+        for r in 0..rows {
+            let is_pivot = found & (r as u32).ct_eq(&pivot);
+            let factor = u8::conditional_select(&0u8, &a[r * cols + col], found & !is_pivot);
+            for c in 0..cols {
+                let eliminated = a[r * cols + c] ^ mul(factor, piv[c]);
+                a[r * cols + c] = u8::conditional_select(&eliminated, &piv[c], is_pivot);
             }
+            used[r] |= is_pivot;
         }
-        pivot_row += 1;
+        rank += u32::from(found.unwrap_u8());
     }
-    pivot_row == rows
+    rank as usize == rows
 }
 
 /// Solve `A * x = y` over `GF(16)` where `A` is `rows x cols` (`cols >= rows`),
 /// setting free variables to `0`. Returns `None` if `rank(A) < rows`.
+///
+/// Branch-free Gauss-Jordan elimination with the same masked pivot-row
+/// construction as [`is_full_rank`]; the final scatter into `x` is a
+/// masked select over all columns, so no memory access is indexed by a
+/// secret-derived pivot position.
 #[must_use]
 pub fn solve_linear_system(a_in: &[u8], y_in: &[u8], rows: usize, cols: usize) -> Option<Vec<u8>> {
     debug_assert_eq!(a_in.len(), rows * cols);
     debug_assert_eq!(y_in.len(), rows);
     let mut a = a_in.to_vec();
     let mut y = y_in.to_vec();
-    let mut pivot_cols = Vec::with_capacity(rows);
-
-    let mut pivot_row = 0usize;
+    let mut used = vec![Choice::from(0u8); rows];
+    let mut pivot_col_of_row = vec![0u32; rows];
+    let mut piv = vec![0u8; cols];
+    let mut rank = 0u32;
     for col in 0..cols {
-        if pivot_row == rows {
-            break;
-        }
-        let Some(found) = (pivot_row..rows).find(|&r| a[r * cols + col] != 0) else {
-            continue;
-        };
-        if found != pivot_row {
-            for c in col..cols {
-                a.swap(pivot_row * cols + c, found * cols + c);
+        let (pivot, found) = select_pivot(&a, &used, rows, cols, col);
+        for r in 0..rows {
+            let hit = found & (r as u32).ct_eq(&pivot);
+            for (c, slot) in piv.iter_mut().enumerate() {
+                *slot = u8::conditional_select(slot, &a[r * cols + c], hit);
             }
-            y.swap(pivot_row, found);
         }
-        let piv_inv = inv(a[pivot_row * cols + col]);
-        for c in col..cols {
-            a[pivot_row * cols + c] = mul(a[pivot_row * cols + c], piv_inv);
+        let mut piv_y = 0u8;
+        for (r, &yr) in y.iter().enumerate().take(rows) {
+            let hit = found & (r as u32).ct_eq(&pivot);
+            piv_y = u8::conditional_select(&piv_y, &yr, hit);
         }
-        y[pivot_row] = mul(y[pivot_row], piv_inv);
+        let scale = u8::conditional_select(&1u8, &inv(piv[col]), found);
+        for slot in &mut piv {
+            *slot = mul(*slot, scale);
+        }
+        piv_y = mul(piv_y, scale);
 
         for r in 0..rows {
-            if r == pivot_row {
-                continue;
+            let is_pivot = found & (r as u32).ct_eq(&pivot);
+            let factor = u8::conditional_select(&0u8, &a[r * cols + col], found & !is_pivot);
+            for c in 0..cols {
+                let eliminated = a[r * cols + c] ^ mul(factor, piv[c]);
+                a[r * cols + c] = u8::conditional_select(&eliminated, &piv[c], is_pivot);
             }
-            let factor = a[r * cols + col];
-            if factor != 0 {
-                for c in col..cols {
-                    let pv = a[pivot_row * cols + c];
-                    a[r * cols + c] ^= mul(factor, pv);
-                }
-                y[r] ^= mul(factor, y[pivot_row]);
-            }
+            let y_eliminated = y[r] ^ mul(factor, piv_y);
+            y[r] = u8::conditional_select(&y_eliminated, &piv_y, is_pivot);
+            used[r] |= is_pivot;
+            pivot_col_of_row[r] =
+                u32::conditional_select(&pivot_col_of_row[r], &(col as u32), is_pivot);
         }
-        pivot_cols.push(col);
-        pivot_row += 1;
+        rank += u32::from(found.unwrap_u8());
     }
 
-    if pivot_row < rows {
+    if (rank as usize) < rows {
         return None;
     }
 
     let mut x = vec![0u8; cols];
-    for (r, &col) in pivot_cols.iter().enumerate() {
-        x[col] = y[r];
+    for r in 0..rows {
+        for (c, slot) in x.iter_mut().enumerate().take(cols) {
+            let hit = (c as u32).ct_eq(&pivot_col_of_row[r]);
+            *slot = u8::conditional_select(slot, &y[r], hit);
+        }
     }
     Some(x)
 }
@@ -431,5 +464,116 @@ mod tests {
         let y = random_vec(m).expect("y");
         let x = solve_linear_system(&rect, &y, m, cols).expect("solve");
         assert_eq!(mat_vec_mul(&rect, &x, m, cols), y);
+    }
+
+    #[test]
+    fn rank_deficient_and_edge_cases() {
+        // 2x2 zero matrix: rank 0.
+        assert!(!is_full_rank(&[0u8; 4], 2, 2));
+        assert_eq!(solve_linear_system(&[0u8; 4], &[1, 0], 2, 2), None);
+        // Identity is full rank and inverts trivially.
+        let id = [1u8, 0, 0, 1];
+        assert!(is_full_rank(&id, 2, 2));
+        assert_eq!(
+            solve_linear_system(&id, &[0xA, 0xB], 2, 2),
+            Some(vec![0xA, 0xB])
+        );
+        // Duplicate rows have rank 1.
+        let dup = [1u8, 2, 1, 2];
+        assert!(!is_full_rank(&dup, 2, 2));
+        assert_eq!(solve_linear_system(&dup, &[1, 1], 2, 2), None);
+        // A zero column does not prevent full row rank.
+        let zero_col = [1u8, 0, 0, 0, 1, 0];
+        assert!(is_full_rank(&zero_col, 2, 3));
+        assert_eq!(
+            solve_linear_system(&zero_col, &[3, 4], 2, 3),
+            Some(vec![3, 4, 0])
+        );
+        // Underdetermined single row: free variable set to zero.
+        assert_eq!(solve_linear_system(&[1, 2], &[7], 1, 2), Some(vec![7, 0]));
+        // Empty matrices.
+        assert!(is_full_rank(&[], 0, 5));
+        assert_eq!(solve_linear_system(&[], &[], 0, 3), Some(vec![0, 0, 0]));
+    }
+
+    /// Straightforward Gaussian elimination used only as the oracle for
+    /// the masked implementation.
+    fn reference_solve(a_in: &[u8], y_in: &[u8], rows: usize, cols: usize) -> Option<Vec<u8>> {
+        let mut a = a_in.to_vec();
+        let mut y = y_in.to_vec();
+        let mut pivot_cols = Vec::new();
+        let mut pivot_row = 0usize;
+        for col in 0..cols {
+            if pivot_row == rows {
+                break;
+            }
+            let Some(found) = (pivot_row..rows).find(|&r| a[r * cols + col] != 0) else {
+                continue;
+            };
+            if found != pivot_row {
+                for c in col..cols {
+                    a.swap(pivot_row * cols + c, found * cols + c);
+                }
+                y.swap(pivot_row, found);
+            }
+            let inv_p = inv(a[pivot_row * cols + col]);
+            for c in col..cols {
+                a[pivot_row * cols + c] = mul(a[pivot_row * cols + c], inv_p);
+            }
+            y[pivot_row] = mul(y[pivot_row], inv_p);
+            for r in 0..rows {
+                if r == pivot_row {
+                    continue;
+                }
+                let factor = a[r * cols + col];
+                if factor != 0 {
+                    for c in col..cols {
+                        let pv = a[pivot_row * cols + c];
+                        a[r * cols + c] ^= mul(factor, pv);
+                    }
+                    y[r] ^= mul(factor, y[pivot_row]);
+                }
+            }
+            pivot_cols.push(col);
+            pivot_row += 1;
+        }
+        if pivot_row < rows {
+            return None;
+        }
+        let mut x = vec![0u8; cols];
+        for (r, &col) in pivot_cols.iter().enumerate() {
+            x[col] = y[r];
+        }
+        Some(x)
+    }
+
+    #[test]
+    fn masked_elimination_matches_reference_solver() {
+        let mut seed = 0x1234_5678u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for rows in 0..=5usize {
+            for cols in 0..=6usize {
+                for _ in 0..40 {
+                    let a: Vec<u8> = (0..rows * cols).map(|_| (next() & 0x0f) as u8).collect();
+                    let y: Vec<u8> = (0..rows).map(|_| (next() & 0x0f) as u8).collect();
+                    let reference = reference_solve(&a, &y, rows, cols);
+                    assert_eq!(
+                        is_full_rank(&a, rows, cols),
+                        reference.is_some(),
+                        "rank mismatch: {rows}x{cols} {a:?}"
+                    );
+                    assert_eq!(
+                        solve_linear_system(&a, &y, rows, cols),
+                        reference,
+                        "solve mismatch: {rows}x{cols} {a:?} y={y:?}"
+                    );
+                }
+            }
+        }
     }
 }
