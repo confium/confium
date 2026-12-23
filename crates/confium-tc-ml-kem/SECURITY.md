@@ -65,8 +65,9 @@ registered schemes.
 | No party ever reconstructs `dk`, `s`, `m'`, `r'`, `c'`, `b` | **no** (combiner holds seed) | **yes** (semi-honest online MPC) |
 | Offline preprocessing / active security | trusted dealer | trusted Beaver/`daBit` preprocessor; semi-honest (no SPDZ MACs) |
 
-Both layers remain **research prototypes** (not constant-time, not
-formally audited, no malicious-security MACs yet).
+Both layers remain **research prototypes** (partially constant-time:
+the GF(2^8) arithmetic is branch-free, the rest is not audited; not
+formally audited; no malicious-security MACs yet).
 
 ## Trust model and assumptions
 

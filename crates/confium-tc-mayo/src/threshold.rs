@@ -827,9 +827,6 @@ fn compute_v_times_l(p: &Params, v_mat: &[u8], l_mat: &[u64]) -> Vec<u64> {
     for i in 0..p.k {
         for r in 0..p.v {
             let vv = v_mat[i * p.v + r];
-            if vv == 0 {
-                continue;
-            }
             for c in 0..p.o {
                 let src = &l_mat[(r * p.o + c) * limbs..(r * p.o + c + 1) * limbs];
                 let dst = &mut out[(i * p.o + c) * limbs..(i * p.o + c + 1) * limbs];
@@ -864,9 +861,6 @@ fn compute_vp1v(p: &Params, v_mat: &[u8], p1: &[u64]) -> Vec<u64> {
     for i in 0..p.k {
         for r in 0..p.v {
             let vv = v_mat[i * p.v + r];
-            if vv == 0 {
-                continue;
-            }
             for j in 0..p.k {
                 let src = &pv[(r * p.k + j) * limbs..(r * p.k + j + 1) * limbs];
                 let dst = &mut vpv[(i * p.k + j) * limbs..(i * p.k + j + 1) * limbs];
