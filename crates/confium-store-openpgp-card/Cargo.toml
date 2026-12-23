@@ -15,11 +15,18 @@ keywords = ["crypto", "openpgp", "yubikey", "smartcard", "confium"]
 
 
 [package.metadata.docs.rs]
-all-features = true
+features = ["rnp-backend", "rnp-pqc"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
+# Real PC/SC smartcard backend: talks the OpenPGP card v3 spec to a
+# physical card (YubiKey OpenPGP applet, Nitrokey, Gnuk) through the
+# system PC/SC stack via the `openpgp-card` + `card-backend-pcsc`
+# crates. Off by default so the workspace builds without a PC/SC
+# daemon or libpcsclite present (notably Linux CI images without
+# libpcsclite-dev).
+pcsc-backend = ["dep:openpgp-card", "dep:card-backend-pcsc", "dep:secrecy", "dep:sha1"]
 # Enable the real rnp-backed OpenPGP card backend. Off by default so the
 # workspace builds without a C/C++ toolchain on platforms where rnp's
 # vendored build (Botan + json-c + rnp from source) is broken — notably
@@ -34,9 +41,19 @@ rnp-pqc = ["rnp-backend", "rnp/pqc"]
 [dependencies]
 serde = { workspace = true }
 thiserror = { workspace = true }
+secrecy = { workspace = true, optional = true }
+sha1 = { workspace = true, optional = true }
+openpgp-card = { workspace = true, optional = true }
+card-backend-pcsc = { workspace = true, optional = true }
 rnp = { workspace = true, features = ["vendored"], optional = true }
 
 [dev-dependencies]
+ed25519-dalek = { workspace = true }
+x25519-dalek = { workspace = true }
+# The PC/SC hardware tests need a physical card and are gated on
+# TEST_OPENPGP_CARD=1; the feature itself is opt-in so the default
+# workspace build stays free of PC/SC dependencies.
+#
 # The rnp integration test is gated behind the `rnp-backend` feature.
 # When that feature is on, the lib's `rnp` dep (declared above) is
 # available to tests too — no separate dev-dep needed. We avoid
@@ -48,5 +65,5 @@ rnp = { workspace = true, features = ["vendored"], optional = true }
 crate-type = ["rlib"]
 
 [package.metadata.cargo-machete]
-# rnp is feature-gated behind rnp-backend.
-ignored = ["rnp"]
+# Feature-gated deps (pcsc-backend / rnp-backend).
+ignored = ["rnp", "openpgp-card", "card-backend-pcsc", "secrecy", "sha1"]
