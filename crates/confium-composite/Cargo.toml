@@ -55,3 +55,7 @@ confium-composite = { path = ".", features = ["pq", "pq-slh"] }
 
 [lib]
 crate-type = ["rlib"]
+
+[lints.rust]
+# The Kani proof harnesses live behind `#[cfg(kani)]`.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

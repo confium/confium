@@ -1,8 +1,9 @@
 # Kani formal-verification proofs.
 #
 # Runs the Kani proof harnesses (the Merkle pow2 split and the OTS wire
-# parser cursor bounds in confium-transparency) on pull requests that
-# touch them, weekly, and on manual dispatch.
+# parser cursor bounds in confium-transparency, and the COSE CBOR reader
+# bounds in confium-composite) on pull requests that touch them, weekly,
+# and on manual dispatch.
 
 name: Kani
 
@@ -11,6 +12,7 @@ on:
     paths:
       - "crates/confium-transparency/src/merkle.rs"
       - "crates/confium-transparency/src/ots/wire.rs"
+      - "crates/confium-composite/src/cose.rs"
       - ".github/workflows/kani.yml"
   schedule:
     - cron: "0 5 * * 1"
@@ -21,7 +23,7 @@ env:
 
 jobs:
   kani:
-    name: Kani proofs (confium-transparency)
+    name: Kani proofs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -35,4 +37,6 @@ jobs:
           cargo kani setup
 
       - name: Run Kani proofs
-        run: cargo kani -p confium-transparency
+        run: |
+          cargo kani -p confium-transparency
+          cargo kani -p confium-composite
