@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Constant-time hash comparisons in threshold PQC by @[object]
 - Constant-time scalar and GF(2^8) arithmetic by @[object]
 
+### Other
+
+- Release v0.10.18 by @[object]
+
+### Added
+
+- Constant-time hash comparisons in threshold PQC by @[object]
+- Constant-time scalar and GF(2^8) arithmetic by @[object]
+
 ### Fixed
 
 - Branch-free low-s normalization + SLH-DSA/classical CT posture docs ([#518](https://github.com/confium/confium/pull/518)) by @[object]

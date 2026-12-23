@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Avoid private intra-doc links to ct_divrem by @[object]
 
+### Other
+
+- Release v0.10.18 by @[object]
+
+### Added
+
+- Constant-time hash comparisons in threshold PQC by @[object]
+- Constant-time scalar and GF(2^8) arithmetic by @[object]
+
+### Fixed
+
+- Avoid private intra-doc links to ct_divrem by @[object]
+
 ### Added
 
 - Proactive share refresh ([#530](https://github.com/confium/confium/pull/530)) by @[object]

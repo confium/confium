@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Update Cargo.lock dependencies by @[object]
+
+### Other
+
 - Enable #![warn(missing_docs)] on nested coordinator modules and binary roots ([#538](https://github.com/confium/confium/pull/538)) by @[object]
 
 ### Other
