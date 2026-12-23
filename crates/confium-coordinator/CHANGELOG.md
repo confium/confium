@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Enable #![warn(missing_docs)] on nested coordinator modules and binary roots ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+- Document the non-Unix ShutdownSignal::install by @[object]
+- Document public items and enable #![warn(missing_docs)] ([#538](https://github.com/confium/confium/pull/538)) by @[object]
+
 ### Fixed
 
 - Clear the MSRV 1.95-gated clippy lints across the workspace by @[object]
