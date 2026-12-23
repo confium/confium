@@ -47,10 +47,10 @@ The threshold PQC crates state their posture in their own `SECURITY.md`:
 
 | Crate | Status | Source |
 |-------|--------|--------|
-| `confium-tc-ml-dsa` | **Not constant-time** — polynomial layer written for clarity (data-dependent decompose, min-based norms) | `confium-tc-ml-dsa/SECURITY.md` |
-| `confium-tc-ml-kem` | **Not constant-time** — threshold layer (GF(2^8) arithmetic, blob encoding, seed reconstruction) written for clarity | `confium-tc-ml-kem/SECURITY.md` |
+| `confium-tc-ml-dsa` | **Partially constant-time** — scalar arithmetic (`add`/`sub`/`neg`/`mod_pm_m`/`decompose_m`/`use_hint_m`/`poly_infinity_norm`) is branch-free with Barrett-style divrem; blob encoding, sampling and protocol control flow not audited | `confium-tc-ml-dsa/SECURITY.md` |
+| `confium-tc-ml-kem` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv`; blob encoding, seed reconstruction, combiner control flow not audited | `confium-tc-ml-kem/SECURITY.md` |
 | `confium-tc-mayo` | **Not constant-time** — field arithmetic, Gaussian elimination, share serialization prioritize clarity | `confium-tc-mayo/SECURITY.md` |
-| `confium-tc-slh-dsa` | **Not constant-time** — `gf::mul` loops over the operand bits (`while b != 0`, `if b & 1 != 0`), so the GF(2^8) Shamir layer is secret-dependent; the combiner also transiently reconstructs the full seed | `confium-tc-slh-dsa/SECURITY.md` |
+| `confium-tc-slh-dsa` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv`; the combiner still transiently reconstructs the full seed and the protocol layer is not audited | `confium-tc-slh-dsa/SECURITY.md` |
 
 The single-party primitives those crates call (`ml-dsa`, `ml-kem`) are the
 upstream crates' own and are not hardened by Confium. Do not expose these

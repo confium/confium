@@ -187,14 +187,20 @@ single uniform:
 
 ## Constant-time and side-channel posture
 
-The polynomial layer is written for clarity: it uses data-dependent
-branches (`decompose`, `mod_pm`), variable-time division for
-`diff / 2γ2`, and `min`-based norms. It is **not constant-time** and is
-unsuitable wherever a local timing adversary can observe signing.
-The `ml-dsa` crate's own signing path is constant-time; this crate's
-threshold arithmetic is not. Restoring constant-time behavior (Barrett
-reductions, branch-free decompose, ct-select) is required before any
-production use.
+The scalar arithmetic of the polynomial layer is branch-free: `add`,
+`sub`, `neg`, `centered_abs`, `mod_pm_m`, `decompose_m`, `use_hint_m`
+and `poly_infinity_norm` use constant-time selects, and `mod_pm_m` /
+`decompose_m` divide via a Barrett-style reciprocal (`mu = floor(2^32 /
+m)` from the public modulus, then one correction step) instead of a
+secret-dependent branch or division on the secret dividend. `mul`'s
+constant-modulus `% Q` lowers to a compile-time multiply-and-shift.
+`ct_divrem` is pinned against std `/`/`%` by unit tests.
+
+The remaining layers — share-blob encoding/decoding, sampling rejection
+loops, protocol control flow, and the `ml-dsa` crate's own signing path
+— are **not audited for constant-time behaviour**, so the threshold
+layer as a whole is still unsuitable wherever a local timing adversary
+can observe signing.
 
 ## Differences from published threshold Dilithium constructions
 

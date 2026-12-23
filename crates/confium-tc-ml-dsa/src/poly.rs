@@ -59,29 +59,87 @@ const ZETA_POW_BITREV: [u32; N] = {
     pow_bitrev
 };
 
+// ---------------------------------------------------------------------------
+// Constant-time scalar helpers
+// ---------------------------------------------------------------------------
+
+/// All-ones mask when `bit` is 1, all-zeros when `bit` is 0.
+#[inline]
+fn ct_mask(bit: u32) -> u32 {
+    debug_assert!(bit <= 1);
+    0u32.wrapping_sub(bit)
+}
+
+/// 1 if `a < b`, else 0 — branch-free unsigned compare.
+#[inline]
+fn ct_lt(a: u32, b: u32) -> u32 {
+    // A borrow out of the low 32 bits leaves a 64-bit difference whose
+    // top bit is set; the high 32 bits are never touched.
+    ((u64::from(a).wrapping_sub(u64::from(b))) >> 63) as u32
+}
+
+/// 1 if `a == b`, else 0 — branch-free.
+#[inline]
+fn ct_eq(a: u32, b: u32) -> u32 {
+    let d = a ^ b;
+    // `d | -d` has the top bit set iff d is nonzero.
+    1 - ((d | d.wrapping_neg()) >> 31)
+}
+
+/// Branch-free select: `bit` must be 0 or 1 (1 selects `if_true`).
+#[inline]
+fn ct_select(bit: u32, if_true: u32, if_false: u32) -> u32 {
+    if_false ^ ((if_true ^ if_false) & ct_mask(bit))
+}
+
+/// Constant-time `(x / m, x % m)` for any `u32` `x` and public `m >= 1`.
+///
+/// Barrett-style: `mu = floor(2^32 / m)` is computed from the public
+/// modulus only; `q = floor(x * mu / 2^32)` underestimates the quotient
+/// by at most one, and one branch-free correction step fixes it. No
+/// division instruction operates on the secret dividend.
+#[inline]
+fn ct_divrem(x: u32, m: u32) -> (u32, u32) {
+    let mu = (1u64 << 32) / u64::from(m);
+    let mut q = ((u64::from(x) * mu) >> 32) as u32;
+    let mut r = x - q * m;
+    let ge = 1 - ct_lt(r, m);
+    r -= ge * m;
+    q += ge;
+    (q, r)
+}
+
 /// Addition in Z_q. Inputs must be canonical (< [`Q`]).
+/// Branch-free: `s - (s >= q) * q`.
 #[must_use]
 #[inline]
 pub fn add(a: u32, b: u32) -> u32 {
     let s = a + b;
-    if s >= Q { s - Q } else { s }
+    let ge_q = 1 - ct_lt(s, Q);
+    s - ge_q * Q
 }
 
 /// Subtraction in Z_q. Inputs must be canonical (< [`Q`]).
+/// Branch-free: `(a - b) + (a < b) * q`.
 #[must_use]
 #[inline]
 pub fn sub(a: u32, b: u32) -> u32 {
-    if a >= b { a - b } else { a + Q - b }
+    let borrow = ct_lt(a, b);
+    a.wrapping_sub(b).wrapping_add(borrow * Q)
 }
 
-/// Negation in Z_q.
+/// Negation in Z_q. Branch-free (zero maps to zero).
 #[must_use]
 #[inline]
 pub fn neg(a: u32) -> u32 {
-    if a == 0 { 0 } else { Q - a }
+    let is_zero = ct_eq(a, 0);
+    (Q - a) & ct_mask(1 - is_zero)
 }
 
 /// Multiplication in Z_q.
+///
+/// `Q` is a compile-time constant, so the `% Q` is lowered to a
+/// multiply-and-shift sequence (no variable-time division).
 #[must_use]
 #[inline]
 pub fn mul(a: u32, b: u32) -> u32 {
@@ -91,16 +149,18 @@ pub fn mul(a: u32, b: u32) -> u32 {
 /// Centered representative of `x mod m` as a canonical field element:
 /// the result is congruent to `x` and lies in `(−m/2, m/2]` (negative
 /// values stored as `q − |x|`). `m` must be even and `m < q`.
+///
+/// Branch-free: the remainder comes from [`ct_divrem`] (Barrett, no
+/// division on the secret), and the sign choice is a constant-time
+/// select.
 #[must_use]
 #[inline]
 pub fn mod_pm_m(x: u32, m: u32) -> u32 {
-    let raw = x % m;
-    if raw > m >> 1 {
-        // Negative branch: raw − m (as a field element).
-        raw + Q - m
-    } else {
-        raw
-    }
+    let (_, raw) = ct_divrem(x, m);
+    // raw > m/2  <=>  raw >= (m >> 1) + 1
+    let too_high = 1 - ct_lt(raw, (m >> 1) + 1);
+    // Negative branch: raw − m (as a field element).
+    ct_select(too_high, raw + Q - m, raw)
 }
 
 /// Const-generic convenience wrapper around [`mod_pm_m`].
@@ -111,11 +171,12 @@ pub fn mod_pm<const M: u32>(x: u32) -> u32 {
 }
 
 /// Absolute value of the centered representative: `min(x, q − x)`.
+/// Branch-free select.
 #[must_use]
 #[inline]
 pub fn centered_abs(x: u32) -> u32 {
     let neg = Q - x;
-    if neg < x { neg } else { x }
+    ct_select(ct_lt(neg, x), neg, x)
 }
 
 /// A polynomial in R_q with coefficients in `[0, q)`.
@@ -250,15 +311,19 @@ pub fn power2round(t: &Poly) -> (Poly, Poly) {
 
 /// FIPS 204 Algorithm 36 Decompose (runtime modulus): `(r1, r0)` with
 /// `r = 2γ2·r1 + r0`, handling the `r − r0 = q − 1` edge case.
+///
+/// Branch-free: the quotient comes from [`ct_divrem`] (Barrett, no
+/// division on the secret dividend), and the `q − 1` edge case is a
+/// constant-time select instead of a branch.
 #[must_use]
 pub fn decompose_m(r: u32, two_gamma2: u32) -> (u32, u32) {
     let r0 = mod_pm_m(r, two_gamma2);
     let diff = sub(r, r0);
-    if diff == Q - 1 {
-        (0, sub(r0, 1))
-    } else {
-        (diff / two_gamma2, r0)
-    }
+    let (q, _) = ct_divrem(diff, two_gamma2);
+    let edge = ct_eq(diff, Q - 1);
+    let r1 = q & ct_mask(1 - edge);
+    let out_r0 = ct_select(edge, sub(r0, 1), r0);
+    (r1, out_r0)
 }
 
 /// Const-generic convenience wrapper around [`decompose_m`].
@@ -300,14 +365,14 @@ pub fn poly_low_bits<const TWO_GAMMA2: u32>(w: &Poly) -> Poly {
 }
 
 /// Infinity norm of a polynomial: the largest centered absolute value.
+/// The running maximum is a constant-time select.
 #[must_use]
 pub fn poly_infinity_norm(p: &Poly) -> u32 {
     let mut max = 0u32;
     for &c in p {
         let a = centered_abs(c);
-        if a > max {
-            max = a;
-        }
+        // max = max(max, a)
+        max = ct_select(ct_lt(max, a), a, max);
     }
     max
 }
@@ -333,6 +398,10 @@ pub fn make_hint<const TWO_GAMMA2: u32>(z: u32, r: u32) -> bool {
 
 /// FIPS 204 Algorithm 40 UseHint for one coefficient (runtime modulus):
 /// recover the adjusted high bits of `r` using the single-bit hint `h`.
+///
+/// The hint bit is public (it travels in the signature), so the early
+/// return on `!h` is fine; the secret-dependent choice on `r0` is a
+/// constant-time select.
 #[must_use]
 pub fn use_hint_m(h: bool, r: u32, two_gamma2: u32) -> u32 {
     let m = (Q - 1) / two_gamma2;
@@ -340,11 +409,12 @@ pub fn use_hint_m(h: bool, r: u32, two_gamma2: u32) -> u32 {
     if !h {
         return r1;
     }
-    if r0 > 0 && r0 <= (Q >> 1) {
-        (r1 + 1) % m
-    } else {
-        (r1 + m - 1) % m
-    }
+    // r0 > 0 && r0 <= q/2
+    let upper = (1 - ct_eq(r0, 0)) & (1 - ct_lt(Q >> 1, r0));
+    let plus_raw = r1 + 1;
+    let plus_one = ct_select(1 - ct_lt(plus_raw, m), plus_raw.wrapping_sub(m), plus_raw);
+    let minus_one = ct_select(ct_eq(r1, 0), m - 1, r1.wrapping_sub(1));
+    ct_select(upper, plus_one, minus_one)
 }
 
 /// FIPS 204 bit-length helper: number of bits needed for `x > 0`.
@@ -511,5 +581,121 @@ mod tests {
         assert_eq!(bit_len(15), 4);
         assert_eq!(bit_len(16), 5);
         assert_eq!(bit_len(Q), 23);
+    }
+
+    /// Deterministic pseudo-random u32 stream for the constant-time
+    /// helper tests.
+    fn pseudorandom(seed: u32) -> impl Iterator<Item = u32> {
+        let mut state = seed;
+        std::iter::from_fn(move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            Some(state)
+        })
+    }
+
+    #[test]
+    fn ct_divrem_matches_std_div_rem() {
+        let edges = [
+            0u32,
+            1,
+            2,
+            3,
+            95_231,
+            95_232,
+            95_233,
+            261_887,
+            523_775,
+            523_776,
+            Q - 2,
+            Q - 1,
+            Q,
+            u32::MAX - 1,
+            u32::MAX,
+        ];
+        let moduli = [
+            1u32,
+            2,
+            3,
+            7,
+            88,
+            8_192,
+            95_232,
+            261_888,
+            523_776,
+            1_000_003,
+            Q - 1,
+            Q,
+        ];
+        for m in moduli {
+            for x in edges {
+                let (q, r) = ct_divrem(x, m);
+                assert_eq!(q, x / m, "quotient x={x} m={m}");
+                assert_eq!(r, x % m, "remainder x={x} m={m}");
+            }
+        }
+        let mut rand = pseudorandom(0x1234_5678);
+        for _ in 0..20_000 {
+            let x = rand.next().expect("u32 stream");
+            let m = (rand.next().expect("u32 stream") % (Q - 1)) + 1;
+            let (q, r) = ct_divrem(x, m);
+            assert_eq!(q, x / m, "quotient x={x} m={m}");
+            assert_eq!(r, x % m, "remainder x={x} m={m}");
+        }
+    }
+
+    #[test]
+    fn branchless_scalar_ops_match_reference() {
+        const MODULI: [u32; 5] = [8_192, 95_232, 190_464, 261_888, 523_776];
+        let mut rand = pseudorandom(0x0BAD_F00D);
+        let samples: Vec<u32> = [0u32, 1, Q / 2, Q / 2 + 1, Q / 2 - 1, Q - 2, Q - 1]
+            .into_iter()
+            .chain(rand.by_ref().take(3_000).map(|v| v % Q))
+            .collect();
+        for x in samples {
+            let a = rand.next().expect("u32 stream") % Q;
+            let b = rand.next().expect("u32 stream") % Q;
+            let s = a + b;
+            assert_eq!(add(a, b), if s >= Q { s - Q } else { s });
+            assert_eq!(sub(a, b), if a >= b { a - b } else { a + Q - b });
+            assert_eq!(neg(a), if a == 0 { 0 } else { Q - a });
+            let negs = Q - x;
+            assert_eq!(centered_abs(x), if negs < x { negs } else { x });
+
+            for m in MODULI {
+                let raw = x % m;
+                let expect_r0 = if raw > m / 2 { raw + Q - m } else { raw };
+                assert_eq!(mod_pm_m(x, m), expect_r0, "mod_pm x={x} m={m}");
+
+                let diff = if x >= expect_r0 {
+                    x - expect_r0
+                } else {
+                    x + Q - expect_r0
+                };
+                let expect_decompose = if diff == Q - 1 {
+                    (0, if expect_r0 == 0 { Q - 1 } else { expect_r0 - 1 })
+                } else {
+                    (diff / m, expect_r0)
+                };
+                let got = decompose_m(x, m);
+                assert_eq!(got, expect_decompose, "decompose x={x} m={m}");
+
+                let (r1, r0) = got;
+                let hm = (Q - 1) / m;
+                for h in [false, true] {
+                    let expect_use = if !h {
+                        r1
+                    } else if r0 > 0 && r0 <= Q >> 1 {
+                        (r1 + 1) % hm
+                    } else {
+                        (r1 + hm - 1) % hm
+                    };
+                    assert_eq!(
+                        use_hint_m(h, x, m),
+                        expect_use,
+                        "use_hint x={x} m={m} h={h}"
+                    );
+                }
+            }
+        }
     }
 }
