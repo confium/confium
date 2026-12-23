@@ -31,6 +31,7 @@
 #![warn(missing_docs)]
 
 pub mod artifact;
+pub mod attestation;
 pub mod bundle;
 pub mod ceremony;
 pub mod conditions;

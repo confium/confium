@@ -12,16 +12,35 @@ publish = false
 
 [features]
 mayo-interop = ["dep:confium-verify-pqc", "confium-verify-pqc?/mayo"]
+# Hardware-anchor tests: a physical OpenPGP card (YubiKey OpenPGP
+# applet) over PC/SC, plus the composite/hybrid and sealed-share flows.
+# Off by default so the default workspace build does not need PC/SC /
+# libpcsclite. The tests themselves self-skip unless TEST_OPENPGP_CARD=1
+# and TEST_OPENPGP_PIN are set.
+yubikey = [
+  "dep:confium-store-openpgp-card",
+  "confium-store-openpgp-card/pcsc-backend",
+  "confium-composite/pq",
+  "dep:aes-gcm",
+  "dep:hkdf",
+  "dep:pcsc",
+  "dep:x25519-dalek",
+]
 
 [dependencies]
 confium-composite = { workspace = true }
 confium-mock-plugin = { workspace = true }
+confium-store-openpgp-card = { workspace = true, optional = true }
 confium-tc = { workspace = true }
 confium-tc-cmp20 = { workspace = true }
 confium-tc-frost-p256 = { workspace = true }
 confium-tc-mayo = { workspace = true }
 confium-transparency = { workspace = true }
 confium-verify-pqc = { workspace = true, optional = true }
+aes-gcm = { workspace = true, optional = true }
+hkdf = { workspace = true, optional = true }
+pcsc = { workspace = true, optional = true }
+x25519-dalek = { workspace = true, optional = true }
 
 [dev-dependencies]
 jiff = { workspace = true }
@@ -35,6 +54,8 @@ confium-tc-slh-dsa = { workspace = true }
 ml-dsa = { workspace = true }
 confium-api = { workspace = true }
 confium-core = { workspace = true } # exposes the lib under the name `confium`
+confium-pki = { workspace = true }
+confium-signatif = { workspace = true }
 ed25519-dalek = { workspace = true }
 getrandom = { workspace = true }
 libloading = { workspace = true }

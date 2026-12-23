@@ -45,6 +45,9 @@ der = { workspace = true }
 jiff = { workspace = true }
 data-encoding = { workspace = true }
 sha2 = { workspace = true }
+# RSA PKCS#1 v1.5 verification for Yubico PIV attestation chains
+# (same 0.10 line confium-tc-rsa uses).
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 ml-dsa = { workspace = true, optional = true }
 slh-dsa = { workspace = true, optional = true }
 rand_core = { workspace = true, optional = true }
