@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Satisfy clippy match_str_case_mismatch on brainpoolP512r1 by @[object]
 
+### Other
+
+- Release v0.10.21 by @[object]
+
+### Fixed
+
+- Satisfy clippy match_str_case_mismatch on brainpoolP512r1 by @[object]
+
 ### Added
 
 - Ship the WASM verifier as confium/wasm in the confium package ([#580](https://github.com/confium/confium/pull/580)) by @[object]

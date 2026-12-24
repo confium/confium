@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.21 by @[object]
+- Reconcile crate docs with the mpc_prf layer by @[object]
+
+### Other
+
 - Reconcile crate docs with the mpc_prf layer by @[object]
 
 ### Other
