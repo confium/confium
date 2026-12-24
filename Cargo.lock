@@ -2382,6 +2382,7 @@ version = "0.10.20"
 dependencies = [
  "confium-store",
  "inventory",
+ "snafu",
  "tempfile",
  "tss-esapi",
 ]

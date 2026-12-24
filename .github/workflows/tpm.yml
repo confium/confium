@@ -1,0 +1,42 @@
+# TPM 2.0 store backend tests against the swtpm software TPM.
+#
+# Builds confium-store-tpm with the `tpm` feature (the native tss2
+# libraries come from libtss2-dev), starts swtpm on its TCP TCTI ports,
+# and runs the hardware-gated tests (CFM_TPM_TEST=1).
+
+name: TPM
+
+on:
+  pull_request:
+    paths:
+      - "crates/confium-store-tpm/**"
+      - ".github/workflows/tpm.yml"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  swtpm:
+    name: TPM store backend (swtpm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install TPM toolchain
+        run: sudo apt-get update && sudo apt-get install -y libtss2-dev swtpm pkg-config
+
+      - name: Start swtpm
+        run: |
+          mkdir -p "$RUNNER_TEMP/swtpm-state"
+          swtpm socket --tpm2 --tpmstate "dir=$RUNNER_TEMP/swtpm-state" \
+            --server type=tcp,port=2321 --ctrl type=tcp,port=2322 \
+            --flags not-need-init,startup-clear --daemon
+
+      - name: Run TPM tests
+        env:
+          CFM_TPM_TEST: "1"
+          CFM_TPM_TCTI: "swtpm:host=127.0.0.1,port=2321"
+        run: cargo test -p confium-store-tpm --features tpm -- --test-threads=1
