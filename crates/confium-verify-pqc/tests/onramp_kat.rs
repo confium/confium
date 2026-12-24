@@ -9,8 +9,8 @@
 //!
 //! Wire-order note: SQIsign and MAYO `sm` values are
 //! `signature || message` (the reference `crypto_sign` combined
-//! format), while FAEST `sm` values are `message || signature` (the
-//! submission's KAT convention). Both are asserted against the `msg`
+//! format), while FAEST and SDitH `sm` values are `message || signature`
+//! (the submission's KAT convention). Both are asserted against the `msg`
 //! field before verification.
 //!
 //! These tests drive the vendored reference C / `faest` backends and
@@ -183,6 +183,21 @@ kat_matrix!(mayo_kats, [
     "MAYO-5" => "mayo_5.rsp", SmLayout::SignatureFirst;
 ]);
 
+kat_matrix!(sdith_kats, [
+    "SDiTH-CAT1-SHORT" => "sdith_cat1_short.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT1-SHORT-CIPHERPOW" => "sdith_cat1_short_cipherpow.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT1-FAST" => "sdith_cat1_fast.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT1-FAST-CIPHERPOW" => "sdith_cat1_fast_cipherpow.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT3-SHORT" => "sdith_cat3_short.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT3-SHORT-CIPHERPOW" => "sdith_cat3_short_cipherpow.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT3-FAST" => "sdith_cat3_fast.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT3-FAST-CIPHERPOW" => "sdith_cat3_fast_cipherpow.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT5-SHORT" => "sdith_cat5_short.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT5-SHORT-CIPHERPOW" => "sdith_cat5_short_cipherpow.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT5-FAST" => "sdith_cat5_fast.rsp", SmLayout::MessageFirst;
+    "SDiTH-CAT5-FAST-CIPHERPOW" => "sdith_cat5_fast_cipherpow.rsp", SmLayout::MessageFirst;
+]);
+
 kat_matrix!(faest_kats, [
     "FAEST-128s" => "faest_128s.rsp", SmLayout::MessageFirst;
     "FAEST-128f" => "faest_128f.rsp", SmLayout::MessageFirst;
@@ -217,7 +232,7 @@ fn unknown_algorithms_are_rejected() {
 
 #[test]
 fn typed_length_mismatch_errors() {
-    use confium_verify_pqc::{Error, mayo, sqisign};
+    use confium_verify_pqc::{Error, mayo, sdith, sqisign};
 
     let pk = vec![0u8; 10];
     let msg = b"length check";
@@ -239,12 +254,20 @@ fn typed_length_mismatch_errors() {
             other => panic!("{algorithm}: expected LengthMismatch, got {other:?}"),
         }
     }
+    for algorithm in sdith::ALGORITHMS {
+        match sdith::verify(algorithm, &pk, msg, &sig) {
+            Err(Error::LengthMismatch { algorithm: got, .. }) => {
+                assert_eq!(got, *algorithm);
+            }
+            other => panic!("{algorithm}: expected LengthMismatch, got {other:?}"),
+        }
+    }
 }
 
 #[test]
 fn supported_algorithms_is_complete() {
     use confium_verify_pqc::{
-        faest, hawk, mayo, mqom, qruov, snova, sqisign, supported_algorithms, uov,
+        faest, hawk, mayo, mqom, qruov, sdith, snova, sqisign, supported_algorithms, uov,
     };
 
     let algorithms = supported_algorithms();
@@ -254,6 +277,7 @@ fn supported_algorithms_is_complete() {
     for expected in sqisign::ALGORITHMS
         .iter()
         .chain(mayo::ALGORITHMS)
+        .chain(sdith::ALGORITHMS)
         .chain(faest::ALGORITHMS)
         .chain(hawk::ALGORITHMS)
         .chain(mqom_algorithms.iter())
@@ -266,7 +290,7 @@ fn supported_algorithms_is_complete() {
             "{expected} missing from supported_algorithms()"
         );
     }
-    // 3 SQIsign + 4 MAYO + 12 FAEST + 1 HAWK + 18 MQOM + 30 QR-UOV
-    // + 18 SNOVA + 4 UOV.
-    assert_eq!(algorithms.len(), 90);
+    // 3 SQIsign + 4 MAYO + 12 SDitH + 12 FAEST + 1 HAWK + 18 MQOM
+    // + 30 QR-UOV + 18 SNOVA + 4 UOV.
+    assert_eq!(algorithms.len(), 102);
 }

@@ -1,0 +1,26 @@
+[package]
+name = "sdith-sys"
+version = "0.10.19"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Ribose Open <open.source@ribose.com>"]
+license = "BSD-2-Clause"
+homepage = "https://www.confium.org/"
+publish = false
+links = "sdith"
+description = "Verify-only FFI bindings to the SDitH NIST Round 3 on-ramp reference implementation"
+build = "build.rs"
+
+[lib]
+crate-type = ["rlib"]
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+thiserror = "2"
+
+# Standalone workspace root: excluded from the parent workspace (see
+# the root manifest exclude list); prevents ancestor-workspace
+# resolution errors for nested checkouts.
+[workspace]

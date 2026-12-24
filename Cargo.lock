@@ -2801,6 +2801,7 @@ dependencies = [
  "quadric-mqom",
  "quadric-qruov",
  "quadric-uov",
+ "sdith-sys",
  "snova",
  "sqisign-sys",
  "thiserror 2.0.21",
@@ -7341,6 +7342,14 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "sdith-sys"
+version = "0.10.19"
+dependencies = [
+ "cc",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "sec1"
