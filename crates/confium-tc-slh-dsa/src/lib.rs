@@ -18,31 +18,35 @@
 //!
 //! # What this crate is — and is not
 //!
-//! **It provides T-of-N control, not T-of-N computation.** The dealer
-//! Shamir-splits the signing seed so that no coalition below the
-//! threshold can sign: any T verified shares reconstruct the seed in
-//! memory, the standard `slh-dsa` signing runs, the signature is
-//! self-verified, and the seed is zeroized. Custody of the key is
-//! distributed, availability is quorum-gated, and below-threshold
-//! signing is impossible.
+//! The crate has two layers:
 //!
-//! **It is not distributed signing, and no MPC construction is
-//! claimed.** FIPS 205 signing is inherently serial (FORS + hypertree
-//! over the message digest): the combiner performs the full
-//! single-holder signing computation, so the ceremony's cost is the
-//! single-holder cost plus one standard verification for the
-//! self-check — measured at roughly 1.5–2x a plain sign, never cheaper.
-//! The combiner — and, in the
-//! all-to-all driver model, every participant of a signing ceremony —
-//! transiently holds the full reconstructed seed in memory; a corrupt
-//! combiner learns the long-term key from one ceremony. A construction
-//! where no party ever sees the secret would require evaluating the
-//! FORS derivation, the WOTS+ chains, and the hypertree walk over
-//! secret-shared state under MPC — there is effectively no
-//! threshold-SLH-DSA literature to build on, and that work is
-//! explicitly **not** started here. [`crate::SECURITY`] is the
-//! authoritative statement of this boundary and of the measured cost
-//! claim.
+//! - **Control layer (`dealer`, `session`, `inprocess`, `scheme`)**:
+//!   the dealer Shamir-splits the signing seed so that no coalition
+//!   below the threshold can sign. Any T verified shares reconstruct
+//!   the seed in memory, the standard `slh-dsa` signing runs, the
+//!   signature is self-verified, and the seed is zeroized. Custody of
+//!   the key is distributed, availability is quorum-gated, and
+//!   below-threshold signing is impossible. The combiner — and, in the
+//!   all-to-all driver model, every participant of a signing ceremony —
+//!   transiently holds the full reconstructed seed in memory; a corrupt
+//!   combiner learns the long-term key from one ceremony. FIPS 205
+//!   signing is inherently serial (FORS + hypertree over the message
+//!   digest), so the ceremony cost is the single-holder cost plus one
+//!   standard self-verification — measured at roughly 1.5–2x a plain
+//!   sign, never cheaper.
+//! - **Computation-grade threshold-PRF layer ([`mpc_prf`])**:
+//!   PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` / `SHAKE256` for
+//!   all six `SLH-DSA-SHAKE-*` parameter sets evaluates `PRF_msg`, the
+//!   FORS leaf generation, and WOTS+ chain evaluation over
+//!   secret-shared `(SK.seed, SK.prf)` — no party reconstructs either
+//!   seed and sibling secret leaves never open. It is a research
+//!   prototype: semi-honest online Boolean MPC with a trusted streaming
+//!   Beaver preprocessor (no SPDZ MACs), in-process (no network
+//!   transport), SHAKE parameter sets only (no SHA2), and not
+//!   constant-time.
+//!
+//! [`crate::SECURITY`] is the authoritative statement of both layers'
+//! boundaries, trust assumptions, and measured costs.
 //!
 //! # Layout
 //!
@@ -60,6 +64,9 @@
 //!   share-blob wire format.
 //! - [`session`], [`dkg`] — the framework-registry signing and
 //!   dealer-ceremony sessions.
+//! - [`mpc_prf`] — the computation-grade threshold-PRF layer
+//!   (PRAWNS/Aker-aligned Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
+//!   signing for the six `SLH-DSA-SHAKE-*` parameter sets).
 //! - [`scheme`] — the twenty-four `TcScheme` registrations (one signing
 //!   scheme and one dealer ceremony per set).
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),
