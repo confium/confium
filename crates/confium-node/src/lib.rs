@@ -136,7 +136,7 @@ impl Cmp20 {
                 };
                 Ok(vk.verify(msg, &sig).is_ok())
             }
-            "BP512" | "brainpoolP512r1" | "CMP20-ECDSA-BP512" => {
+            "BP512" | "BRAINPOOLP512R1" | "CMP20-ECDSA-BP512" => {
                 use confium_bp512::ecdsa::signature::Verifier as _;
                 let Ok(vk) = confium_bp512::ecdsa::VerifyingKey::from_sec1_bytes(pk) else {
                     return Ok(false);
