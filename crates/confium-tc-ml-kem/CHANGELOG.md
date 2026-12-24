@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Kani proofs for wire framing length prefixes by @[object]
+
+### Other
+
 - Record audit of remaining constant-time layers by @[object]
 
 ### Added
