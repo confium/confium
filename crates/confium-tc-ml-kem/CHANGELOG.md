@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Constant-time MPC-over-FO arithmetic by @[object]
 
+### Other
+
+- Release v0.10.19 by @[object]
+
+### Added
+
+- Constant-time MPC-over-FO arithmetic by @[object]
+
 ### Added
 
 - Constant-time hash comparisons in threshold PQC by @[object]
