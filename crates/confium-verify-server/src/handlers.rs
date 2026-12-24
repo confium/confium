@@ -196,132 +196,6 @@ fn decode_hash(hex_str: &str) -> Result<Hash, String> {
     Ok(arr)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::Body;
-    use axum::http::{Method, Request};
-    use tower::ServiceExt;
-
-    fn app() -> axum::Router {
-        axum::Router::new()
-            .route("/verify/composite", axum::routing::post(verify_composite))
-            .route("/verify/signatif", axum::routing::post(verify_signatif))
-            .route("/verify/inclusion", axum::routing::post(verify_inclusion))
-            .route("/healthz", axum::routing::get(healthz))
-            .with_state(AppState)
-    }
-
-    #[tokio::test]
-    async fn healthz_returns_ok() {
-        let response = app()
-            .oneshot(
-                Request::builder()
-                    .uri("/healthz")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn verify_composite_rejects_bad_hex() {
-        let body = serde_json::json!({
-            "message_hex": "not-hex!!",
-            "components": []
-        });
-        let response = app()
-            .oneshot(
-                Request::builder()
-                    .method(Method::POST)
-                    .uri("/verify/composite")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn verify_inclusion_rejects_bad_root() {
-        let body = serde_json::json!({
-            "sequence": 0,
-            "artifact_hash_hex": "00",
-            "root_hex": "00",
-            "steps": []
-        });
-        let response = app()
-            .oneshot(
-                Request::builder()
-                    .method(Method::POST)
-                    .uri("/verify/inclusion")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn verify_inclusion_accepts_valid_proof() {
-        let mut tree = MerkleTree::new();
-        tree.append(MerkleEntry::new(
-            0,
-            confium_transparency::entry::ArtifactType::ThresholdSignature,
-            [1u8; 32],
-        ));
-        let root = tree.root();
-        let proof = tree.inclusion_proof(0).unwrap();
-        let entry = tree.entry(0).unwrap();
-
-        let steps_json: Vec<_> = proof
-            .steps
-            .iter()
-            .map(|s| {
-                serde_json::json!({
-                    "sibling_hex": hex::encode(s.sibling),
-                    "side": match s.side {
-                        Side::Left => "left",
-                        Side::Right => "right",
-                    }
-                })
-            })
-            .collect();
-
-        let body = serde_json::json!({
-            "sequence": 0,
-            "artifact_hash_hex": hex::encode(entry.artifact_hash),
-            "root_hex": hex::encode(root),
-            "steps": steps_json
-        });
-
-        let response = app()
-            .oneshot(
-                Request::builder()
-                    .method(Method::POST)
-                    .uri("/verify/inclusion")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body.to_string()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-    }
-
-    #[test]
-    fn decode_hash_validates_length() {
-        assert!(decode_hash("00").is_err());
-        assert!(decode_hash(&"ab".repeat(32)).is_ok());
-    }
-}
-
 /// Request: verify a SIGNATIF trusted artifact through the full
 /// pipeline. The four framework objects arrive as embedded JSON.
 #[derive(Debug, Deserialize)]
@@ -450,5 +324,131 @@ pub async fn verify_signatif(
             StatusCode::UNPROCESSABLE_ENTITY,
             serde_json::json!({"error": format!("{e}"), "label": "rejected"}),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{Method, Request};
+    use tower::ServiceExt;
+
+    fn app() -> axum::Router {
+        axum::Router::new()
+            .route("/verify/composite", axum::routing::post(verify_composite))
+            .route("/verify/signatif", axum::routing::post(verify_signatif))
+            .route("/verify/inclusion", axum::routing::post(verify_inclusion))
+            .route("/healthz", axum::routing::get(healthz))
+            .with_state(AppState)
+    }
+
+    #[tokio::test]
+    async fn healthz_returns_ok() {
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .uri("/healthz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn verify_composite_rejects_bad_hex() {
+        let body = serde_json::json!({
+            "message_hex": "not-hex!!",
+            "components": []
+        });
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/verify/composite")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn verify_inclusion_rejects_bad_root() {
+        let body = serde_json::json!({
+            "sequence": 0,
+            "artifact_hash_hex": "00",
+            "root_hex": "00",
+            "steps": []
+        });
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/verify/inclusion")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn verify_inclusion_accepts_valid_proof() {
+        let mut tree = MerkleTree::new();
+        tree.append(MerkleEntry::new(
+            0,
+            confium_transparency::entry::ArtifactType::ThresholdSignature,
+            [1u8; 32],
+        ));
+        let root = tree.root();
+        let proof = tree.inclusion_proof(0).unwrap();
+        let entry = tree.entry(0).unwrap();
+
+        let steps_json: Vec<_> = proof
+            .steps
+            .iter()
+            .map(|s| {
+                serde_json::json!({
+                    "sibling_hex": hex::encode(s.sibling),
+                    "side": match s.side {
+                        Side::Left => "left",
+                        Side::Right => "right",
+                    }
+                })
+            })
+            .collect();
+
+        let body = serde_json::json!({
+            "sequence": 0,
+            "artifact_hash_hex": hex::encode(entry.artifact_hash),
+            "root_hex": hex::encode(root),
+            "steps": steps_json
+        });
+
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/verify/inclusion")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn decode_hash_validates_length() {
+        assert!(decode_hash("00").is_err());
+        assert!(decode_hash(&"ab".repeat(32)).is_ok());
     }
 }
