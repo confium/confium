@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Record audit of remaining constant-time layers by @[object]
+
 ### Added
 
 - Constant-time hash comparisons in threshold PQC by @[object]
