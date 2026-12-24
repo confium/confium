@@ -33,9 +33,12 @@ MAYO-2, MAYO-3, and MAYO-5 public keys and signatures.
    pivot row is chosen by constant-time select over all rows, and
    normalization, elimination and the final scatter into `x` use
    `subtle` selects with no secret-dependent branch or secret-indexed
-   memory access. Share serialization and the protocol control flow are
-   **not** audited for constant-time behaviour, so the protocol as a
-   whole remains unsuitable wherever a local timing adversary can
-   observe signing.
+   memory access. Share serialization (`encode_nibbles`, `pack_mvecs`,
+   Shamir sharing) is index/length driven — loop-index parity, public
+   lengths and roster indices — and branches only on public
+   configuration; the protocol control flow branches on public
+   roster/parameter structure and on the documented rank-restart abort
+   (`RestartRequired`), which is a semi-honest protocol signal rather
+   than a secret-value branch.
 4. **No NIST CSOR OID.** MAYO is a NIST Round 3 on-ramp candidate; wire
    format follows the Round 3 reference submission (`mayo-sys`).
