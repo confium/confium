@@ -10,14 +10,17 @@ Standard FIPS 205 keygen/signing/verification via the RustCrypto
 share commitments; T-of-N threshold signing that reconstructs the seed
 in memory, signs, self-verifies, and zeroizes.
 
-**Research crate.** It provides T-of-N *control* (no coalition below
-the threshold can sign), not T-of-N *computation*: the combiner
-transiently holds the reconstructed key during signing, and the
-ceremony cost is the single-holder signing cost plus one
-self-verification (FIPS 205 signing is inherently serial — FORS +
-hypertree; measured 1.5–2x a plain sign, never cheaper). No MPC
-construction is claimed; there is effectively no threshold-SLH-DSA
-literature, and this crate is the documented feasibility baseline. See
+**Research crate.** Its registered schemes provide T-of-N *control* (no
+coalition below the threshold can sign): the combiner transiently holds
+the reconstructed key during signing, and the ceremony cost is the
+single-holder signing cost plus one self-verification (FIPS 205 signing
+is inherently serial — FORS + hypertree; measured 1.5–2x a plain sign,
+never cheaper). The crate also carries a computation-grade `mpc_prf`
+threshold-PRF layer (PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` /
+`SHAKE256`) for the six `SLH-DSA-SHAKE-*` parameter sets, where no
+party reconstructs `(SK.seed, SK.prf)`; that layer is a research
+prototype (semi-honest online MPC, trusted streaming Beaver
+preprocessor, in-process, SHAKE sets only, not constant-time). See
 [SECURITY.md](SECURITY.md) for the authoritative scope statement, the
 one-time-leak analysis, and the measured cost note.
 
