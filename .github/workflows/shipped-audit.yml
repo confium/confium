@@ -102,6 +102,7 @@ jobs:
                           "P384": "P-384",
                           "P521": "P-521",
                           "BP512": "BP512",
+                          "SECP256K1": "SECP256K1",
                       }[scheme.removeprefix("CMP20-ECDSA-")]
                       got = confium.tc.Cmp20.verify(pk, msg, sig, curve)
                   else:
@@ -151,6 +152,7 @@ jobs:
                         when "CMP20-ECDSA-P384" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-384")
                         when "CMP20-ECDSA-P521" then Confium::TC::Cmp20.verify(pk, msg, sig, "P-521")
                         when "CMP20-ECDSA-BP512" then Confium::TC::Cmp20.verify(pk, msg, sig, "BP512")
+                        when "CMP20-ECDSA-SECP256K1" then Confium::TC::Cmp20.verify(pk, msg, sig, "SECP256K1")
                         else Confium::TC::MlDsa.verify(pk, msg, sig, c["scheme"].delete_prefix("Threshold-"))
                         end
                   abort "#{c["scheme"]}/#{tc["name"]}: got #{got}, want #{tc["verdict"]}" unless got == tc["verdict"]
