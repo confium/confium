@@ -71,6 +71,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
 dependencies = [
  "hybrid-array",
+ "zeroize",
 ]
 
 [[package]]
@@ -98,14 +99,14 @@ checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
 
 [[package]]
 name = "confium-attributes"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "confium-bp512"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "ecdsa",
  "elliptic-curve",
@@ -116,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "confium-composite"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "ed25519-dalek",
  "ed448-goldilocks",
@@ -134,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "confium-deployment"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "confium-signatif",
  "hex",
@@ -147,11 +148,12 @@ dependencies = [
 
 [[package]]
 name = "confium-pki"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "data-encoding",
  "der",
  "jiff",
+ "rsa",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -161,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "confium-python"
-version = "0.10.13"
+version = "0.10.21"
 dependencies = [
  "confium-attributes",
  "confium-bp512",
@@ -194,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "confium-signatif"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "base64ct",
  "confium-composite",
@@ -212,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "confium-tc-core",
  "hmac",
@@ -232,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-cmp20"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "confium-bp512",
  "confium-tc",
@@ -253,13 +255,12 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-core"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hmac",
  "inventory",
- "jiff",
  "p256",
  "rand_core 0.6.4",
  "serde",
@@ -273,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-elgamal-p256"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "getrandom 0.4.4",
  "p256",
@@ -285,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-frost-p256"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "elliptic-curve",
  "getrandom 0.4.4",
@@ -297,10 +298,9 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-gg18"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "confium-tc",
- "crypto-bigint",
  "elliptic-curve",
  "getrandom 0.4.4",
  "inventory",
@@ -311,13 +311,14 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-dsa"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
  "inventory",
  "ml-dsa",
  "shake",
+ "subtle",
  "thiserror",
  "typenum",
  "zeroize",
@@ -325,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "confium-tc-ml-kem"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "aes-gcm",
  "confium-tc",
@@ -335,13 +336,14 @@ dependencies = [
  "serde",
  "sha3",
  "shake",
+ "subtle",
  "thiserror",
  "zeroize",
 ]
 
 [[package]]
 name = "confium-transparency"
-version = "0.10.14"
+version = "0.10.21"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -396,6 +398,7 @@ dependencies = [
  "hybrid-array",
  "num-traits",
  "rand_core 0.10.1",
+ "serdect",
  "subtle",
  "zeroize",
 ]
@@ -418,6 +421,16 @@ checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "getrandom 0.4.4",
  "hybrid-array",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "crypto-primes"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
+dependencies = [
+ "crypto-bigint",
  "rand_core 0.10.1",
 ]
 
@@ -518,6 +531,7 @@ dependencies = [
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
+ "zeroize",
 ]
 
 [[package]]
@@ -990,6 +1004,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pkcs1"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6250dd7321adbe93d12b750aee0ced159fd13e77f625edcdf1cb6f83cd99f650"
+dependencies = [
+ "der",
+ "spki",
+]
+
+[[package]]
 name = "pkcs8"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1186,6 +1210,27 @@ checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
  "hmac",
+]
+
+[[package]]
+name = "rsa"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23e77fd77e0dea28b3011fd62d15445b7de7959333b0276d930e03be0f755699"
+dependencies = [
+ "const-oid",
+ "crypto-bigint",
+ "crypto-common 0.2.2",
+ "crypto-primes",
+ "digest 0.11.3",
+ "hmac",
+ "pkcs1",
+ "pkcs8",
+ "rand_core 0.10.1",
+ "sha2 0.11.0",
+ "signature",
+ "spki",
+ "zeroize",
 ]
 
 [[package]]
