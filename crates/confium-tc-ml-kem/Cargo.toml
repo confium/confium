@@ -34,6 +34,10 @@ zeroize = { workspace = true }
 [lib]
 crate-type = ["rlib"]
 
+[lints.rust]
+# The Kani proof harness lives behind `#[cfg(kani)]`.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [package.metadata.cargo-machete]
 # `inventory` is consumed by register_tc_scheme! via absolute path
 # `::inventory::submit!` — no `use inventory` in source.
