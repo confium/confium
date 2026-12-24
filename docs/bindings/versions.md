@@ -6,7 +6,7 @@ Do not edit by hand; CI fails when this table is stale.
 | Registry | Version | Source |
 |---|---|---|
 | crates.io (Rust engine) | `0.10.21` | workspace `Cargo.toml` |
-| PyPI `confium` | `0.10.13.0` | `crates/confium-python/pyproject.toml` |
+| PyPI `confium` | `0.10.21.0` | `crates/confium-python/pyproject.toml` |
 | RubyGems `confium` | `sibling repo (confium-ruby)` | confium-ruby `lib/confium/version.rb` |
 | npm `@confium/confium/wasm` | `0.10.21 (derived at build/publish)` | wasm-pack, crate version = workspace |
 | npm `@confium/confium` | `0.10.21 (derived at build/publish)` | confium-ts release.yml, workspace version |
