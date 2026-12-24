@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.20 by @[object]
+- Record audit of remaining constant-time layers by @[object]
+
+### Other
+
 - Record audit of remaining constant-time layers by @[object]
 
 ### Added
