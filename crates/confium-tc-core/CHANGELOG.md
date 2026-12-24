@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Kani proof for share framing bounds by @[object]
+
 ### Other
 
 - Forbid unsafe code in confium-tc-core; fix unsafe-code counts in architecture doc by @[object]
