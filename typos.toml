@@ -23,6 +23,7 @@ extend-exclude = [
     # clean re-vendoring diffs.
     "crates/sqisign-sys/upstream/",
     "crates/mayo-sys/upstream/",
+    "crates/sdith-sys/upstream/",
     # Official NIST ACVP sample vectors: hex test data, not prose
     # (short hex fragments like "BA" or "C0DE" trip the dictionary).
     "crates/confium-acvp/tests/fixtures/",

@@ -15,6 +15,7 @@
 //! |-----------|-------------|---------|
 //! | SQIsign | `SQIsign_p324_3` (cat 1), `SQIsign_p500_27` (cat 3), `SQIsign_p664_17` (cat 5) | Vendored official reference C (`sqisign` feature) |
 //! | MAYO | MAYO-1, MAYO-2 (cat 1), MAYO-3 (cat 3), MAYO-5 (cat 5) | Vendored official reference C (`mayo` feature) |
+//! | SDitH | 12 parameter sets (`SDiTH-CAT{1,3,5}-{SHORT,FAST}` + `-CIPHERPOW`) | Vendored official reference C (`sdith` feature) |
 //! | FAEST | FAEST-128s/f, FAEST-192s/f, FAEST-256s/f, FAEST-EM-128s/f, FAEST-EM-192s/f, FAEST-EM-256s/f | Pure-Rust [`faest` crate](https://crates.io/crates/faest) 0.3 by the FAEST team (`faest` feature) |
 //! | FN-DSA (Falcon) | `FN-DSA-512` (cat 1), `FN-DSA-1024` (cat 5) | Pure-Rust [`fn-dsa` crate](https://crates.io/crates/fn-dsa) 0.4 (`fn-dsa` feature) — a separate FIPS 206-track standard, not an on-ramp candidate |
 //! | HAWK | `HAWK-512` (cat 1) | Pure-Rust [`hawk512` crate](https://crates.io/crates/hawk512) 0.1 (`hawk` feature) |
@@ -23,15 +24,15 @@
 //! | SNOVA | 18 instances (`SNOVA_I_K`, …, `SNOVA_V_S_AES`) | Pure-Rust [`snova` crate](https://crates.io/crates/snova) 0.1 (`snova` feature) |
 //! | UOV | uov-Ip, uov-Is, uov-III, uov-V | Pure-Rust [`quadric-uov` crate](https://crates.io/crates/quadric-uov) 0.3 (`uov` feature) |
 //!
-//! SDitH is the only Round 3 candidate not covered here: it has no Rust
-//! crate. The `sqisign`/`mayo` crates found on crates.io are unmaintained
-//! (2022/2023, pre-on-ramp versions) and were not used.
+//! All nine Round 3 on-ramp candidates are covered. The `sqisign`/`mayo`
+//! crates found on crates.io are unmaintained (2022/2023, pre-on-ramp
+//! versions) and were not used.
 //!
 //! # Platform support
 //!
 //! The vendored reference C targets POSIX toolchains (the upstream
 //! submissions are Linux/GCC reference code and are not MSVC-clean),
-//! so the `sqisign` and `mayo` features require a GCC/Clang
+//! so the `sqisign`, `mayo` and `sdith` features require a GCC/Clang
 //! environment; `faest` is pure Rust and has no such restriction.
 //! The underlying `-sys` crates therefore live outside the workspace
 //! (excluded in the root manifest) and are compiled only when the
@@ -64,7 +65,7 @@
 //! [`verify_nist_round3`] collapses every failure mode — unknown
 //! algorithm, malformed or wrong-length artifact, failed verification
 //! — into `false`. Callers that need to distinguish these cases
-//! should use the typed per-scheme APIs (`sqisign`, `mayo`,
+//! should use the typed per-scheme APIs (`sqisign`, `mayo`, `sdith`,
 //! `faest`), each returning [`Error`].
 
 #![forbid(unsafe_code)]
@@ -82,6 +83,8 @@ pub mod mayo;
 pub mod mqom;
 #[cfg(feature = "qruov")]
 pub mod qruov;
+#[cfg(feature = "sdith")]
+pub mod sdith;
 #[cfg(feature = "snova")]
 pub mod snova;
 #[cfg(feature = "sqisign")]
@@ -128,6 +131,8 @@ pub fn supported_algorithms() -> Vec<&'static str> {
     algorithms.extend_from_slice(sqisign::ALGORITHMS);
     #[cfg(feature = "mayo")]
     algorithms.extend_from_slice(mayo::ALGORITHMS);
+    #[cfg(feature = "sdith")]
+    algorithms.extend_from_slice(sdith::ALGORITHMS);
     #[cfg(feature = "faest")]
     algorithms.extend_from_slice(faest::ALGORITHMS);
     #[cfg(feature = "hawk")]
@@ -157,6 +162,7 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
     #[cfg(not(any(
         feature = "sqisign",
         feature = "mayo",
+        feature = "sdith",
         feature = "faest",
         feature = "hawk",
         feature = "mqom",
@@ -171,6 +177,10 @@ pub fn verify_nist_round3(algorithm: &str, pk: &[u8], msg: &[u8], sig: &[u8]) ->
     }
     #[cfg(feature = "mayo")]
     if mayo::verify(algorithm, pk, msg, sig).is_ok() {
+        return true;
+    }
+    #[cfg(feature = "sdith")]
+    if sdith::verify(algorithm, pk, msg, sig).is_ok() {
         return true;
     }
     #[cfg(feature = "faest")]

@@ -103,6 +103,7 @@ exclude = [
     # `onramp` feature, exercised on POSIX toolchains in CI.
     "crates/sqisign-sys",
     "crates/mayo-sys",
+    "crates/sdith-sys",
 ]
 
 [workspace.package]
@@ -199,6 +200,7 @@ confium-verify = { path = "crates/confium-verify", version = "0.10.20" }
 # depends on them, so it is unpublished for now as well.
 sqisign-sys = { path = "crates/sqisign-sys" }
 mayo-sys = { path = "crates/mayo-sys" }
+sdith-sys = { path = "crates/sdith-sys" }
 confium-verify-pqc = { path = "crates/confium-verify-pqc" }
 confium-hqc = { path = "crates/confium-hqc", version = "0.10.20" }
 confium-cbom = { path = "crates/confium-cbom", version = "0.10.20" }
