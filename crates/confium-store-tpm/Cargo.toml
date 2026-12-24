@@ -25,13 +25,14 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 confium-store = { workspace = true }
 inventory = { workspace = true }
+snafu = { workspace = true }
 # `tss-esapi` is the Rust binding for TPM 2.0 TSS2 (Enhanced System API).
 # It links against the native `tss2-esys` / `tss2-mu` / `tss2-tctildr`
 # libraries at build time (BSD-2-Clause per upstream, but the published
 # crate carries Apache-2.0 — both are accepted by the workspace's
 # `cargo-deny` allow-list). Because the native libraries are not part of
 # the default dev environment (and not present on macOS), the dependency
-# is optional and gated behind the `tpm` feature so the skeleton compiles
+# is optional and gated behind the `tpm` feature so the crate compiles
 # and passes all workspace gates without a TPM toolchain installed. Flip
 # the feature on in any environment that has the TSS2 libraries available
 # (Linux with `tpm2-tss` installed, or CI with `swtpm`).
@@ -39,7 +40,7 @@ inventory = { workspace = true }
 # crypto-bigint 0.5.5 into the resolution and trips the security-audit
 # gate (RUSTSEC-2026-0387). The 7.7.0 stable line has no elliptic-curve
 # dependency at all; switch back to the alpha line once upstream moves
-# to elliptic-curve 0.14. Nothing in this skeleton calls the API yet.
+# to elliptic-curve 0.14.
 tss-esapi = { version = "7.7.0", optional = true }
 
 [features]

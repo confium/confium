@@ -32,6 +32,10 @@ pub const OPT_PARENT_HANDLE: &str = "parent_handle";
 /// Empty by default — typical for owner-hierarchy parent keys.
 pub const OPT_PARENT_PASSWORD: &str = "parent_password";
 
+/// Options key naming the directory that stores TPM-sealed blob files.
+/// Defaults to `~/.local/share/confium/store-tpm/`.
+pub const OPT_SEAL_DIR: &str = "seal_dir";
+
 /// Default hierarchy when [`OPT_HIERARCHY`] is absent.
 pub const DEFAULT_HIERARCHY: Hierarchy = Hierarchy::Owner;
 

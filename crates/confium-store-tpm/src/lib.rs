@@ -14,11 +14,13 @@
 //!
 //! ## Status
 //!
-//! **Skeleton.** The trait wiring, configuration model, and hierarchy
-//! type are in place; the storage operations return
-//! [`NotImplemented`](confium_store::Error::NotImplemented). The
-//! `tss-esapi` integration lands in the next revision behind the `tpm`
-//! feature flag. See `TODO.roadmap/18-hardware-keystore-backends.md`.
+//! With the `tpm` feature enabled (requires the native TSS2 libraries,
+//! e.g. `libtss2-dev` on Linux), private keys are sealed under the
+//! configured parent key and stored as TPM-bound blobs; public keys and
+//! signatures are stored alongside them. `enumerate` lists a
+//! compartment's entries. Without the feature, every storage operation
+//! returns [`NotImplemented`](confium_store::Error::NotImplemented).
+//! See [SECURITY.md](SECURITY.md) for the trust boundary.
 //!
 //! ## Configuration
 //!
@@ -28,10 +30,11 @@
 //!
 //! | key              | meaning                                             | default            |
 //! |------------------|-----------------------------------------------------|--------------------|
-//! | `tpm_device`     | path to the TPM device (e.g. `/dev/tpmrmis0`)       | auto-detect        |
+//! | `tpm_device`     | device path, or a TCTI string (`swtpm:host=...,port=...`) | auto-detect   |
 //! | `hierarchy`      | `owner` / `platform` / `endorsement`                | `owner`            |
-//! | `parent_handle`  | persistent parent key handle (hex, e.g. `0x81000001`) | required at runtime |
+//! | `parent_handle`  | persistent parent key handle (hex, e.g. `0x81000001`) | transient primary |
 //! | `parent_password` | authorisation value for the parent key             | empty              |
+//! | `seal_dir`       | directory holding sealed blob files                 | `~/.local/share/confium/store-tpm/` |
 //!
 //! ## Example
 //!
@@ -62,6 +65,8 @@
 #![deny(unsafe_code)]
 pub mod backend;
 pub mod config;
+#[cfg(feature = "tpm")]
+pub mod tpm;
 
 pub use backend::{TpmBackend, TpmInstance};
 pub use config::{Hierarchy, ParentHandle, TpmConfig};
