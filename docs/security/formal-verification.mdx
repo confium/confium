@@ -17,10 +17,22 @@ Rust functions, written as `#[kani::proof]` harnesses under
 | Function | Property | Harness |
 |----------|----------|---------|
 | `confium-transparency::merkle::largest_pow2_strictly_less_than` | Total (no overflow, no panic) for every `usize`, and returns the largest power of two strictly below `n` (0 for `n <= 1`) | `crates/confium-transparency/src/merkle.rs` → `kani_proofs::largest_pow2_strictly_less_than_is_total_and_correct` |
+| `confium-transparency::ots::wire::Cursor::u8` | Total and bounded: returns the byte at `pos` and advances by one, or errors without moving `pos`; `pos` never exceeds the input length | `crates/confium-transparency/src/ots/wire.rs` → `kani_proofs::cursor_u8_is_total_and_bounded` |
+| `confium-transparency::ots::wire::Cursor::varuint` | Total and bounded for any input: the `shift > 63` guard stops before an overflowing shift, `pos` stays within the input, and success consumes 1..=10 bytes | `crates/confium-transparency/src/ots/wire.rs` → `kani_proofs::cursor_varuint_is_total_and_bounded` |
+| `confium-composite::cose::CborReader::read_bytes` | A declared length near `usize::MAX` cannot overflow the `checked_add`; success returns exactly the requested bytes and advances `pos` without passing the input end; failure leaves `pos` unchanged | `crates/confium-composite/src/cose.rs` → `kani_proofs::cbor_read_bytes_is_bounded_and_exact` |
+| `confium-composite::cose::CborReader::read_uint` | Total for every `info` byte and input position; the decoded value matches the CBOR additional-information encoding and `pos` advances only on success | `crates/confium-composite/src/cose.rs` → `kani_proofs::cbor_read_uint_is_total_and_bounded` |
+| `confium-composite::cose::CborReader::check_count` | Accepts a declared array/map count only when it cannot exceed the remaining input bytes (bounding `Vec::with_capacity` by the input) | `crates/confium-composite/src/cose.rs` → `kani_proofs::cbor_check_count_bounds_allocation` |
+| `confium-tc-core::share::parse_scheme_bounds` | Bounded and exact on the length-prefixed scheme name (`u32 BE` length then UTF-8): on success the field starts at 4, ends at `4 + declared_len`, and never exceeds the input; truncation reports `needed > have == input len` | `crates/confium-tc-core/src/share.rs` → `kani_proofs::share_scheme_bounds_are_bounded_and_exact` |
+| `confium-tc-ml-kem::pq_wrap::len_prefixed_bounds` | Bounded and exact on a `u32 BE` length prefix: `checked_add` cannot overflow; on success the field spans `4..4 + declared_len` and stays within the input; failure reports the decoded prefix and input length | `crates/confium-tc-ml-kem/src/pq_wrap.rs` → `kani_proofs::len_prefixed_bounds_are_bounded_and_exact` |
+| `confium-sandbox-process::protocol::parse_len_bounds` | Total; never accepts a length above `MAX_FRAME_BYTES`; agrees with the big-endian header on success; truncation reports `got == input len` | `crates/confium-sandbox-process/src/protocol.rs` → `kani_proofs::frame_len_bounds_are_bounded_and_exact` |
 
 The Merkle split function is the index arithmetic behind RFC 6962
 consistency-proof decomposition — an off-by-one or overflow there would
-corrupt every consistency proof.
+corrupt every consistency proof. The remaining harnesses prove the
+bounds arithmetic of wire-format parsers that accept attacker-controlled
+bytes (OTS wire messages, COSE/CBOR bundles, threshold share envelopes,
+PQ-wrapped shares, and subprocess JSON-RPC frames): no panic, no
+out-of-bounds slice, and no unbounded allocation.
 
 ## Running
 
@@ -28,14 +40,18 @@ corrupt every consistency proof.
 cargo install --locked kani-verifier
 cargo kani setup
 cargo kani -p confium-transparency
+cargo kani -p confium-composite
+cargo kani -p confium-tc-core
+cargo kani -p confium-tc-ml-kem
+cargo kani -p confium-sandbox-process
 ```
 
-The `kani.yml` workflow runs the same command on pull requests that touch
-the harnesses, weekly, and on manual dispatch.
+The `kani.yml` workflow runs the same commands on pull requests that
+touch the harnesses, weekly, and on manual dispatch.
 
 ## Scope
 
-This is the first slice of the formal-verification programme. Further
-parser and state-machine harnesses remain open work. Where a proof
-needs a bound, the harness documents the bound and the reason (e.g. an
-unwind limit chosen for the loop's iteration count).
+This is an in-progress formal-verification programme. Further parser and
+state-machine harnesses remain open work. Where a proof needs a bound,
+the harness documents the bound and the reason (e.g. an unwind limit
+chosen for the loop's iteration count).

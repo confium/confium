@@ -209,27 +209,39 @@ pub fn value_from_json(v: JsonValue) -> Result<Value> {
     })
 }
 
-/// Read a `u32` big-endian length from a 4-byte slice.
-pub(crate) fn parse_len(buf: &[u8]) -> Result<usize> {
+/// Allocation-free failure of the 4-byte frame length header parser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameLenError {
+    Truncated { got: usize },
+    TooLarge { len: usize },
+}
+
+/// Allocation-free bounds check of the `u32` big-endian frame length
+/// prefix, enforcing [`MAX_FRAME_BYTES`]. Kept separate from
+/// [`parse_len`] so it can be model-checked directly with Kani.
+fn parse_len_bounds(buf: &[u8]) -> core::result::Result<usize, FrameLenError> {
     if buf.len() < LEN_PREFIX_BYTES {
-        return Err(Error::Protocol {
-            reason: format!(
-                "length header truncated: got {} bytes, need {LEN_PREFIX_BYTES}",
-                buf.len()
-            ),
-            backtrace: snafu::Backtrace::generate(),
-        });
+        return Err(FrameLenError::Truncated { got: buf.len() });
     }
-    let mut arr = [0u8; LEN_PREFIX_BYTES];
-    arr.copy_from_slice(&buf[..LEN_PREFIX_BYTES]);
-    let len = u32::from_be_bytes(arr) as usize;
+    let len = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
     if len > MAX_FRAME_BYTES {
-        return Err(Error::Protocol {
-            reason: format!("frame too large: {len} > {MAX_FRAME_BYTES} bytes"),
-            backtrace: snafu::Backtrace::generate(),
-        });
+        return Err(FrameLenError::TooLarge { len });
     }
     Ok(len)
+}
+
+/// Read a `u32` big-endian length from a 4-byte slice.
+pub(crate) fn parse_len(buf: &[u8]) -> Result<usize> {
+    parse_len_bounds(buf).map_err(|err| match err {
+        FrameLenError::Truncated { got } => Error::Protocol {
+            reason: format!("length header truncated: got {got} bytes, need {LEN_PREFIX_BYTES}"),
+            backtrace: snafu::Backtrace::generate(),
+        },
+        FrameLenError::TooLarge { len } => Error::Protocol {
+            reason: format!("frame too large: {len} > {MAX_FRAME_BYTES} bytes"),
+            backtrace: snafu::Backtrace::generate(),
+        },
+    })
 }
 
 #[cfg(test)]
@@ -326,5 +338,41 @@ mod tests {
         let resp = Response::from_json_bytes(raw).expect("parses");
         let out = resp.into_result("void").expect("ok");
         assert!(out.is_empty());
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{FrameLenError, LEN_PREFIX_BYTES, MAX_FRAME_BYTES, parse_len_bounds};
+
+    /// `parse_len_bounds` is total, never accepts a length above the
+    /// frame cap, and agrees with the big-endian header on success; on
+    /// truncation the reported `got` equals the input length, and on an
+    /// oversized header `len` equals the decoded value.
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn frame_len_bounds_are_bounded_and_exact() {
+        let buf: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let input = &buf[..len];
+        match parse_len_bounds(input) {
+            Ok(parsed) => {
+                assert!(parsed <= MAX_FRAME_BYTES);
+                let declared =
+                    u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
+                assert_eq!(parsed, declared);
+            }
+            Err(FrameLenError::Truncated { got }) => {
+                assert_eq!(got, len);
+                assert!(len < LEN_PREFIX_BYTES);
+            }
+            Err(FrameLenError::TooLarge { len: reported }) => {
+                let declared =
+                    u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
+                assert_eq!(reported, declared);
+                assert!(reported > MAX_FRAME_BYTES);
+            }
+        }
     }
 }
