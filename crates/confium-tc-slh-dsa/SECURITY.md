@@ -91,24 +91,28 @@ the same trust point the ML-KEM control-grade construction
   over secret-shared state under MPC — with FIPS 205's serial
   structure (the hypertree signs the FORS root across `d` layers and
   `h'` trees) making that protocol substantially heavier than its
-  lattice counterpart. That work is future research and is **not**
-  started here.
+  lattice counterpart. The `mpc_prf` layer above implements this
+  computation for the six `SLH-DSA-SHAKE-*` sets as a research
+  prototype; SHA2 parameter sets, network-distributed sessions, active
+  security (SPDZ MACs), and performance remain open.
 
 ## Cost claim: signing cost is the standard single-holder cost
 
-There is no distributed signing computation in this construction, and
-there is no partial-signature aggregation to speak of. FIPS 205 signing
-is inherently serial: FORS signs the message digest, then the hypertree
+This section covers the control layer; the `mpc_prf` layer has its own
+measured costs in `docs/HAYSTACK-ALIGNMENT.md`. In the control
+construction there is no distributed signing computation, and there is
+no partial-signature aggregation to speak of. FIPS 205 signing is
+inherently serial: FORS signs the message digest, then the hypertree
 signs the FORS root layer by layer (`d` XMSS layers over `h'` trees);
-the WOTS+ leaf computations dominate and cannot be split across parties
-without an MPC protocol this crate does not attempt.
+the WOTS+ leaf computations dominate and are only split across parties
+by the `mpc_prf` threshold-PRF layer, not by the control combiner.
 
 Therefore:
 
-- **The threshold layer adds zero asymptotic signing advantage and no
-  distributed-signing speedup.** A T-of-N ceremony costs the same FORS
-  + hypertree work a single-holder signature costs, plus O(T·2n) GF(2^8)
-  interpolation (microseconds against a
+- **The control threshold layer adds zero asymptotic signing advantage
+  and no distributed-signing speedup.** A T-of-N ceremony costs the
+  same FORS + hypertree work a single-holder signature costs, plus
+  O(T·2n) GF(2^8) interpolation (microseconds against a
   hundreds-of-milliseconds signature) and one standard verification
   for the combiner's self-check — which is itself the same order as
   signing, so the measured ceremony cost sits at roughly 1.5–2x the
