@@ -100,18 +100,36 @@ fn push_len_prefixed(buf: &mut Vec<u8>, data: &[u8]) {
     buf.extend_from_slice(data);
 }
 
-fn take_len_prefixed(cursor: &mut &[u8]) -> Result<Vec<u8>, PqWrapError> {
+/// Allocation-free failure of a 4-byte big-endian length prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LenPrefixError {
+    Truncated,
+    OutOfBounds { len: usize, available: usize },
+}
+
+/// Allocation-free bounds check of a `u32` big-endian length prefix:
+/// returns `(prefix_len, field_end)` relative to `cursor`. Kept
+/// separate so it can be model-checked directly with Kani.
+fn len_prefixed_bounds(cursor: &[u8]) -> Result<(usize, usize), LenPrefixError> {
     if cursor.len() < 4 {
-        return Err(PqWrapError::Malformed);
+        return Err(LenPrefixError::Truncated);
     }
-    let (len_bytes, rest) = cursor.split_at(4);
-    let len = u32::from_be_bytes(len_bytes.try_into().expect("4 bytes")) as usize;
-    if rest.len() < len {
-        return Err(PqWrapError::Malformed);
+    let len = u32::from_be_bytes([cursor[0], cursor[1], cursor[2], cursor[3]]) as usize;
+    let available = cursor.len();
+    let Some(end) = 4usize.checked_add(len) else {
+        return Err(LenPrefixError::OutOfBounds { len, available });
+    };
+    if available < end {
+        return Err(LenPrefixError::OutOfBounds { len, available });
     }
-    let (data, rest) = rest.split_at(len);
+    Ok((4, end))
+}
+
+fn take_len_prefixed<'a>(cursor: &mut &'a [u8]) -> Result<&'a [u8], PqWrapError> {
+    let (start, end) = len_prefixed_bounds(cursor).map_err(|_| PqWrapError::Malformed)?;
+    let (data, rest) = cursor.split_at(end);
     *cursor = rest;
-    Ok(data.to_vec())
+    Ok(&data[start..end])
 }
 
 fn kek_for(secret: &[u8; SHARED_SECRET_SIZE], kem_ct: &[u8]) -> [u8; 32] {
@@ -250,17 +268,17 @@ pub fn unwrap_share(wrapped: &PqWrappedShare, seed: &[u8]) -> Result<ShareEnvelo
         cursor = rest;
         let payload_ct = take_len_prefixed(&mut cursor)?;
 
-        let ss = decapsulate(params, seed, &kem_ct).map_err(|e| PqWrapError::Kem(e.to_string()))?;
+        let ss = decapsulate(params, seed, kem_ct).map_err(|e| PqWrapError::Kem(e.to_string()))?;
         let mut secret = ss
             .as_slice()
             .try_into()
             .map_err(|_| PqWrapError::Kem("shared secret size".into()))?;
-        let kek = kek_for(&secret, &kem_ct);
+        let kek = kek_for(&secret, kem_ct);
         secret.zeroize();
         let cipher =
             Aes256Gcm::new_from_slice(&kek).map_err(|e| PqWrapError::Kem(e.to_string()))?;
         let nonce = Nonce::try_from(nonce).expect("12-byte nonce");
-        if let Ok(plaintext) = cipher.decrypt(&nonce, payload_ct.as_slice()) {
+        if let Ok(plaintext) = cipher.decrypt(&nonce, payload_ct) {
             return ShareEnvelope::from_bytes(&plaintext)
                 .map_err(|e| PqWrapError::Kem(format!("envelope deserialization: {e}")));
         }
@@ -440,6 +458,47 @@ mod tests {
             .expect("wrap");
             let opened = unwrap_share(&wrapped, &r.decapsulation_seed).expect("unwrap");
             assert_eq!(opened.share_data, vec![0xAB; 32]);
+        }
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{LenPrefixError, len_prefixed_bounds};
+
+    /// `len_prefixed_bounds` is bounded and exact: on success the field
+    /// starts at 4, ends at `4 + declared_len`, and never exceeds the
+    /// input; on truncation/oversize the reported `available` equals
+    /// the input length and `len` equals the decoded prefix.
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn len_prefixed_bounds_are_bounded_and_exact() {
+        let buf: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= buf.len());
+        let input = &buf[..len];
+        match len_prefixed_bounds(input) {
+            Ok((start, end)) => {
+                let declared =
+                    u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
+                assert_eq!(start, 4);
+                assert_eq!(end, 4 + declared);
+                assert!(end <= len);
+            }
+            Err(LenPrefixError::Truncated) => {
+                assert!(len < 4);
+            }
+            Err(LenPrefixError::OutOfBounds {
+                len: reported,
+                available,
+            }) => {
+                let declared =
+                    u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
+                assert_eq!(reported, declared);
+                assert_eq!(available, len);
+                assert!(available >= 4);
+                assert!(reported > available - 4);
+            }
         }
     }
 }
