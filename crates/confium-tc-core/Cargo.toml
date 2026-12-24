@@ -40,3 +40,7 @@ zeroize = { workspace = true, features = ["zeroize_derive"] }
 
 [dev-dependencies]
 proptest = { workspace = true }
+
+[lints.rust]
+# The Kani proof harness lives behind `#[cfg(kani)]`.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

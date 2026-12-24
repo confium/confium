@@ -14,6 +14,50 @@ use snafu::ensure;
 use crate::Result;
 use crate::error;
 
+/// Allocation-free failure of the share framing prefix parser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SchemePrefixError {
+    Truncated { needed: usize, have: usize },
+    InvalidScheme,
+}
+
+/// Allocation-free bounds check of the `(scheme_len: u32 BE | scheme_utf8)`
+/// framing prefix. Returns `(scheme_start, scheme_end)`.
+fn parse_scheme_bounds(data: &[u8]) -> core::result::Result<(usize, usize), SchemePrefixError> {
+    if data.len() < 4 {
+        return Err(SchemePrefixError::Truncated {
+            needed: 4,
+            have: data.len(),
+        });
+    }
+    let scheme_len = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
+    let Some(scheme_end) = 4usize.checked_add(scheme_len) else {
+        return Err(SchemePrefixError::Truncated {
+            needed: scheme_len.saturating_add(4),
+            have: data.len(),
+        });
+    };
+    if data.len() < scheme_end {
+        return Err(SchemePrefixError::Truncated {
+            needed: scheme_end,
+            have: data.len(),
+        });
+    }
+    Ok((4, scheme_end))
+}
+
+/// Parse the pure `(scheme_len: u32 BE | scheme_utf8)` framing prefix.
+///
+/// Returns the validated scheme name slice and the byte offset where the
+/// payload begins. The bounds arithmetic lives in [`parse_scheme_bounds`]
+/// so it can be model-checked directly with Kani.
+fn parse_scheme_prefix(data: &[u8]) -> core::result::Result<(&str, usize), SchemePrefixError> {
+    let (start, end) = parse_scheme_bounds(data)?;
+    let scheme =
+        std::str::from_utf8(&data[start..end]).map_err(|_| SchemePrefixError::InvalidScheme)?;
+    Ok((scheme, end))
+}
+
 /// A party's share of a distributed secret.
 ///
 /// `scheme` ties the share to the scheme that produced it (e.g.
@@ -98,33 +142,20 @@ impl Share {
 
     /// Parse the framing produced by [`Share::to_bytes`].
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
-        if data.len() < 4 {
-            return Err(error::ShareTruncatedSnafu {
-                needed: 4usize,
-                have: data.len(),
+        let (scheme, scheme_end) = match parse_scheme_prefix(data) {
+            Ok(parsed) => parsed,
+            Err(SchemePrefixError::Truncated { needed, have }) => {
+                return Err(error::ShareTruncatedSnafu { needed, have }.build());
             }
-            .build());
-        }
-        let scheme_len = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
-        let scheme_end = 4usize.checked_add(scheme_len).ok_or_else(|| {
-            error::ShareTruncatedSnafu {
-                needed: 4 + scheme_len,
-                have: data.len(),
+            Err(SchemePrefixError::InvalidScheme) => {
+                return Err(error::ShareInvalidSchemeSnafu {}.build());
             }
-            .build()
-        })?;
-        if data.len() < scheme_end {
-            return Err(error::ShareTruncatedSnafu {
-                needed: scheme_end,
-                have: data.len(),
-            }
-            .build());
-        }
-        let scheme = std::str::from_utf8(&data[4..scheme_end])
-            .map_err(|_| error::ShareInvalidSchemeSnafu {}.build())?
-            .to_string();
+        };
         let bytes = data[scheme_end..].to_vec();
-        Ok(Share { scheme, bytes })
+        Ok(Share {
+            scheme: scheme.to_string(),
+            bytes,
+        })
     }
 }
 
@@ -190,5 +221,39 @@ mod tests {
         let share = Share::new("s", vec![9, 9, 9]);
         let bytes = share.into_bytes();
         assert_eq!(bytes, vec![9, 9, 9]);
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{SchemePrefixError, parse_scheme_bounds};
+
+    /// `parse_scheme_bounds` is bounded and exact: on success the scheme
+    /// field starts at 4, ends at `4 + declared_len`, and never exceeds
+    /// the input; on truncation the reported `have` equals the input
+    /// length and `needed` exceeds it.
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn share_scheme_bounds_are_bounded_and_exact() {
+        let data: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= data.len());
+        let input = &data[..len];
+        match parse_scheme_bounds(input) {
+            Ok((start, end)) => {
+                let declared =
+                    u32::from_be_bytes([input[0], input[1], input[2], input[3]]) as usize;
+                assert_eq!(start, 4);
+                assert_eq!(end, 4 + declared);
+                assert!(end <= len);
+            }
+            Err(SchemePrefixError::Truncated { needed, have }) => {
+                assert_eq!(have, len);
+                assert!(needed > have);
+            }
+            Err(SchemePrefixError::InvalidScheme) => {
+                assert!(false, "bounds helper cannot return InvalidScheme");
+            }
+        }
     }
 }

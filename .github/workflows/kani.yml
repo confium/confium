@@ -1,9 +1,10 @@
 # Kani formal-verification proofs.
 #
 # Runs the Kani proof harnesses (the Merkle pow2 split and the OTS wire
-# parser cursor bounds in confium-transparency, and the COSE CBOR reader
-# bounds in confium-composite) on pull requests that touch them, weekly,
-# and on manual dispatch.
+# parser cursor bounds in confium-transparency, the COSE CBOR reader
+# bounds in confium-composite, and the share framing prefix bounds in
+# confium-tc-core) on pull requests that touch them, weekly, and on
+# manual dispatch.
 
 name: Kani
 
@@ -13,6 +14,7 @@ on:
       - "crates/confium-transparency/src/merkle.rs"
       - "crates/confium-transparency/src/ots/wire.rs"
       - "crates/confium-composite/src/cose.rs"
+      - "crates/confium-tc-core/src/share.rs"
       - ".github/workflows/kani.yml"
   schedule:
     - cron: "0 5 * * 1"
@@ -40,3 +42,4 @@ jobs:
         run: |
           cargo kani -p confium-transparency
           cargo kani -p confium-composite
+          cargo kani -p confium-tc-core
