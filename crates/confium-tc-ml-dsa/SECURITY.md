@@ -198,11 +198,18 @@ constant-modulus `% Q` lowers to a compile-time multiply-and-shift.
 commitment-list digest, and share-digest comparisons use
 `subtle::ConstantTimeEq`.
 
-The remaining layers — share-blob encoding/decoding, sampling rejection
-loops, protocol control flow, and the `ml-dsa` crate's own signing path
-— are **not audited for constant-time behaviour**, so the threshold
-layer as a whole is still unsuitable wherever a local timing adversary
-can observe signing.
+The share-blob encoding/decoding (`encode.rs`) is bit-length driven:
+loop bounds depend on public widths and coefficient counts, and
+value-dependent branches occur only in wire-input validation (a decoded
+field out of range). Sampling (`sampling.rs`) uses rejection loops over
+SHAKE output — `ExpandA` from the public `rho`, `SampleInBall` from the
+public challenge `c_tilde`, `sample_uniform` from hash output — not
+over secret-key material. Protocol control flow branches on public
+roster/length/round structure; the FIPS 204 norm-bound rejection checks
+run on the aggregate values that the ceremony participants already see.
+The `ml-dsa` crate's own signing path is upstream and out of scope, so
+the threshold layer as a whole is still unsuitable wherever a local
+timing adversary can observe signing.
 
 ## Differences from published threshold Dilithium constructions
 

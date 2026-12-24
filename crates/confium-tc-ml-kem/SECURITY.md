@@ -117,13 +117,14 @@ and transcript packing (`pack_party`, `share_auth_lane`, MAC
 accumulation) write bits without branching. Commitment, commitment-list
 digest, and share-digest comparisons use `subtle::ConstantTimeEq`.
 Branches in the MPC layer are on public protocol structure (party
-indices, opened mask values, lengths). The rest of the threshold layer —
-blob encoding, seed reconstruction, combiner control flow — is not
-audited for constant-time behaviour. The single-party primitives are the
-`ml-kem` crate's own; this crate adds no hardening of its own around
-them. Where a local timing or memory adversary can observe the combiner,
-the reconstructed seed is exposed — which is the control-not-computation
-boundary above, not an incidental gap.
+indices, opened mask values, lengths). Share-blob header parsing
+branches only on public wire lengths and parameter tags; the
+Shamir/Lagrange reconstruction coefficients depend only on public party
+indices. The single-party primitives are the `ml-kem` crate's own; this
+crate adds no hardening of its own around them. Where a local timing or
+memory adversary can observe the combiner, the reconstructed seed is
+exposed — which is the control-not-computation boundary above, not an
+incidental gap.
 
 ## Differences from published threshold PQC KEM constructions
 

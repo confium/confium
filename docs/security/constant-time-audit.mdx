@@ -47,14 +47,16 @@ The threshold PQC crates state their posture in their own `SECURITY.md`:
 
 | Crate | Status | Source |
 |-------|--------|--------|
-| `confium-tc-ml-dsa` | **Partially constant-time** — scalar arithmetic (`add`/`sub`/`neg`/`mod_pm_m`/`decompose_m`/`use_hint_m`/`poly_infinity_norm`) is branch-free with Barrett-style divrem; blob encoding, sampling and protocol control flow not audited | `confium-tc-ml-dsa/SECURITY.md` |
-| `confium-tc-ml-kem` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv` and MPC-over-FO arithmetic (`q_add`/`q_sub`/`poly_mul`); blob encoding, seed reconstruction, combiner control flow not audited | `confium-tc-ml-kem/SECURITY.md` |
-| `confium-tc-mayo` | **Partially constant-time** — branch-free GF(16) `mul`/`inv`/`mvec_mul_add`/`mat_mul` and masked Gauss-Jordan elimination (`is_full_rank`/`solve_linear_system`); share serialization and protocol control flow not audited | `confium-tc-mayo/SECURITY.md` |
-| `confium-tc-slh-dsa` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv`; the combiner still transiently reconstructs the full seed and the protocol layer is not audited | `confium-tc-slh-dsa/SECURITY.md` |
+| `confium-tc-ml-dsa` | **Partially constant-time** — branch-free scalar arithmetic with Barrett-style divrem; encoding is length-driven, sampling is public-coin rejection, protocol branches are public roster/length/aggregate checks; upstream `ml-dsa` signing path out of scope | `confium-tc-ml-dsa/SECURITY.md` |
+| `confium-tc-ml-kem` | **Partially constant-time** — branch-free GF(2^8) and MPC-over-FO arithmetic; length-driven blob parsing, public-index Shamir; combiner seed reconstruction is the control-grade boundary | `confium-tc-ml-kem/SECURITY.md` |
+| `confium-tc-mayo` | **Partially constant-time** — branch-free GF(16) arithmetic, unconditional sweeps and masked Gauss-Jordan; share serialization is index/length-driven, protocol branches are public structure plus the documented rank-restart abort | `confium-tc-mayo/SECURITY.md` |
+| `confium-tc-slh-dsa` | **Partially constant-time** — branch-free GF(2^8) `mul`/`pow`/`inv`, length-driven blob parsing, public-index Shamir; combiner still transiently reconstructs the full seed (control-grade boundary) | `confium-tc-slh-dsa/SECURITY.md` |
 
-The single-party primitives those crates call (`ml-dsa`, `ml-kem`) are the
-upstream crates' own and are not hardened by Confium. Do not expose these
-threshold paths to a local timing adversary.
+The single-party primitives those crates call (`ml-dsa`, `ml-kem`,
+`slh-dsa`) are the upstream crates' own and are not hardened by Confium.
+The combiner seed-reconstruction boundary is architectural (control-grade
+threshold, not computation-grade MPC). Do not expose these threshold
+paths to a local timing adversary.
 
 ### Classical threshold schemes
 
