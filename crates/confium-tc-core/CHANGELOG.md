@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Distributed SLH-DSA feasibility report and session Kani proof by @[object]
+
+### Added
+
 - Kani proof for share framing bounds by @[object]
 
 ### Other

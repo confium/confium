@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Distributed SLH-DSA feasibility report and session Kani proof by @[object]
+
 ### Other
 
 - Reconcile crate docs with the mpc_prf layer by @[object]
