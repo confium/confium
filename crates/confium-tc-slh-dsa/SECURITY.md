@@ -94,7 +94,10 @@ the same trust point the ML-KEM control-grade construction
   lattice counterpart. The `mpc_prf` layer above implements this
   computation for the six `SLH-DSA-SHAKE-*` sets as a research
   prototype; SHA2 parameter sets, network-distributed sessions, active
-  security (SPDZ MACs), and performance remain open.
+  security (SPDZ MACs), distributed keygen, and performance remain open.
+  The construction required for a first network-distributed layer and a
+  measured cost estimate are in
+  [`docs/DISTRIBUTED-FEASIBILITY.md`](docs/DISTRIBUTED-FEASIBILITY.md).
 
 ## Cost claim: signing cost is the standard single-holder cost
 
