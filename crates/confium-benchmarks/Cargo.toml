@@ -13,15 +13,15 @@ description = "criterion benches for the confium hot paths"
 publish = false
 
 [dependencies]
-confium-composite = { path = "../confium-composite", version = "0.10.21" }
-confium-transparency = { path = "../confium-transparency", version = "0.10.21" }
-confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.21" }
-confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.21" }
-confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.21" }
-confium-tc-mayo = { path = "../confium-tc-mayo", version = "0.10.21" }
-confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.21" }
-confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.21" }
-confium-tc-slh-dsa = { path = "../confium-tc-slh-dsa", version = "0.10.21" }
+confium-composite = { path = "../confium-composite", version = "0.10.22" }
+confium-transparency = { path = "../confium-transparency", version = "0.10.22" }
+confium-tc-cmp20 = { path = "../confium-tc-cmp20", version = "0.10.22" }
+confium-tc-gg18 = { path = "../confium-tc-gg18", version = "0.10.22" }
+confium-tc-frost-p256 = { path = "../confium-tc-frost-p256", version = "0.10.22" }
+confium-tc-mayo = { path = "../confium-tc-mayo", version = "0.10.22" }
+confium-tc-ml-dsa = { path = "../confium-tc-ml-dsa", version = "0.10.22" }
+confium-tc-ml-kem = { path = "../confium-tc-ml-kem", version = "0.10.22" }
+confium-tc-slh-dsa = { path = "../confium-tc-slh-dsa", version = "0.10.22" }
 jiff = { workspace = true }
 criterion = { workspace = true }
 ed25519-dalek = { workspace = true }
