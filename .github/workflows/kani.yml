@@ -2,11 +2,11 @@
 #
 # Runs the Kani proof harnesses (the Merkle pow2 split and the OTS wire
 # parser cursor bounds in confium-transparency, the COSE CBOR reader
-# bounds in confium-composite, the share framing prefix bounds in
-# confium-tc-core, the ML-KEM PQ-wrap length-prefix bounds in
-# confium-tc-ml-kem, and the subprocess frame length bounds in
-# confium-sandbox-process) on pull requests that touch them, weekly,
-# and on manual dispatch.
+# bounds in confium-composite, the share framing prefix bounds and the
+# session round-transition invariant in confium-tc-core, the ML-KEM
+# PQ-wrap length-prefix bounds in confium-tc-ml-kem, and the subprocess
+# frame length bounds in confium-sandbox-process) on pull requests that
+# touch them, weekly, and on manual dispatch.
 
 name: Kani
 
@@ -17,6 +17,7 @@ on:
       - "crates/confium-transparency/src/ots/wire.rs"
       - "crates/confium-composite/src/cose.rs"
       - "crates/confium-tc-core/src/share.rs"
+      - "crates/confium-tc-core/src/session.rs"
       - "crates/confium-tc-ml-kem/src/pq_wrap.rs"
       - "crates/confium-sandbox-process/src/protocol.rs"
       - ".github/workflows/kani.yml"

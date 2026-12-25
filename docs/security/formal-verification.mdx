@@ -25,6 +25,7 @@ Rust functions, written as `#[kani::proof]` harnesses under
 | `confium-tc-core::share::parse_scheme_bounds` | Bounded and exact on the length-prefixed scheme name (`u32 BE` length then UTF-8): on success the field starts at 4, ends at `4 + declared_len`, and never exceeds the input; truncation reports `needed > have == input len` | `crates/confium-tc-core/src/share.rs` → `kani_proofs::share_scheme_bounds_are_bounded_and_exact` |
 | `confium-tc-ml-kem::pq_wrap::len_prefixed_bounds` | Bounded and exact on a `u32 BE` length prefix: `checked_add` cannot overflow; on success the field spans `4..4 + declared_len` and stays within the input; failure reports the decoded prefix and input length | `crates/confium-tc-ml-kem/src/pq_wrap.rs` → `kani_proofs::len_prefixed_bounds_are_bounded_and_exact` |
 | `confium-sandbox-process::protocol::parse_len_bounds` | Total; never accepts a length above `MAX_FRAME_BYTES`; agrees with the big-endian header on success; truncation reports `got == input len` | `crates/confium-sandbox-process/src/protocol.rs` → `kani_proofs::frame_len_bounds_are_bounded_and_exact` |
+| `confium-tc-core::session::advance_round` | Total session round transition: a completed session never advances, the `u8` counter never wraps at `u8::MAX`, and any other state advances to exactly `round + 1` without setting completion | `crates/confium-tc-core/src/session.rs` → `kani_proofs::session_round_transition_is_total` |
 
 The Merkle split function is the index arithmetic behind RFC 6962
 consistency-proof decomposition — an off-by-one or overflow there would

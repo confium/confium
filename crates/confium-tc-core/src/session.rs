@@ -43,6 +43,29 @@ pub struct SessionParams {
     pub message: Option<Vec<u8>>,
 }
 
+/// Outcome of advancing the per-session round counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoundAdvance {
+    /// The session already completed; no round may be run.
+    Complete,
+    /// The counter would overflow `u8`.
+    Overflow,
+    /// The new round number after a successful advance.
+    Advanced(u8),
+}
+
+/// Pure round-counter transition for [`Session::round_step`]. Kept
+/// allocation-free so Kani can model-check the session lifecycle step.
+const fn advance_round(round: u8, complete: bool) -> RoundAdvance {
+    if complete {
+        return RoundAdvance::Complete;
+    }
+    match round.checked_add(1) {
+        Some(next) => RoundAdvance::Advanced(next),
+        None => RoundAdvance::Overflow,
+    }
+}
+
 /// One party's view of one threshold protocol run.
 ///
 /// Owns the [`SessionImpl`] produced by the scheme and the bookkeeping
@@ -151,11 +174,15 @@ impl Session {
     /// needs to send next. Once a round returns `complete == true`,
     /// [`Session::result`] is ready and further `round` calls error.
     pub fn round_step(&mut self, incoming: &[Message]) -> Result<RoundResult> {
-        ensure!(!self.complete, error::SessionAlreadyCompleteSnafu {});
-        self.round = self
-            .round
-            .checked_add(1)
-            .ok_or_else(|| error::RoundOverflowSnafu { round: self.round }.build())?;
+        match advance_round(self.round, self.complete) {
+            RoundAdvance::Complete => {
+                return Err(error::SessionAlreadyCompleteSnafu {}.build());
+            }
+            RoundAdvance::Overflow => {
+                return Err(error::RoundOverflowSnafu { round: self.round }.build());
+            }
+            RoundAdvance::Advanced(next) => self.round = next,
+        }
         let res = self.impl_.round(incoming)?;
         if res.complete {
             self.complete = true;
@@ -368,5 +395,39 @@ mod tests {
         session.round_step(&[]).expect("round 2 completes");
         let err = session.dkg_public_key().unwrap_err();
         assert!(matches!(err, error::Error::NotADkgSession { .. }));
+    }
+
+    #[test]
+    fn advance_round_blocks_completed_and_overflow() {
+        assert_eq!(advance_round(0, true), RoundAdvance::Complete);
+        assert_eq!(advance_round(3, true), RoundAdvance::Complete);
+        assert_eq!(advance_round(255, false), RoundAdvance::Overflow);
+        assert_eq!(advance_round(0, false), RoundAdvance::Advanced(1));
+        assert_eq!(advance_round(254, false), RoundAdvance::Advanced(255));
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::{RoundAdvance, advance_round};
+
+    /// The session round transition is total: a completed session never
+    /// advances, the counter never wraps at `u8::MAX`, and any other
+    /// state advances to exactly `round + 1` without setting completion.
+    #[kani::proof]
+    fn session_round_transition_is_total() {
+        let round: u8 = kani::any();
+        let complete: bool = kani::any();
+        match advance_round(round, complete) {
+            RoundAdvance::Complete => assert!(complete),
+            RoundAdvance::Overflow => {
+                assert!(!complete);
+                assert_eq!(round, u8::MAX);
+            }
+            RoundAdvance::Advanced(next) => {
+                assert!(!complete);
+                assert_eq!(next, round + 1);
+            }
+        }
     }
 }

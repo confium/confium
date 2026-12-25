@@ -22,7 +22,9 @@ party reconstructs `(SK.seed, SK.prf)`; that layer is a research
 prototype (semi-honest online MPC, trusted streaming Beaver
 preprocessor, in-process, SHAKE sets only, not constant-time). See
 [SECURITY.md](SECURITY.md) for the authoritative scope statement, the
-one-time-leak analysis, and the measured cost note.
+one-time-leak analysis, and the measured cost note; the remaining
+network-distributed construction is analysed in
+[docs/DISTRIBUTED-FEASIBILITY.md](docs/DISTRIBUTED-FEASIBILITY.md).
 
 ## Installation
 
