@@ -10,12 +10,12 @@
 //!
 //! # Layers
 //!
-//! - [`beaver`](crate::mpc::beaver) — OS-seeded preprocessing material (64-lane
-//!   Boolean Beaver triples and `Z_q` daBits) modelling the offline phase.
-//! - [`circuit`](crate::mpc::circuit) — bit-sliced gates over `u64` lanes.
-//! - [`decompose`](crate::mpc::decompose) — `A2B`, `Decompose`, `MakeHint`
-//!   and infinity-norm circuits over `Z_q = 8380417`.
-//! - [`signer`](crate::mpc::signer) — the full-MPC signing driver.
+//! - `beaver` — OS-seeded preprocessing material (64-lane Boolean Beaver
+//!   triples and `Z_q` daBits) modelling the offline phase.
+//! - `circuit` — bit-sliced gates over `u64` lanes.
+//! - `decompose` — `A2B`, `Decompose`, `MakeHint` and infinity-norm circuits
+//!   over `Z_q = 8380417`.
+//! - `signer` — the full-MPC signing driver.
 //!
 //! [`sign`] is the entry point; the trust model, the cost model and the
 //! gap to a distributed actively-secure protocol are documented in
