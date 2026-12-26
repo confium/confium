@@ -10,20 +10,27 @@ source. Pick the one that matches your workflow.
 
 ## Option 1: crates.io (recommended for libraries)
 
-Add Confium to your `Cargo.toml`:
+Add the single `confium` package to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-confium-core = "0.2"
+confium = "0.10"
 ```
 
 Or via the CLI:
 
 ```sh
-cargo add confium-core
+cargo add confium
 ```
 
-The cdylib is built as `target/{debug,release}/libconfium.{so,dylib,dll}`
+The default `full` feature enables everything portable; disable default
+features and enable only what you use (`threshold`, `pki`, `transparency`,
+`signatif`, `keyless`, `verify`, `store`, `net`, `services`, ...). Every
+other published `confium-*` crate is an implementation detail re-exported
+as a module — see the
+[standalone-crate migration table](./migrations/standalone-crates-to-confium.mdx).
+
+The engine cdylib is built as `target/{debug,release}/libconfium.{so,dylib,dll}`
 and exposes the `cfm_*` C ABI.
 
 ## Option 2: Nix flake (recommended for development)
@@ -70,7 +77,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-The suite covers the workspace unit and integration tests across all 86 crates.
+The suite covers the workspace unit and integration tests across every module of the single `confium` package.
 
 ## Verifying the install
 
@@ -83,21 +90,39 @@ cargo run -p confium-cli -- hash --algorithm sha256 --input "hello"
 
 Expected output: a version string, then the SHA-256 digest of `"hello"`.
 
+## Binaries and services
+
+Each deployable is its own package (one binary per package, so services
+stay independently installable); the library package `confium` ships no
+binaries.
+
+| Binary | Package | Install from source | Deployment |
+|---|---|---|---|
+| `confium` | `confium-cli` | `cargo install confium-cli` | CLI; Homebrew `confium` |
+| `confiumd` | `confium-daemon` | `cargo install confium-daemon` | JSON-RPC daemon over Unix socket / TCP |
+| `confium-signerd` | `confium-signerd` (not published) | `cargo build --release -p confium-signerd` | Docker image; Homebrew `confium-signerd` |
+| `confium-log-server` | `confium-log-server` | `cargo install confium-log-server` | transparency log (log.confium.org) |
+| `confium-log-monitor` | `confium-log-monitor` | `cargo install confium-log-monitor` | third-party fork/consistency monitor |
+| `confium-verify-server` | `confium-verify-server` | `cargo install confium-verify-server` | verification HTTP service |
+| `confium-operator` | `confium-operator` | `cargo install confium-operator` | Kubernetes operator |
+| `confium-publish` | `confium-publish` | `cargo install confium-publish` | signed plugin-registry manifests |
+
 ## Workspace dependencies
 
-When you depend on multiple Confium crates, prefer the workspace
-shortcut in your `Cargo.toml`:
+When your own workspace uses `confium` from several member crates, pin
+it once in your workspace root:
 
 ```toml
+[workspace.dependencies]
+confium = "0.10"
+
 [dependencies]
-confium-core.workspace = true
-confium-composite.workspace = true
-confium-pki.workspace = true
+confium.workspace = true
 ```
 
-This requires adding the same keys to `[workspace.dependencies]` in
-your own workspace root, mirroring the layout in
-[Confium's own `Cargo.toml`](https://github.com/confium/confium/blob/main/Cargo.toml).
+Mirror the layout in
+[Confium's own `Cargo.toml`](https://github.com/confium/confium/blob/main/Cargo.toml)
+only if you depend on the implementation crates directly.
 
 ## Next steps
 
