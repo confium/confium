@@ -1,0 +1,262 @@
+# Full-MPC threshold ML-DSA: research report and prototype design
+
+Status: research report + in-process prototype for issue #628. No
+production claims, no audit. The authoritative trust model is
+[SECURITY.md](../SECURITY.md).
+
+## 1. The problem: why masked aggregation is not enough
+
+The five-round masked-aggregation protocol (`src/sign.rs`) and the TALUS
+one-round protocol (`src/talus.rs`) both require an aggregating party (in
+practice: every participant, since all-to-all broadcast is used) to
+reconstruct `w`, `c·s2` and `c·t0` in the clear to run the FIPS 204
+checks:
+
+```text
+w1      = HighBits(w)
+z       = y + c·s1
+r0      = LowBits(w − c·s2)
+h       = MakeHint(−c·t0, w − c·s2 + c·t0)
+reject unless ‖z‖∞ < γ1 − β ∧ ‖r0‖∞ < γ2 − β ∧ wt(h) ≤ ω
+```
+
+The challenge `c` is public and multiplication by `c` is linear over
+`R_q = Z_q[X]/(X^256+1)`. A participant that observes `w`, `c·s2` and
+`c·t0` obtains `c·s1 = z − Σ y_i` (because `w = A·Σ y_i` is invertible for
+`k ≥ l`) and then recovers `s1 = c⁻¹·(c·s1)`, `s2 = c⁻¹·(c·s2)` and
+`t0 = c⁻¹·(c·t0)` with one signature. [SECURITY.md](../SECURITY.md) states
+this as the *central limitation* of the current crate.
+
+The standard threshold notion (nothing beyond the signature leaks, even
+to a coalition of `T − 1` participants, and honest-majority or
+dishonest-majority MPC bounds for the signing parties) requires computing
+the challenge, the decomposition, the hint and the rejection predicates
+**under MPC** so that no single entity ever holds `y`, `w`, `c·s2`,
+`c·t0`, `r0`, or `Σ y_i`.
+
+## 2. Literature survey
+
+- **del Pino, Katsumata, Maller, Mouhartem, Prest and Saarinen,
+  "Threshold Cryptography on Lattices" (CRYPTO 2022).** The reference
+  construction for threshold lattice signatures with a *standard*
+  verifier. A small honest-majority party set runs an MPC over `Z_q` that
+  keeps the mask, the challenge product and the decomposition secret and
+  opens only the signature fields; the rejection predicate is evaluated
+  inside the MPC so the rejection bit is the only leakage. Our design
+  follows the same shape: secret-share `(s1, s2, t0)`, sample the mask
+  interactively, evaluate `Decompose`/`MakeHint`/norm checks in MPC, open
+  `w1`, `h` and `z` only on acceptance.
+- **TALUS (arXiv:2603.22109).** The one-round-online construction already
+  implemented in `src/talus.rs`. It moves the mask/decomposition work into
+  a message-independent offline preprocessing phase run by a trusted
+  enclave, at the price of that enclave seeing `(y, w)`. TALUS is a
+  latency optimisation, not a privacy improvement over the participants.
+  Full-MPC and TALUS are complementary: a deployed full-MPC protocol can
+  precompute its preprocessing material offline and keep the online phase
+  short, and a TALUS deployment can replace its enclave with this
+  protocol's offline phase.
+- **NIST MPTS threshold ML-DSA evaluations.** The threshold-ML-DSA
+  submissions reviewed in the NIST MPTS process all carry the same
+  structure: distributed key generation (often with a trusted dealer as a
+  bootstrap), a secret-shared mask, an MPC evaluation of the FIPS 204
+  decomposition and rejection checks, and a standard signature output.
+  The differences are the preprocessing mechanism (OT vs. homomorphic),
+  the rejection-sampling strategy (abort/restart vs. rejection-free mask
+  tuning) and the party count (3-party honest majority vs. `T`-of-`N`).
+- **MPC building blocks.** The prototype reuses the in-process Boolean
+  MPC style already used by this workspace for ML-KEM (`confium-tc-ml-kem`:
+  bit-sliced 64-lane Boolean shares, `A2B` via `daBits`, `LaneBeaverPool`)
+  and for SLH-DSA (`confium-tc-slh-dsa::mpc_prf`). `daBits` (random
+  `(Boolean, arithmetic)` bit pairs) turn XOR-shared random bits into
+  additive shares over `Z_q` in one opening, which is what makes exact
+  distributed mask sampling cheap.
+
+## 3. Threat model and security goal (prototype)
+
+- `N ≥ T` participants each hold a Shamir share of `s1, s2, t0` (from the
+  existing trusted dealer). Any qualifying subset converts its shares
+  locally to additive shares by scaling with the Lagrange coefficients at
+  zero (standard, non-interactive).
+- **Semi-honest** participants: they follow the protocol but try to learn
+  from what they see. Active security (MACs, abort identification) is
+  future work.
+- **Trusted preprocessing:** the simulator generates `daBits` and 64-lane
+  Beaver triples from the OS RNG. In a deployed protocol these are
+  produced by an OT-based preprocessing phase that no single party
+  controls.
+- **What leaves the MPC** (and is therefore public, like the signature
+  itself): `w1`, the hint `h`, the response `z`, and **one acceptance bit
+  per attempt** (`pass = ‖r0‖∞ < γ2−β ∧ ‖z‖∞ < γ1−β ∧ wt(h) ≤ ω`).
+- **Nothing else** leaves: `y`, `w`, `c·s2`, `c·t0`, `r0`, `c·s1`, `Σ y_i`
+  are never reconstructed by any participant.
+
+## 4. Protocol (one signing attempt)
+
+Inputs: additive shares `[s1], [s2], [t0]` over `Z_q`; public `A_hat`,
+`pk`, `μ = H(tr ‖ 0x00 ‖ len(ctx) ‖ ctx ‖ M)`.
+
+1. **Distributed exact mask.** Party `p` samples a uniform
+   `z_bits`-bit string `a_p` per coefficient (`z_bits = 18` for ML-DSA-44,
+   `20` for 65/87). `a = XOR_p a_p` is uniform in `[0, 2γ1)`. `daBit` B2A
+   converts every bit to an additive share mod `q`; weighted summation
+   gives `[a]`; `[y] = γ1 − [a]` is a sharing of a coefficient uniform in
+   `[−γ1+1, γ1]`, the **exact** FIPS 204 mask distribution. (This removes
+   the `√N` statistical-distance weakening documented in SECURITY.md.)
+2. **`w = A·y`.** Each party evaluates `A · y_p` locally in the NTT domain.
+3. **`w1 = HighBits(w)`.** `A2B` converts the additive shares of `w` to
+   23-bit Boolean shares; the bit-sliced `Decompose` circuit produces
+   `[HighBits(w)]` and `[LowBits(w)]`; `w1` is opened and `LowBits(w)`
+   discarded. `c_tilde = H(μ ‖ w1Encode(w1))` and `c = SampleInBall(c_tilde)`
+   are public.
+4. **Linear shared terms** (local share arithmetic, zero communication):
+   `[z] = [y] + [c·s1]`, `[r] = [w] − [c·s2]`, `[u] = [r] + [c·t0]`.
+5. **Predicates in MPC.**
+   - `A2B` + `Decompose` on `[r]` → `[r1]`, `[r0]`; `A2B` + `Decompose`
+     on `[u]` → `[u1]`.
+   - `[h] = [r1 ≠ u1]` (lane-wise OR of the XOR bit-planes).
+   - `[r0 ok]`: `‖[r0]‖∞ < γ2 − β` per coefficient, AND-reduced.
+   - `[z ok]`: `A2B` on `[z]`, `‖[z]‖∞ < γ1 − β` per coefficient,
+     AND-reduced.
+   - `[weight ok]`: the `k·N` hint bits summed by a lane-parallel adder
+     tree + horizontal fold, compared with `ω`.
+   - Open the single bit `pass = [r0 ok] ∧ [z ok] ∧ [weight ok]`.
+6. **Reject:** return to 1 with a fresh mask (only `pass = 0` is revealed).
+   **Accept:** open `z` and `h`, assemble `(c_tilde, z, h)` in the FIPS 204
+   encoding, self-verify with the unmodified `ml_dsa` verifier, return.
+
+### Why `‖r0‖∞`, `‖z‖∞` and `wt(h)` are sufficient
+
+These are the FIPS 204 rejection conditions verbatim (Algorithm 7). When
+they hold, `UseHint(h, w') == w1` is guaranteed by the correctness of
+`MakeHint` and `HighBits`, and the standard verifier accepts. The
+`q − 1` edge case of `Decompose` is handled inside the circuit (long
+division + `r1_pre == (q−1)/(2γ2)` test, below).
+
+## 5. Circuits
+
+All arithmetic is over 64-lane bit-sliced `u64` words: one `SlicedBits`
+plane is one `u64` per party, and its 64 bit-lanes are 64 independent
+coefficients. One Beaver triple evaluates 64 lane-wise AND gates.
+
+- **`A2B` (`a2b_64`).** Pack each party's 23-bit share into a `SlicedBits`;
+  add shares pairwise with a modular ripple-carry adder (`mpc_add`: 1 AND
+  per bit) and an oblivious conditional subtract of `q` (`mpc_sub_const` +
+  `mpc_mux`). Two shares sum to `< 2q < 2^24`, so a 24-bit sum suffices.
+- **`Decompose` (`decompose_64`).** Restoring long division of `x ∈ [0, q)`
+  by `2γ2`: for `j = j_max … 0`, subtract `2γ2·2^j` obliquely and keep the
+  quotient bit (`j_max = 5` for ML-DSA-44 where `(q−1)/2γ2 = 44`, `4` for
+  65/87 where it is `16`). `r0 = too_high ? raw + (q − 2γ2) : raw` with
+  `too_high = raw ≥ γ2 + 1`; `r1_pre = quotient + too_high`; the `q − 1`
+  edge case is `2γ2·r1_pre = q − 1`, i.e. `r1_pre == (q−1)/(2γ2)`, on which
+  `r1 = 0` and `r0 = r0 − 1 mod q` — identical to `poly::decompose_m`.
+- **`MakeHint` (`hint_64`).** OR of the XOR bit-planes of `r1_r` and `r1_u`.
+- **Norm bound (`norm_bound_64`).** `q − x = (~x) + (q + 1)` (free NOT +
+  constant add), `abs = min(x, q − x)` via a secret-secret subtractor
+  (`mpc_lt`), then `borrow` of `abs − bound`.
+- **Reductions (`mpc_and_all_lanes`, `mpc_sum_lanes_le`).** Lane bit-planes
+  are reduced across chunks with Beaver ANDs and then folded horizontally
+  by shifts (`x & (x >> 32)`, …, or the adder equivalent) so that one
+  `u64` lane carries the final bit/total.
+
+### Cost model
+
+Counted per 64-lane chunk (a triple is one 64-lane AND gate, a daBit is
+one `(Boolean, arithmetic)` bit pair):
+
+- **`A2B`** — per party after the first: 23 (adder) + 24 (sub-const) +
+  23 (mux) = 70 triples.
+- **`Decompose`** — 431 triples for ML-DSA-44 (6 division steps), 385 for
+  ML-DSA-65/87 (5 steps).
+- **Norm bound** — 23 (negate) + 23 (secret-secret compare) + 23 (mux) +
+  23 (compare) = 92 triples.
+- **Hint** — 5 triples for ML-DSA-44 (`w1` 6 bits), 3 for 65/87 (4 bits).
+- **Reductions** — 16–32 chunk ANDs, 6 horizontal folds, hint-weight
+  adder tree and compare: ≈ 160–190 triples total.
+
+Measured end-to-end by the `full_mpc_cost_is_within_the_documented_budget`
+test (triples are exact; `n` is the number of participating parties):
+
+| Parameter set | chunks (`k`, `l`) | triples/attempt | daBits/attempt | measured |
+|---|---:|---:|---:|---|
+| ML-DSA-44 | 16, 16 | 28,318 (`n=2`), +4,480 per extra party | 18,432 | 28,318 |
+| ML-DSA-65 | 24, 20 | 38,441 (`n=2`) | 25,600 | 38,441 |
+| ML-DSA-87 | 32, 28 | 60,128 (`n=3`) | 35,840 | 60,128 |
+
+At `n = 3` parties a triple is 64 bytes, so one attempt needs ≈ 2–4 MB of
+preprocessing material — trivial in-process, and small enough that the
+offline/online split of a deployed protocol is dominated by preprocessing
+*communication*, not by storage. The number of attempts is the standard
+FIPS 204 rejection rate: the cost test observed 20–28 attempts over four
+signatures per parameter set (5–7 per signature), consistent with the
+nominal FIPS 204 rates. Rejected attempts cost the same as accepted ones,
+so expected work is `E[attempts] ×` the table.
+
+## 6. Complexity boundary: what the prototype does and does not achieve
+
+Implemented in `src/mpc/`:
+
+- Exact distributed mask sampling with the FIPS 204 distribution
+  (`sample_mask_shares`, using `daBit` B2A).
+- `A2B`, `Decompose`, `MakeHint`, norm-bound and hint-weight circuits
+  over `q = 8380417` for both moduli (`2γ2 = (q−1)/44` and `(q−1)/16`).
+- A full FIPS 204 signing driver whose only public outputs are `w1`, `h`,
+  `z` and one acceptance bit, with end-to-end `ml_dsa` verification.
+
+Not implemented (deliberately out of scope for the research prototype):
+
+1. **Network distribution.** All shares are in one process; "opening" is
+   an XOR-sum. A network protocol must exchange one message per AND layer
+   and synchronize rounds (the circuits batch naturally, but the round
+   count of a full attempt is in the hundreds before batching).
+2. **Active security.** XOR/additive shares carry no MACs. `confium_tc_ml_kem::mpc_spdz`
+   (`GF(2^64)` MACs + Fiat-Shamir batch check) is the template for
+   upgrading the share representation; a malicious participant can
+   currently bias outputs and abort without identification.
+3. **Distributed preprocessing.** `daBits` and triples are OS-random in
+   the simulator; a deployed protocol needs OT-extension-based generation
+   and a correlated-randomness check.
+4. **Distributed key generation.** Key material still comes from the
+   trusted dealer (`dealer_keygen` / `dkg_dealerless`). Full-MPC DKG would
+   run the same circuits for `A·s1 + s2` and the commitments.
+5. **Formal proof and constant time.** No UC/simulation proof; the
+   circuits branch on public lengths only, but the simulator is not
+   constant-time or hardened.
+6. **Rejection leakage beyond one bit.** The acceptance bit is public;
+   over many attempts this leaks the standard abort statistics (the
+   published constructions have the same property). No attempt is spent on
+   proving that a single bit is all that leaks, nor on rejection-free mask
+   tuning that would avoid retries.
+7. **Preprocessing-layer deduplication.** `LaneBeaverPool` duplicates
+   `confium_tc_ml_kem::mpc_keccak::LaneBeaverPool` because the ML-KEM
+   pool is tied to that crate's error type and the workspace is moving to
+   a single `confium` crate (#543/#632); once the crate collapse lands the
+   Boolean-MPC layer becomes one shared module.
+
+## 7. Staged plan toward a deployable protocol
+
+1. **This prototype** — circuits, driver, end-to-end tests, documentation. (#628)
+2. **Shared Boolean-MPC layer** — one `beaver`/`circuit` module used by
+   ML-KEM, ML-DSA and SLH-DSA (after crate collapse), plus a round-counting
+   driver that turns the current in-process simulator into a networked
+   session on the `confium-tc-core` session registry and `confium-net-noise`.
+3. **Active security** — SPDZ MAC shares over `GF(2^64)` for the Boolean
+   layer (as in `confium-tc-ml-kem::mpc_spdz`) and an authenticated
+   arithmetic layer for the additive shares; batch MAC check per attempt.
+4. **Distributed preprocessing** — OT-extension-based triple/daBit
+   generation; offline phase can be shared with TALUS presignature
+   generation.
+5. **DKG + audit** — run key generation and `t1 = A·s1 + s2` derivation in
+   the same MPC; external review before any production claim (see the RNP
+   scope statement in SECURITY.md).
+
+## 8. Relationship to the other threshold ML-DSA modes in this crate
+
+| Mode | Online rounds | Privacy from participants | Preprocessing assumption |
+|---|---|---|---|
+| `sign.rs` (5-round masked aggregation) | 5 | none (`w`, `c·s2`, `c·t0` visible) | none |
+| `talus.rs` (TALUS one-round) | 1 | none beyond the enclave boundary | trusted offline enclave sees `(y, w)` |
+| `mpc/` (this prototype) | 1 per AND layer (in-process simulator) | yes — nothing but `w1`, `h`, `z`, one bit | trusted `daBits`+triples preprocessor (semi-honest) |
+
+The three are complementary: `mpc/` is the privacy-preserving path, TALUS
+is the low-latency path, and the masked-aggregation protocol remains the
+scaffold that established the FIPS 204 plumbing.
