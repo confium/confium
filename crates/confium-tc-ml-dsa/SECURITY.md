@@ -157,7 +157,8 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   (opened, as in any signature); `z = y + c·s1`, `r = w − c·s2`,
   `u = r + c·t0` stay shared; `MakeHint`, `‖LowBits(r)‖∞ < γ2 − β`,
   `‖z‖∞ < γ1 − β` and `wt(h) ≤ ω` are evaluated as Boolean circuits and
-  ANDed; only the single acceptance bit is opened. On acceptance `z` and
+  combined with a Boolean AND; only the single acceptance bit is opened.
+  On acceptance `z` and
   `h` are opened, the standard signature is assembled, and it is verified
   with the unmodified `ml_dsa` verifier. The mask distribution is the
   exact FIPS 204 distribution, so the `√N` statistical-distance
