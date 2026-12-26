@@ -14,14 +14,15 @@
 //!    the XOR-shared bits to additive shares of `a`, and
 //!    `y = γ1 − a ∈ [−γ1 + 1, γ1]` gets the exact FIPS 204 mask distribution.
 //! 2. **`w = A·y`.** Each party evaluates `A·y_p` locally in the NTT domain.
-//! 3. **`w1 = HighBits(w)`.** `A2B` + bit-sliced `Decompose` ([`mpc_decompose`]);
+//! 3. **`w1 = HighBits(w)`.** `A2B` + bit-sliced `Decompose`;
 //!    only `w1` is opened. The challenge `c` is a public function of `μ, w1`.
 //! 4. **Linear shared terms.** `z = y + c·s1`, `r = w − c·s2`,
 //!    `u = r + c·t0` are local share arithmetic.
 //! 5. **Predicates in MPC.** `‖LowBits(r)‖∞ < γ2 − β`,
 //!    `‖z‖∞ < γ1 − β`, and `wt(hint) ≤ ω` (with
 //!    `hint = [HighBits(r) ≠ HighBits(u)]`) are computed as Boolean circuits
-//!    and ANDed; only the single acceptance bit is opened.
+//!    and combined with a Boolean AND; only the single acceptance bit is
+//!    opened.
 //! 6. **Open on accept.** `z` and `h` are opened only when the predicate is
 //!    true, the standard signature is assembled, and it is verified with the
 //!    unmodified `ml_dsa` verifier before being returned.
