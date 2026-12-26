@@ -152,7 +152,7 @@ struct MyPlugin;
 
 [source,sh]
 ----
-cargo build --workspace      # builds all 86 crates
+cargo build --workspace      # builds the workspace (one package, `confium`)
 cargo test --workspace       # run the workspace test suite
 cargo clippy --workspace --all-targets -- -D warnings
 ----
