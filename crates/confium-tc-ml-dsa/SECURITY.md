@@ -27,6 +27,12 @@ registered schemes.
   presignatures (`||LowBits(A·y)||_∞ < γ₂ − β`), single-use non-`Clone`
   `PresignatureShare`, single online signing round `z_i = y_i + c·s1_i`,
   public hint derivation, verified under unmodified `ml_dsa`.
+- **Full-MPC signing prototype (`mpc`, #628)**: in-process Boolean-MPC
+  evaluation of FIPS 204 signing that keeps `y`, `w`, `c·s2`, `c·t0`,
+  `r0`, `c·s1` and `Σ y_i` secret-shared and opens only the public
+  signature fields (`w1`, `h`, `z`) plus one acceptance bit per attempt.
+  See "Full-MPC signing prototype" below and
+  `docs/FULL-MPC-RESEARCH.md`.
 - **Dealer-less Module-LWE Feldman VSS DKG (`dkg_dealerless`)**: removes
   the trusted dealer from ML-DSA-44/65/87 key generation via commit-reveal
   `rho`, local small `(s1_i, s2_i)` sampling in `[-1, 1]`, NTT-domain
@@ -137,6 +143,47 @@ single "coordinator" derives `w`, `r0` and the hint; the TODO
 (`TODO.pqc/04-threshold-ml-dsa.md`) flagged the hint computation as an
 open question for exactly this reason.
 
+## Full-MPC signing prototype (`mpc`, #628)
+
+`src/mpc/` is a research prototype of the full-MPC protocol that removes
+the central limitation above for the signing phase. The additive shares
+of `s1`, `s2`, `t0` are never combined in the clear:
+
+- **What it computes.** The exact FIPS 204 mask distribution
+  (`y ∈ [−γ1+1, γ1]`) is sampled *distributedly*: each party contributes a
+  uniform XOR share, `daBit` B2A turns the bits into additive shares, and
+  `y = γ1 − a` is shared. `w = A·y` is evaluated locally per share;
+  `A2B` + a bit-sliced `Decompose` circuit produce `w1 = HighBits(w)`
+  (opened, as in any signature); `z = y + c·s1`, `r = w − c·s2`,
+  `u = r + c·t0` stay shared; `MakeHint`, `‖LowBits(r)‖∞ < γ2 − β`,
+  `‖z‖∞ < γ1 − β` and `wt(h) ≤ ω` are evaluated as Boolean circuits and
+  combined with a Boolean AND; only the single acceptance bit is opened.
+  On acceptance `z` and
+  `h` are opened, the standard signature is assembled, and it is verified
+  with the unmodified `ml_dsa` verifier. The mask distribution is the
+  exact FIPS 204 distribution, so the `√N` statistical-distance
+  weakening above does not apply to this mode.
+- **What leaves the MPC.** `w1`, `h`, `z` (public signature fields) and
+  one acceptance bit per attempt (the standard abort statistics of
+  threshold Dilithium). No participant ever holds `y`, `w`, `c·s2`,
+  `c·t0`, `r0`, `c·s1` or `Σ y_i`; `h` and `z` are opened only after the
+  acceptance bit is 1.
+- **Trust model of the prototype.** It is an **in-process simulator**:
+  all parties' shares live in one process, `daBits` and 64-lane Beaver
+  triples are generated from the OS RNG (the simulator plays the trusted
+  preprocessor), the share representation is XOR/additive **without
+  MACs (semi-honest only)**, and "opening" is an XOR-sum rather than a
+  network exchange. It is not distributed, not actively secure, not
+  constant-time, and has no formal proof or audit.
+- **What a deployed protocol still needs.** A networked round-by-round
+  engine on the session registry, SPDZ-style MACs for active security,
+  OT-based distributed preprocessing, full-MPC DKG, constant-time
+  hardening and external review; the staged plan is in
+  `docs/FULL-MPC-RESEARCH.md` §7.
+- **Status.** Research prototype for #628. The registered
+  `Threshold-ML-DSA-44/65/87` schemes are still the masked-aggregation
+  protocol described above, and production claims remain out of scope.
+
 ## Mask distribution and statistical distance
 
 FIPS 204 samples the single-party mask uniformly from `[−γ1+1, γ1]`.
@@ -224,7 +271,9 @@ process). This implementation differs in ways that matter:
    the rejection predicates secret-shared and evaluate the
    decomposition/hint logic with MPC subprotocols. Here every
    participant computes them in the clear, which is exactly the
-   aggregate leakage analysed above.
+   aggregate leakage analysed above. The `mpc` prototype implements the
+   MPC evaluation for research purposes but is not wired into the
+   registered schemes.
 2. **Dealer-based only, no distributed key generation.** There is no
    VSS/Feldman commitment for the key generation phase (Z_q has no
    suitable group of known order in this setting) and therefore no
