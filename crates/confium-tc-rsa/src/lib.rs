@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_rsa` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Shoup threshold RSA for Confium (issues #363, #371).
 //!
 //! Shares an existing RSA private exponent with a dealer ceremony and

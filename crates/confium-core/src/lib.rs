@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::engine`; this crate's API is not a
+//! stable surface.
+//!
 //! Confium Engine — host library, plugin loader, and FFI entry points.
 //!
 //! This crate is the runtime host for Confium plugins. It provides:

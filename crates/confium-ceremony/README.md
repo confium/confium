@@ -1,5 +1,8 @@
 # confium-ceremony
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::ceremony` (feature `ceremony`); this crate's API is not a stable surface.
+
 Auditable dealer ceremonies for Confium threshold schemes
 (issue #368).
 

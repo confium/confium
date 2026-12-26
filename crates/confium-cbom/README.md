@@ -1,5 +1,8 @@
 # confium-cbom
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::cbom` (feature `cbom`); this crate's API is not a stable surface.
+
 CycloneDX 1.6 CBOM (Cryptography Bill of Materials) scanner: inventory the
 cryptographic algorithms a Rust source tree uses, aligned with CISA's
 PQC-migration guidance (algorithm inventory is migration step one).

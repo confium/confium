@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::threshold` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Single-entry-point crate for the Confium **Threshold** product.
 //!
 //! Re-exports the threshold-cryptography crates that comprise the product

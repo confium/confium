@@ -1,5 +1,8 @@
 # confium-tc-cmp20
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_cmp20` (feature `threshold`); this crate's API is not a stable surface.
+
 CMP20 threshold ECDSA over P-256, P-384 and P-521 for Confium (issues #362, #370)
 
 ## Schemes

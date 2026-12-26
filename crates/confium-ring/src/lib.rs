@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::ring` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ring signatures — research prototype (P3).
 //!
 //! For sensitive national-security type approvals: hide WHICH

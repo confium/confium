@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::oidc` (feature `keyless`); this crate's API is not a
+//! stable surface.
+//!
 //! `confium-oidc` — OIDC token verifier for Mode 4 (Keyless Threshold).
 //!
 //! Verifies OIDC tokens from any standards-compliant issuer (GitHub

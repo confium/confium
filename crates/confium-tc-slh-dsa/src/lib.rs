@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_slh_dsa` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold SLH-DSA (FIPS 205) — dealer sharing and T-of-N
 //! **controlled** signing for Confium. Research crate.
 //!

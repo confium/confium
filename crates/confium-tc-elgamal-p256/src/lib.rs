@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_elgamal_p256` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ElGamal over P-256.
 //!
 //! Real implementation using P-256 group operations. Threshold variant:

@@ -1,5 +1,8 @@
 # confium-tc-rsa
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_rsa` (feature `threshold`); this crate's API is not a stable surface.
+
 Shoup threshold RSA over 2048/3072/4096-bit moduli for Confium
 (issues #363, #371).
 

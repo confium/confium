@@ -1,5 +1,8 @@
 # confium-verify-server
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::verify_server` (feature `verify`); this crate's API is not a stable surface.
+
 HTTP service for verifying threshold signatures and transparency proofs
 
 ## Installation

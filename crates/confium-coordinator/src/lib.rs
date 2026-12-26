@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::coordinator` (feature `services`); this crate's API is not a
+//! stable surface.
+//!
 //! Distributed threshold signing coordinator.
 //!
 //! The coordinator orchestrates threshold signing sessions across distributed

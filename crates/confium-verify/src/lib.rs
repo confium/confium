@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::verify` (feature `verify`); this crate's API is not a
+//! stable surface.
+//!
 //! Single-entry-point crate for the Confium **Verify** product.
 //!
 //! Lightweight multi-language verification of composite signatures,

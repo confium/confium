@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::privacy` (feature `privacy`); this crate's API is not a
+//! stable surface.
+//!
 //! Privacy-preserving cryptographic primitives.
 //!
 //! # Audit status
