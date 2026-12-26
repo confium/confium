@@ -6,6 +6,9 @@
 //!
 //! 1. **TALUS one-round ML-DSA-44/65/87** with dealer-less Module-LWE Feldman
 //!    VSS DKG (`confium-tc-ml-dsa::dkg_dealerless` + `talus::sign_one_round`).
+//!    plus the **full-MPC ML-DSA research prototype** (#628,
+//!    `confium-tc-ml-dsa::mpc`): FIPS 204 rejection predicates under Boolean
+//!    MPC, round count = unbatched AND gates per attempt.
 //! 2. **MPC-over-FO ML-KEM-512/768/1024** with dealer-less Module-LWE Feldman
 //!    VSS DKG (`confium-tc-ml-kem::dkg_dealerless` + `mpc_fo_decaps`) + SPDZ
 //!    `GF(2^64)` active MAC verification (`mpc_spdz`).
@@ -24,6 +27,7 @@ use confium_tc_mayo::mayo::verify as mayo_verify;
 use confium_tc_mayo::params::ParamSet as MayoSet;
 use confium_tc_mayo::threshold as mayo_tc;
 use confium_tc_ml_dsa::dkg_dealerless as mldsa_dkg;
+use confium_tc_ml_dsa::mpc;
 use confium_tc_ml_dsa::params::Params as MlDsaParamsCfg;
 use confium_tc_ml_dsa::talus;
 use confium_tc_ml_kem::ParameterSet as MlKemSet;
@@ -43,7 +47,7 @@ struct EvalRow {
     scheme: &'static str,
     standard: &'static str,
     trust_grade: &'static str,
-    online_rounds: u8,
+    online_rounds: u32,
     artifact_bytes: usize,
     elapsed_ms: f64,
 }
@@ -109,6 +113,42 @@ fn eval_talus<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
     }
 }
 
+/// Full-MPC ML-DSA (`confium_tc_ml_dsa::mpc`, #628): every FIPS 204
+/// rejection predicate is evaluated under Boolean MPC, so the round count
+/// is the unbatched AND-gate count per attempt (one Beaver triple = one
+/// 64-lane round), not a fixed protocol constant. Latency covers the whole
+/// in-process signing call (preprocessing generation + all attempts).
+fn eval_full_mpc<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
+    let msg = b"NIST MPTC evaluation payload";
+    let ssk = ml_dsa::SigningKey::<P>::from_seed(&[7u8; 32].into());
+    #[allow(deprecated)]
+    let expanded = ssk.expanded_key().to_expanded().to_vec();
+    let dealt =
+        confium_tc_ml_dsa::inprocess::dealer_keygen::<P>(&expanded, 2, 3).expect("dealer");
+    let blobs: Vec<&[u8]> = dealt.shares[..2].iter().map(Vec::as_slice).collect();
+    let keys = mpc::MpcKeyShare::from_share_blobs::<P>(&blobs).expect("additive shares");
+
+    let t0 = Instant::now();
+    let out = mpc::sign::<P>(&keys, msg, &[]).expect("full-mpc sign");
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let enc_vk = EncodedVerifyingKey::<P>::try_from(dealt.public_key.as_slice()).expect("vk");
+    let vk = VerifyingKey::<P>::decode(&enc_vk);
+    let enc_sig = EncodedSignature::<P>::try_from(out.signature.as_slice()).expect("sig");
+    let sig = Signature::<P>::decode(&enc_sig).expect("decode");
+    assert!(vk.verify_with_context(msg, &[], &sig));
+
+    EvalRow {
+        scheme: label,
+        standard: "FIPS 204",
+        trust_grade:
+            "computation (full-MPC research prototype; unbatched AND rounds/attempt; in-process, semi-honest)",
+        online_rounds: u32::try_from(out.triples / out.attempts as usize).expect("fits u32"),
+        artifact_bytes: out.signature.len(),
+        elapsed_ms,
+    }
+}
+
 fn eval_ml_kem(label: &'static str, set: MlKemSet) -> EvalRow {
     let (ek, shares) = mlkem_dkg::run_dealerless_dkg_inprocess(set, 2, 3).expect("dkg");
     let (ct, expected) = mlkem_std::encapsulate(set, &ek).expect("encap");
@@ -136,6 +176,11 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         eval_talus::<MlDsa44>("TALUS-ML-DSA-44 (2-of-3)"),
         eval_talus::<MlDsa65>("TALUS-ML-DSA-65 (2-of-3)"),
         eval_talus::<MlDsa87>("TALUS-ML-DSA-87 (2-of-3)"),
+        // 1b. Full-MPC ML-DSA research prototype (44 / 65 / 87): FIPS 204
+        //     rejection predicates under Boolean MPC, standard signature.
+        eval_full_mpc::<MlDsa44>("Full-MPC-ML-DSA-44 (2-of-3)"),
+        eval_full_mpc::<MlDsa65>("Full-MPC-ML-DSA-65 (2-of-3)"),
+        eval_full_mpc::<MlDsa87>("Full-MPC-ML-DSA-87 (2-of-3)"),
         // 2. Dealer-less MPC-over-FO ML-KEM (512 / 768 / 1024)
         eval_ml_kem("MPC-FO-ML-KEM-512 (2-of-3)", MlKemSet::MlKem512),
         eval_ml_kem("MPC-FO-ML-KEM-768 (2-of-3)", MlKemSet::MlKem768),
@@ -271,10 +316,10 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 16);
     for r in &rows {
         println!(
-            "{:<42} | {:<15} | {:>2} rds | {:>5} B | {:>7.2} ms | {}",
+            "{:<34} | {:<15} | {:>6} rds | {:>5} B | {:>8.2} ms | {}",
             r.scheme, r.standard, r.online_rounds, r.artifact_bytes, r.elapsed_ms, r.trust_grade
         );
     }
