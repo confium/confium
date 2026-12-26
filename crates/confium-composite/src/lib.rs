@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::composite` (feature `pki`); this crate's API is not a
+//! stable surface.
+//!
 //! Composite multi-algorithm signature aggregation.
 //!
 //! Combines classical (Ed25519, ECDSA, Ed448) and PQ (ML-DSA, SLH-DSA)

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_bls` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold BLS signatures over BLS12-381.
 //!
 //! Real BLS12-381 cryptography (the `min_pk` ciphersuite: 48-byte

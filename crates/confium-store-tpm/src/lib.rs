@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::store_tpm` (feature `store-tpm`); this crate's API is not a
+//! stable surface.
+//!
 //! Confium Store TPM 2.0 backend.
 //!
 //! Hardware-backed keystore for Confium that targets the platform TPM 2.0

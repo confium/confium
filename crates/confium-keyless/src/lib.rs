@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::keyless` (feature `keyless`); this crate's API is not a
+//! stable surface.
+//!
 //! Single-entry-point crate for the Confium **Keyless** product.
 //!
 //! OIDC-based keyless threshold signing for short-lived certificates.

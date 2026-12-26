@@ -1,5 +1,8 @@
 # confium-oidc
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::oidc` (feature `keyless`); this crate's API is not a stable surface.
+
 OIDC token verifier for Confium's keyless threshold mode (Mode 4)
 
 ## Post-quantum roadmap

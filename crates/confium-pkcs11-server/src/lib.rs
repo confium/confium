@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::pkcs11_server` (feature `adapters`); this crate's API is not a
+//! stable surface.
+//!
 //! PKCS#11 server dispatching to Confium threshold protocol.
 //!
 //! This is the Mode 2 cornerstone. Exposes the PKCS#11 API (`C_Sign`,

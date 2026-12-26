@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::store_cloud` (feature `store-cloud`); this crate's API is not a
+//! stable surface.
+//!
 //! Confium Store cloud KMS backends.
 //!
 //! This crate implements [`confium_store::backend::StoreBackend`] for the

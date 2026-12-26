@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::publish` (feature `publish`); this crate's API is not a
+//! stable surface.
+//!
 //! Library facade for the `confium-publish` tool.
 //!
 //! The binary (`src/main.rs`) is a thin wrapper over these modules so

@@ -1,5 +1,8 @@
 # confium-hybrid-kem
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::hybrid_kem` (feature `threshold`); this crate's API is not a stable surface.
+
 PQ/T **hybrid KEM combiners** for Confium — concrete instantiations of
 the CFRG hybrid KEM frameworks, threshold-capable.
 

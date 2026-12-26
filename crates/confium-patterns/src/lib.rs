@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::patterns` (feature `patterns`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold crypto deployment patterns.
 //!
 //! Two patterns inspired by Thunderbird's revocation escrow and key backup

@@ -1,5 +1,8 @@
 # confium-tc-ecdh
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_ecdh` (feature `threshold`); this crate's API is not a stable surface.
+
 Threshold ECDH — dealer-based threshold Diffie-Hellman key agreement.
 A trusted dealer Shamir-splits an **existing** static private scalar;
 any `T` of the `N` holders run a two-round agreement against a peer's

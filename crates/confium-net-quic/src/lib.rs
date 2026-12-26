@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::net_quic` (feature `net-quic`); this crate's API is not a
+//! stable surface.
+//!
 //! QUIC transport for Confium.
 //!
 //! `quic://host:port` URLs address a peer reachable over QUIC. A

@@ -1,0 +1,109 @@
+---
+title: Migration Guide — Standalone crates to confium
+description: Map every standalone confium-* crate to its module in the single confium package
+audience: developer, security-engineer, devsecops
+status: current
+---
+
+# Migrating from standalone `confium-*` crates
+
+`confium` is the single user-facing Rust package. Every other published
+workspace crate is re-exported as a module of `confium`; depend on `confium`
+and use the module path instead of adding the crate directly.
+
+```toml
+[dependencies]
+confium = "0.10"
+```
+
+With the default `full` feature everything is enabled; to trim the build,
+disable default features and enable only the features you use (see the table's
+Feature column). `confium::engine`, `confium::api` and `confium::macros` are
+always available.
+
+| Standalone crate | `confium` module | Feature | Role |
+| --- | --- | --- | --- |
+| `confium-api` | `confium::api` | — | Public Rust API and plugin SDK for the Confium threshold cryptography framework |
+| `confium-attributes` | `confium::attributes` | `pki` | Attribute-based threshold party selection with predicate DSL for Confium |
+| `confium-bp512` | `confium::bp512` | `threshold` | brainpoolP512r1 (RFC 5639) prime-order elliptic curve for Confium |
+| `confium-cbom` | `confium::cbom` | `cbom` | CycloneDX 1.6 CBOM scanner: cryptographic algorithm inventory for Rust source trees |
+| `confium-ceremony` | `confium::ceremony` | `ceremony` | Auditable dealer ceremony transcripts, destruction attestations, and committee rotation for Confium threshold schemes |
+| `confium-composite` | `confium::composite` | `pki` | Composite multi-algorithm signature aggregation for PQ migration in Confium |
+| `confium-composite-threshold` | `confium::composite_threshold` | `pki` | RFC 9980 composite threshold signatures (ML-DSA-87+Ed448) — assemble, split, and verify threshold-generated component signatures for Confium |
+| `confium-coordinator` | `confium::coordinator` | `services` | Distributed threshold signing coordinator: session orchestration, rate limiting, policy, metrics |
+| `confium-core` | `confium::engine` | — | Engine: plugin loader, registry, and FFI entry points for the Confium framework |
+| `confium-crypto-vss` | `confium::crypto_vss` | `crypto-vss` | Verifiable secret sharing, Paillier, Schnorr proofs, and NIZK primitives |
+| `confium-crypto-zk` | `confium::crypto_zk` | `crypto-zk` | Zero-knowledge proof systems: set membership, signature possession, accumulators |
+| `confium-daemon` | `confium::daemon` | `services` | JSON-RPC daemon for the Confium threshold cryptography framework |
+| `confium-deployment` | `confium::deployment` | `deployment` | Deployment manifest schema and actor identity management for Confium |
+| `confium-hqc` | `confium::hqc` | `threshold` | HQC (FIPS 207) post-quantum KEM support — the standard parameter sets HQC-128/192/256 |
+| `confium-hybrid-kem` | `confium::hybrid_kem` | `threshold` | PQ/T hybrid KEM combiners per draft-irtf-cfrg-concrete-hybrid-kems (CG framework): ML-KEM-768+X25519, ML-KEM-768+P-256, ML-KEM-1024+P-384, ML-KEM-1024+P-521, with threshold variants |
+| `confium-jce-provider` | `confium::jce_provider` | `adapters` | Java Cryptography Extension provider for Confium threshold signing |
+| `confium-keyless` | `confium::keyless` | `keyless` | Confium Keyless product facade — OIDC-based keyless threshold signing |
+| `confium-macros` | `confium::macros` | — | Proc-macros for Confium plugin authors |
+| `confium-mock-plugin` | `confium::mock_plugin` | `testing` | Reference mock plugin for testing Confium plugin loading |
+| `confium-net` | `confium::net` | `net` | Network transport abstraction for Confium multi-party protocols |
+| `confium-net-noise` | `confium::net_noise` | `net-noise` | Noise_XX encrypted transport for Confium coordinator sessions |
+| `confium-net-quic` | `confium::net_quic` | `net-quic` | QUIC transport for Confium multi-party threshold protocols |
+| `confium-net-tcp` | `confium::net_tcp` | `net-tcp` | TCP transport for Confium multi-party threshold protocols |
+| `confium-net-ws` | `confium::net_ws` | `net-ws` | WebSocket transport for Confium multi-party threshold protocols |
+| `confium-observability` | `confium::observability` | `observability` | Enterprise observability: structured logging, trace correlation, metrics, syslog |
+| `confium-oidc` | `confium::oidc` | `keyless` | OIDC token verifier for Confium's keyless threshold mode (Mode 4) |
+| `confium-openssl-provider` | `confium::openssl_provider` | `adapters` | OpenSSL 3.0 provider using Confium for threshold signing |
+| `confium-patterns` | `confium::patterns` | `patterns` | Threshold crypto deployment patterns: key escrow and revocation service |
+| `confium-pkcs11-server` | `confium::pkcs11_server` | `adapters` | PKCS#11 v3.0 server dispatching to Confium threshold protocol |
+| `confium-pki` | `confium::pki` | `pki` | X.509 cert, scoped delegation, CMS, and XMLDSig for Confium |
+| `confium-pki-tc` | `confium::pki_tc` | `pki` | Threshold PKI integration: CT log, OCSP, ACME, attribute-based encryption |
+| `confium-privacy` | `confium::privacy` | `privacy` | Privacy-preserving crypto: MPC, PSI, PIR, differential privacy, ring signatures |
+| `confium-publish` | `confium::publish` | `publish` | Author tool for publishing Confium plugins to the registry |
+| `confium-registry` | `confium::registry` | `registry` | Client for the Confium static-site plugin catalog |
+| `confium-ring` | `confium::ring` | `research` | Threshold ring signatures for anonymous signing in Confium |
+| `confium-sandbox-process` | `confium::sandbox_process` | `services` | Out-of-process sandbox for isolating Confium plugin execution |
+| `confium-sandbox-wasm` | `confium::sandbox_wasm` | `sandbox-wasm` | WASM sandbox for browser-based Confium director signing |
+| `confium-signatif` | `confium::signatif` | `signatif` | SIGNATIF framework implementation layer for Confium: trust graph, co-signed artifacts, verification pipeline, coverage reports |
+| `confium-store` | `confium::store` | `store` | Compartmentalized key and secret persistence for Confium |
+| `confium-store-cloud` | `confium::store_cloud` | `store-cloud` | AWS, GCP, and Azure cloud KMS storage backend for Confium |
+| `confium-store-openpgp-card` | `confium::store_openpgp_card` | `store-openpgp-card` | OpenPGP card backend (YubiKey, Nitrokey) for Confium store |
+| `confium-store-pkcs11` | `confium::store_pkcs11` | `store-pkcs11` | PKCS#11 v3.0 wrapping backend for Confium key storage |
+| `confium-store-tpm` | `confium::store_tpm` | `store-tpm` | TPM 2.0 sealed storage backend for Confium |
+| `confium-tc` | `confium::tc` | `threshold` | Threshold cryptography primitives: session, coordinator, KEM, TCP server |
+| `confium-tc-bls` | `confium::tc_bls` | `research` | Threshold BLS signature for cross-organization aggregation in Confium |
+| `confium-tc-cmp20` | `confium::tc_cmp20` | `threshold` | CMP20 threshold ECDSA over P-256, P-384, P-521, brainpoolP512r1, and secp256k1 for Confium |
+| `confium-tc-core` | `confium::tc_core` | `threshold` | Core threshold cryptography session primitives — the minimal interface for scheme plugins |
+| `confium-tc-ecdh` | `confium::tc_ecdh` | `threshold` | Threshold ECDH — dealer sharing of a static private scalar and T-of-N Diffie-Hellman key agreement over X25519, X448, P-256, P-384, brainpoolP512r1, and P-521 |
+| `confium-tc-ecies-p256` | `confium::tc_ecies_p256` | `research` | Threshold ECIES with ECDH and AES-256-GCM over P-256 for Confium |
+| `confium-tc-elgamal-p256` | `confium::tc_elgamal_p256` | `threshold` | Threshold ElGamal encryption over P-256 for Confium |
+| `confium-tc-fhe-bfv` | `confium::tc_fhe_bfv` | `research` | Threshold BFV fully homomorphic encryption for Confium |
+| `confium-tc-frost-ed25519` | `confium::tc_frost_ed25519` | `threshold` | FROST threshold signature over Ed25519 for Confium |
+| `confium-tc-frost-ed448` | `confium::tc_frost_ed448` | `threshold` | FROST threshold signature over Ed448 for Confium |
+| `confium-tc-frost-ml-dsa-65` | `confium::tc_frost_ml_dsa_65` | `research` | Threshold ML-DSA-65 (FIPS 204) research scheme for Confium — façade over the parameterised confium-tc-ml-dsa core |
+| `confium-tc-frost-ml-dsa-87` | `confium::tc_frost_ml_dsa_87` | `research` | Threshold ML-DSA-87 (FIPS 204) research scheme for Confium — re-export of the parameterised confium-tc-ml-dsa core |
+| `confium-tc-frost-p256` | `confium::tc_frost_p256` | `threshold` | FROST threshold signature with real Shamir and ECDSA over P-256 |
+| `confium-tc-frost-secp256k1` | `confium::tc_frost_secp256k1` | `threshold` | FROST threshold signature with real Shamir and ECDSA over secp256k1 |
+| `confium-tc-gg18` | `confium::tc_gg18` | `threshold` | GG18 threshold ECDSA for Confium |
+| `confium-tc-keys` | `confium::tc_keys` | `threshold` | Key lifecycle, HSM protection, production hardening for threshold keys |
+| `confium-tc-ml-dsa` | `confium::tc_ml_dsa` | `research` | Threshold ML-DSA (FIPS 204) — dealer sharing and T-of-N aggregation over ML-DSA-44/65/87 for Confium |
+| `confium-tc-ml-kem` | `confium::tc_ml_kem` | `threshold` | Threshold ML-KEM (FIPS 203) — dealer sharing of the decapsulation seed and T-of-N controlled decapsulation for ML-KEM-512/768/1024 |
+| `confium-tc-rsa` | `confium::tc_rsa` | `threshold` | Shoup threshold RSA (2048/3072/4096) with dealer-based sharing for Confium |
+| `confium-tc-slh-dsa` | `confium::tc_slh_dsa` | `research` | Threshold SLH-DSA (FIPS 205) research prototype — dealer sharing of the signing seed and T-of-N controlled signing for all twelve FIPS 205 parameter sets |
+| `confium-test-harness` | `confium::test_harness` | `testing` | NIST MPTS evaluation harness for Confium threshold schemes |
+| `confium-threshold` | `confium::threshold` | `threshold` | Confium Threshold product facade — T-of-N distributed signing (CMP20, GG18, FROST) |
+| `confium-tls-signer` | `confium::tls_signer` | `adapters` | TLS 1.3 signature callback, ML-DSA signature schemes (mldsa44/65/87), and ML-KEM hybrid key exchange (ecdhe-mlkem) via Confium threshold |
+| `confium-transparency` | `confium::transparency` | `transparency` | Append-only Merkle tree transparency log with OTS anchoring and ERS archival |
+| `confium-verify` | `confium::verify` | `verify` | Confium Verify product facade — multi-language verification of signatures, proofs, certs |
+| `confium-verify-server` | `confium::verify_server` | `verify` | HTTP service for verifying threshold signatures and transparency proofs |
+
+## Replacing a dependency
+
+```rust
+// before
+use confium_tc_ml_kem::mpc_spdz::...;
+// after
+use confium::tc_ml_kem::mpc_spdz::...;
+```
+
+The re-export preserves the original crate's items, so only the path prefix
+changes. The standalone crates remain published for the facade's dependency
+graph and for downstream pins, but their API is not a stable surface —
+depend on `confium` instead.
+

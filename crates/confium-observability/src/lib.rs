@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::observability` (feature `observability`); this crate's API is not a
+//! stable surface.
+//!
 //! Enterprise observability utilities: structured logging, trace correlation,
 //! metric cardinality, RNG testing, zeroization audit, syslog forwarding.
 

@@ -1,5 +1,8 @@
 # confium-signatif
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::signatif` (feature `signatif`); this crate's API is not a stable surface.
+
 Implementation of the [SIGNATIF](https://signatif.github.io) framework
 (Sealed Interoperable Graduated Non-repudiable Anchored Trust
 Infrastructure Framework, ISO/TC 154 working draft) on top of the Confium

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_ecies_p256` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ECIES over P-256 — real implementation.
 //!
 //! ECIES (Elliptic Curve Integrated Encryption Scheme) on P-256:

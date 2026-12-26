@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::deployment` (feature `deployment`); this crate's API is not a
+//! stable surface.
+//!
 //! Deployment manifest + actor identity management for Confium.
 //!
 //! A Confium deployment is described by a signed deployment manifest

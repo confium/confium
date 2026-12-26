@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::transparency` (feature `transparency`); this crate's API is not a
+//! stable surface.
+//!
 //! Transparency log + OpenTimestamps + Evidence Records for Confium.
 //!
 //! Three layers of artifact provenance over time:

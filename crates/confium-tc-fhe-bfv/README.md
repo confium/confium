@@ -1,5 +1,8 @@
 # confium-tc-fhe-bfv
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_fhe_bfv` (feature `research`); this crate's API is not a stable surface.
+
 Threshold BFV fully homomorphic encryption for Confium
 
 ## Installation

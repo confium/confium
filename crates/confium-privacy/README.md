@@ -1,5 +1,8 @@
 # confium-privacy
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::privacy` (feature `privacy`); this crate's API is not a stable surface.
+
 Privacy-preserving crypto: MPC, PSI, PIR, differential privacy, ring signatures
 
 ## Installation

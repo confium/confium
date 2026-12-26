@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::jce_provider` (feature `adapters`); this crate's API is not a
+//! stable surface.
+//!
 //! Java Cryptography Extension (JCE) provider for Confium.
 //!
 //! Allows Java applications using JCA (Java Cryptography Architecture)

@@ -1,5 +1,8 @@
 # confium-store-tpm
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::store_tpm` (feature `store-tpm`); this crate's API is not a stable surface.
+
 TPM 2.0 sealed storage backend for Confium, built on
 [`tss-esapi`](https://docs.rs/tss-esapi) behind the `tpm` feature.
 

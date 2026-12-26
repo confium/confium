@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::macros`; this crate's API is not a
+//! stable surface.
+//!
 //! Proc-macros for Confium plugin authors.
 //!
 //! Two macros reduce the per-plugin boilerplate that would otherwise be
