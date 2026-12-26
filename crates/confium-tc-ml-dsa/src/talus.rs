@@ -632,12 +632,12 @@ pub fn sign_one_round<P: MlDsaParams>(
     })
 }
 
-fn compute_mu(tr: &[u8; 64], message: &[u8], ctx: &[u8]) -> [u8; 64] {
+pub(crate) fn compute_mu(tr: &[u8; 64], message: &[u8], ctx: &[u8]) -> [u8; 64] {
     let ctx_len = u8::try_from(ctx.len()).expect("ctx length checked <= 255");
     shake256_64(&[tr, &[0x00], &[ctx_len], ctx, message])
 }
 
-fn mul_matrix_vec(a_hat: &[Vec<Poly>], v: &[Poly]) -> Vec<Poly> {
+pub(crate) fn mul_matrix_vec(a_hat: &[Vec<Poly>], v: &[Poly]) -> Vec<Poly> {
     let v_hat: Vec<Poly> = v.iter().map(ntt).collect();
     let mut out = Vec::with_capacity(a_hat.len());
     for row in a_hat {

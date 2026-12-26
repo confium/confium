@@ -20,6 +20,16 @@ rejection analysis, and the differences from published threshold
 Dilithium work. Do not use in production until the security review is
 complete.
 
+## Full-MPC research prototype (#628)
+
+`confium_tc_ml_dsa::mpc` evaluates FIPS 204 signing under Boolean MPC so
+that no participant ever sees `y`, `w`, `c·s2`, `c·t0`, `r0` or `Σ y_i`;
+only the public signature fields (`w1`, `h`, `z`) and one acceptance bit
+per attempt are opened. It is an in-process simulator (OS-seeded
+preprocessing, semi-honest shares) — see `docs/FULL-MPC-RESEARCH.md` for
+the protocol, cost model and staged plan, and `SECURITY.md` for the
+trust model.
+
 ## Verify without Confium
 
 Signatures are standard ML-DSA: verify with the RustCrypto `ml-dsa`

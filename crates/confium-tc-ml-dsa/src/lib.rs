@@ -33,6 +33,8 @@
 //! - [`inprocess`] — [`dealer_keygen`](inprocess::dealer_keygen) and
 //!   [`threshold_sign`](inprocess::threshold_sign) convenience drivers.
 //! - [`lagrange`] — Lagrange interpolation and Shamir helpers over Z_q.
+//! - [`mpc`] — full-MPC signing: secret-shared masks, `Decompose`, hint and
+//!   rejection predicates evaluated under Boolean MPC (`#628` research prototype).
 //!
 //! # Example
 //!
@@ -71,6 +73,7 @@ pub mod error;
 pub mod hash;
 pub mod inprocess;
 pub mod lagrange;
+pub mod mpc;
 pub mod params;
 pub mod poly;
 pub mod refresh;
