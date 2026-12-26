@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::crypto_zk` (feature `crypto-zk`); this crate's API is not a
+//! stable surface.
+//!
 //! Zero-knowledge proof systems and set-membership primitives.
 //!
 //! # Audit status

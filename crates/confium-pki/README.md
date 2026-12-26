@@ -1,5 +1,8 @@
 # confium-pki
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::pki` (feature `pki`); this crate's API is not a stable surface.
+
 X.509 cert, scoped delegation, CMS, and XMLDSig for Confium
 
 ## Hardware attestation

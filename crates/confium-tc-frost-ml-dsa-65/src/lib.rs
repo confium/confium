@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_frost_ml_dsa_65` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ML-DSA-65 (FIPS 204) — research scheme.
 //!
 //! This crate was a 91-line skeleton; it is now a thin façade over the

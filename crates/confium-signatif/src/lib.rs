@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::signatif` (feature `signatif`); this crate's API is not a
+//! stable surface.
+//!
 //! # confium-signatif
 //!
 //! Implementation of the SIGNATIF framework — Sealed Interoperable

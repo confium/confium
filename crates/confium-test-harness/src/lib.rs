@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::test_harness` (feature `testing`); this crate's API is not a
+//! stable surface.
+//!
 //! Test harness for Confium.
 //!
 //! Three responsibilities:

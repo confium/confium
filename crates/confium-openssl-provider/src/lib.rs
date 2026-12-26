@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::openssl_provider` (feature `adapters`); this crate's API is not a
+//! stable surface.
+//!
 //! OpenSSL 3.0 provider using Confium for signing.
 //!
 //! Allows OpenSSL applications (nginx, Apache, OpenSSH, etc.) to use

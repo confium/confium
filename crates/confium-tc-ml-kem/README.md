@@ -1,5 +1,8 @@
 # confium-tc-ml-kem
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_ml_kem` (feature `threshold`); this crate's API is not a stable surface.
+
 Threshold ML-KEM (FIPS 203) — dealer sharing of an existing decapsulation
 seed and T-of-N **controlled** decapsulation for ML-KEM-512, ML-KEM-768,
 and ML-KEM-1024.

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tls_signer` (feature `adapters`); this crate's API is not a
+//! stable surface.
+//!
 //! TLS 1.3 threshold integration for Confium: the signature callback
 //! half and the ML-KEM hybrid key exchange half.
 //!

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_frost_p256` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! FROST threshold signature over ECDSA P-256.
 //!
 //! Implements real Shamir secret sharing over the P-256 scalar field

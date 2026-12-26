@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::store` (feature `store`); this crate's API is not a
+//! stable surface.
+//!
 //! Confium Store: compartmentalized key/secret persistence.
 //!
 //! Two compartments per `(module_id, app_id)` pair:

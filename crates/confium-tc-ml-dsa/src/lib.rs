@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_ml_dsa` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ML-DSA (FIPS 204) for Confium — research crate.
 //!
 //! A parameterised implementation of dealer-based sharing and T-of-N

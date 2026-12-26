@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::mock_plugin` (feature `testing`); this crate's API is not a
+//! stable surface.
+//!
 //! Mock plugin built entirely with the `confium-api` SDK proc-macros.
 //!
 //! This is the proof-of-concept that the macro-generated FFI symbols

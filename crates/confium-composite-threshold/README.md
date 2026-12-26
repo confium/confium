@@ -1,5 +1,8 @@
 # confium-composite-threshold
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::composite_threshold` (feature `pki`); this crate's API is not a stable surface.
+
 RFC 9980 composite threshold signatures (ML-DSA-87+Ed448) — assemble, split, and verify threshold-generated component signatures for Confium
 
 Threshold-signs with both components of the OpenPGP v6 composite

@@ -1,5 +1,8 @@
 # confium-tc-ml-dsa
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_ml_dsa` (feature `research`); this crate's API is not a stable surface.
+
 Parameterised threshold ML-DSA (FIPS 204) for Confium — research implementation.
 
 One core implementation instantiates ML-DSA-44, ML-DSA-65 and ML-DSA-87.

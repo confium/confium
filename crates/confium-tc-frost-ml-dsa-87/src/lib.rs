@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_frost_ml_dsa_87` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ML-DSA-87 (FIPS 204) — research scheme.
 //!
 //! ML-DSA-87 is the **RNP release-key parameter set** (ML-DSA-87+Ed448,

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::verify_server` (feature `verify`); this crate's API is not a
+//! stable surface.
+//!
 //! Library surface for the HTTP verification service: exposes the
 //! handlers and the canonical router so integrators (and tests) can
 //! mount the same routes as the binary.

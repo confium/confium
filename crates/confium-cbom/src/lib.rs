@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::cbom` (feature `cbom`); this crate's API is not a
+//! stable surface.
+//!
 //! CBOM generation for Confium: a CycloneDX 1.6 Cryptography Bill of
 //! Materials scanner for Rust source trees.
 //!

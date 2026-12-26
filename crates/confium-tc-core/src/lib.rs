@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_core` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Confium threshold cryptography core — the minimal session interface.
 //!
 //! This crate provides the irreducible primitives that threshold scheme

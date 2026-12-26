@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::ceremony` (feature `ceremony`); this crate's API is not a
+//! stable surface.
+//!
 //! Auditable dealer ceremonies for Confium threshold schemes
 //! (issue #368).
 //!
