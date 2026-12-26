@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_keys` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Key lifecycle, HSM protection, and production hardening for threshold keys.
 
 #![forbid(unsafe_code)]

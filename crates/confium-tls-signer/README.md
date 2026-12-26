@@ -1,5 +1,8 @@
 # confium-tls-signer
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tls_signer` (feature `adapters`); this crate's API is not a stable surface.
+
 TLS 1.3 signature callback satisfying via Confium threshold, plus the
 ML-KEM hybrid key exchange groups of
 [draft-ietf-tls-ecdhe-mlkem](https://datatracker.ietf.org/doc/html/draft-ietf-tls-ecdhe-mlkem-05)

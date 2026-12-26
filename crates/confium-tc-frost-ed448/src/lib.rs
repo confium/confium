@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_frost_ed448` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! FROST threshold signature scheme over Ed448 (draft-irtf-cfrg-frost).
 //!
 //! A real cryptographic implementation of FROST, registered with the

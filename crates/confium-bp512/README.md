@@ -1,5 +1,8 @@
 # confium-bp512
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::bp512` (feature `threshold`); this crate's API is not a stable surface.
+
 `brainpoolP512r1` (RFC 5639 §3.7) prime-order elliptic curve, pure Rust,
 on the RustCrypto `elliptic-curve` stack.
 

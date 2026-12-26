@@ -43,6 +43,12 @@
 //! Workspace crates that are `publish = false` (`confium-verify-pqc`,
 //! `confium-conformance`, `confium-tc-mayo`) cannot be dependencies of a
 //! published crate, so they are not re-exported here.
+//!
+//! Migrating from a standalone `confium-*` crate: replace the crate dependency
+//! with `confium` and swap the crate name for the matching module path
+//! (e.g. `confium_tc_ml_kem::` → `confium::tc_ml_kem::`). Each internal
+//! crate's README and docs page carry its module path; the repository's
+//! `docs/migrations/standalone-crates-to-confium.mdx` has the full table.
 
 #![forbid(unsafe_code)]
 

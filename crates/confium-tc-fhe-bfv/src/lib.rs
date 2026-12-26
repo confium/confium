@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_fhe_bfv` (feature `research`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold BFV fully homomorphic encryption — research prototype (P3).
 //!
 //! Computation on encrypted data without decryption, plus threshold:

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::crypto_vss` (feature `crypto-vss`); this crate's API is not a
+//! stable surface.
+//!
 //! Verifiable secret sharing, Paillier, Schnorr, and NIZK primitives.
 //!
 //! Standalone cryptographic primitives with no dependency on the threshold

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::composite_threshold` (feature `pki`); this crate's API is not a
+//! stable surface.
+//!
 //! RFC 9980 composite threshold signatures — ML-DSA-87+Ed448 assembly
 //! for Confium.
 //!

@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::net_noise` (feature `net-noise`); this crate's API is not a
+//! stable surface.
+//!
 //! Noise_XX encrypted transport for Confium coordinator sessions.
 //!
 //! `noise://host:port` URLs address a peer reachable over TCP with a

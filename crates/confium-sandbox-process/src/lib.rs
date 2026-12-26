@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::sandbox_process` (feature `services`); this crate's API is not a
+//! stable surface.
+//!
 //! Confium out-of-process plugin sandbox.
 //!
 //! Each plugin runs in its own subprocess, communicating with the

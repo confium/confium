@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::hqc` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! HQC (FIPS 207) — the NIST alternate post-quantum KEM.
 //!
 //! HQC (Hamming Quasi-Cyclic) is the code-based KEM selected by NIST in

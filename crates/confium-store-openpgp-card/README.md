@@ -1,5 +1,8 @@
 # confium-store-openpgp-card
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::store_openpgp_card` (feature `store-openpgp-card`); this crate's API is not a stable surface.
+
 OpenPGP card backend (YubiKey, Nitrokey) for Confium store
 
 The optional `pcsc-backend` feature adds `PcscOpenpgpCardBackend`, a

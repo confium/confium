@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::api`; this crate's API is not a
+//! stable surface.
+//!
 //! Public Rust API and plugin SDK for Confium.
 //!
 //! This crate is the bottom of the dependency stack. Everyone (core, store,

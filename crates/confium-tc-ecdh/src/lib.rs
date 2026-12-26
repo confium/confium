@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_ecdh` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ECDH — dealer-based threshold Diffie-Hellman key
 //! agreement for Confium, over X25519, X448, P-256, P-384,
 //! brainpoolP512r1, and P-521 (each behind its feature; all by default).

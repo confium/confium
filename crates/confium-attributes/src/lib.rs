@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::attributes` (feature `pki`); this crate's API is not a
+//! stable surface.
+//!
 //! Attribute-based threshold party selection.
 //!
 //! Allows deployments to express predicates like:

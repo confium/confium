@@ -1,5 +1,8 @@
 # confium-hqc
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::hqc` (feature `threshold`); this crate's API is not a stable surface.
+
 HQC (FIPS 207) post-quantum KEM support — the standard parameter sets
 HQC-128, HQC-192 and HQC-256.
 

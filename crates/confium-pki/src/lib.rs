@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::pki` (feature `pki`); this crate's API is not a
+//! stable surface.
+//!
 //! X.509 cert + scoped delegation + CMS + XMLDSig for Confium.
 //!
 //! Four tightly-coupled PKI concerns:

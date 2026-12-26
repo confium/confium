@@ -1,3 +1,7 @@
+//! **Internal implementation crate of [`confium`](https://docs.rs/confium):** depend
+//! on `confium` and use `confium::tc_ml_kem` (feature `threshold`); this crate's API is not a
+//! stable surface.
+//!
 //! Threshold ML-KEM (FIPS 203) — dealer sharing and T-of-N
 //! **controlled** decapsulation for Confium. Research crate.
 //!

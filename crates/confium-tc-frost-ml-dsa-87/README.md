@@ -1,5 +1,8 @@
 # confium-tc-frost-ml-dsa-87
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_frost_ml_dsa_87` (feature `research`); this crate's API is not a stable surface.
+
 Threshold ML-DSA-87 (FIPS 204, NIST category 5) for Confium — research
 façade over `confium-tc-ml-dsa`.
 

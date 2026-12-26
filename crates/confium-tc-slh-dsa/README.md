@@ -1,5 +1,8 @@
 # confium-tc-slh-dsa
 
+> **Internal crate.** Implementation detail of the [`confium`](https://crates.io/crates/confium) package.
+> Depend on `confium` instead and use `confium::tc_slh_dsa` (feature `research`); this crate's API is not a stable surface.
+
 Threshold SLH-DSA (FIPS 205) **research prototype** — dealer sharing of
 an existing signing seed and T-of-N **controlled** signing for all
 twelve FIPS 205 parameter sets (SHAKE and SHA2 families, 128/192/256
