@@ -18,6 +18,9 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
 | TALUS ML-DSA-44 | FIPS 204 | 1 | 2420 B | 344 ms | dealer-less DKG + computation (1-round TALUS) |
 | TALUS ML-DSA-65 | FIPS 204 | 1 | 3309 B | 295 ms | dealer-less DKG + computation (1-round TALUS) |
 | TALUS ML-DSA-87 | FIPS 204 | 1 | 4627 B | 444 ms | dealer-less DKG + computation (1-round TALUS) |
+| Full-MPC ML-DSA-44 (research) | FIPS 204 | 28,318 | 2420 B | 211 ms | computation (full-MPC research prototype #628; in-process simulator, semi-honest) |
+| Full-MPC ML-DSA-65 (research) | FIPS 204 | 38,441 | 3309 B | 550 ms | computation (full-MPC research prototype #628; in-process simulator, semi-honest) |
+| Full-MPC ML-DSA-87 (research) | FIPS 204 | 51,448 | 4627 B | 229 ms | computation (full-MPC research prototype #628; in-process simulator, semi-honest) |
 | MPC-FO ML-KEM-512 | FIPS 203 | 24 | 32 B | 446 ms | dealer-less DKG + computation (MPC-over-FO) |
 | MPC-FO ML-KEM-768 | FIPS 203 | 24 | 32 B | 309 ms | dealer-less DKG + computation (MPC-over-FO) |
 | MPC-FO ML-KEM-1024 | FIPS 203 | 24 | 32 B | 525 ms | dealer-less DKG + computation (MPC-over-FO) |
@@ -32,7 +35,15 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
 ## Reading the columns
 
 - **Online rounds** — protocol rounds the signing / decapsulation step
-  performs, excluding offline preprocessing. TALUS is one-round.
+  performs, excluding offline preprocessing. TALUS is one-round. For the
+  full-MPC ML-DSA research prototype the figure is the number of 64-lane
+  Beaver AND-gate rounds per attempt (unbatched: one gate = one round);
+  the predicate is evaluated over ~16-32 chunks of 64 coefficients, so the
+  real network protocol would batch these. Its latency covers the whole
+  in-process signing call (preparation of the daBits/triples from the OS
+  RNG plus every rejection attempt), not only a single online exchange, and
+  it evaluates FIPS 204 rejection sampling without exposing `y`, `w`,
+  `c·s2`, `c·t0` or `r0` to any participant.
 - **Artifact** — the size of the standard wire artifact produced: the
   signature, the ML-KEM shared secret, the SPDZ digest, or the PRF
   output.
