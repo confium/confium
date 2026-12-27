@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
+
 ### Added
 
 - P-521 threshold ECDH; threshold hybrid KEM for every instance ([#531](https://github.com/confium/confium/pull/531)) by @[object]

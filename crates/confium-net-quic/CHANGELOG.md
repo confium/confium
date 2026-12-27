@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
+
+### Other
+
 - Enforce unsafe_code lints, exclude attic from packaging, add CodeQL by @[object]
 
 ### Fixed
