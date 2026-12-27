@@ -123,8 +123,7 @@ fn eval_full_mpc<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
     let ssk = ml_dsa::SigningKey::<P>::from_seed(&[7u8; 32].into());
     #[allow(deprecated)]
     let expanded = ssk.expanded_key().to_expanded().to_vec();
-    let dealt =
-        confium_tc_ml_dsa::inprocess::dealer_keygen::<P>(&expanded, 2, 3).expect("dealer");
+    let dealt = confium_tc_ml_dsa::inprocess::dealer_keygen::<P>(&expanded, 2, 3).expect("dealer");
     let blobs: Vec<&[u8]> = dealt.shares[..2].iter().map(Vec::as_slice).collect();
     let keys = mpc::MpcKeyShare::from_share_blobs::<P>(&blobs).expect("additive shares");
 
@@ -141,8 +140,7 @@ fn eval_full_mpc<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
     EvalRow {
         scheme: label,
         standard: "FIPS 204",
-        trust_grade:
-            "computation (full-MPC research prototype; unbatched AND rounds/attempt; in-process, semi-honest)",
+        trust_grade: "computation (full-MPC research prototype; unbatched AND rounds/attempt; in-process, semi-honest)",
         online_rounds: u32::try_from(out.triples / out.attempts as usize).expect("fits u32"),
         artifact_bytes: out.signature.len(),
         elapsed_ms,
