@@ -258,6 +258,35 @@ The `ml-dsa` crate's own signing path is upstream and out of scope, so
 the threshold layer as a whole is still unsuitable wherever a local
 timing adversary can observe signing.
 
+### The `mpc` (full-MPC) prototype
+
+The Boolean-MPC layer (`src/mpc`) has a different shape from the
+masked-aggregation protocol, and its timing posture follows from the
+share representation rather than from branch-free scalar code:
+
+- Every gate operates on **uniformly random shares** (XOR-shared bit
+  planes in 64-lane words, additive shares mod `q`) or on public
+  constants, so a party's local view of any intermediate is
+  statistically independent of the secret — including the bit-sliced
+  `Decompose`, norm and hint circuits, whose widths and chunk counts
+  are public functions of the parameter set.
+- Control flow depends only on public data: roster size, parameter-set
+  widths, the pool refill policy (`REFILL_TRIPLES`), and the retry loop,
+  which branches on the **public acceptance bit** that the protocol
+  opens by design.
+- Openings (XOR-sums) are limited to the masked daBit `e` values, the
+  Beaver `d`/`e` values, and the protocol's public outputs (`w1`, the
+  hint, `z`, the acceptance bit). Nothing else is reconstructed.
+- Party-local NTT and matrix products run on shares with public
+  twiddles; they call the branch-free scalar helpers documented above.
+
+Remaining gaps (tracked in #667): the simulator holds all shares in one
+process, so no cross-process timing boundary has been exercised; there
+has been no hardened pass over the opened-value paths (for example a
+`subtle`-based comparison on the acceptance bit) or over intermediate
+`Vec` zeroization beyond `Drop`; and the `ml-dsa` crate's signing path
+remains out of scope. Do not describe the prototype as constant-time.
+
 ## Differences from published threshold Dilithium constructions
 
 The reference construction for threshold lattice signatures with a
