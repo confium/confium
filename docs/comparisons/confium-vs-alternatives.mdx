@@ -63,6 +63,34 @@ tss-lib's algorithms are a subset of Confium's (we ship GG18 too).
 - **Use Torus if**: you want a hosted key-management service; you're building a Web3 wallet; you want social-login-based key recovery
 - **Use Confium if**: you want self-hosted; you need enterprise PKI features; you want transparency / audit-trail alongside keys
 
+## Post-quantum threshold coverage and measured cost
+
+None of the alternatives above ships a threshold **post-quantum** signature
+or KEM today: their public surfaces are threshold ECDSA / EdDSA / BLS over
+classical curves. Confium's threshold PQC suite is implemented end to end
+and measured by the NIST MPTS evaluation suite
+(`crates/confium-it/tests/mpts_pqc_evaluation.rs`): every row below is
+produced by that harness, which also verifies each artifact with an
+unmodified standard verifier (FIPS 204/203/205, RFC 8032, FIPS 186-5).
+
+| Scheme family | Standard | Online rounds | Trust grade |
+|---|---|---:|---|
+| TALUS threshold ML-DSA-44 / 65 / 87 | FIPS 204 | 1 | dealer-less DKG + computation (one-round online) |
+| Full-MPC threshold ML-DSA (research) | FIPS 204 | ~28k–51k unbatched AND rounds per attempt | computation (in-process simulator, semi-honest) |
+| MPC-over-FO threshold ML-KEM-512 / 768 / 1024 | FIPS 203 | 24 | dealer-less DKG + computation |
+| SLH-DSA-SHAKE-128f MPC-PRF_msg | FIPS 205 | 24 | computation (PRAWNS/Aker Boolean-MPC PRF) |
+| Threshold MAYO-1 | NIST Round 3 | 4 | computation (GF(16) Beaver solve) |
+| SPDZ GF(2^64) Keccak | FIPS 202 / SPDZ | 25 | active malicious security (2^-64 soundness) |
+| FROST Ed448, CMP20 ECDSA (classical baselines) | RFC 8032 / FIPS 186-5 | 2 / 4 | DKG + computation |
+
+Latencies, artifact sizes and the per-parameter-set rows are in the
+[threshold cost table](../threshold/reference/cost-table.mdx); compare the
+**trust grade** first (control-grade combiners that reconstruct at the
+coordinator are not the same product as computation-grade MPC, and neither
+is actively secure SPDZ), then rounds, then latency — latency is only
+comparable within one profile and machine, which is why the harness is
+published instead of a headline number.
+
 ## When to pick what
 
 | You want... | Pick |
