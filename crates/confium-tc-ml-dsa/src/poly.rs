@@ -699,3 +699,68 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    /// The two FIPS 204 moduli: `2γ2 = (q−1)/44` (ML-DSA-44) and
+    /// `(q−1)/16` (ML-DSA-65 / ML-DSA-87).
+    fn two_gamma2() -> u32 {
+        let m: u32 = kani::any();
+        kani::assume(m == 190_464 || m == 523_776);
+        m
+    }
+
+    /// `decompose_m` round-trips for every `r ∈ [0, q)`: `r = 2γ2·r1 + r0
+    /// (mod q)`, `0 ≤ r1 < (q−1)/(2γ2)` and `|r0| ≤ γ2`, including the
+    /// `q − 1` edge case.
+    #[kani::proof]
+    fn decompose_m_round_trips_and_bounds() {
+        let r: u32 = kani::any();
+        kani::assume(r < Q);
+        let two_gamma2 = two_gamma2();
+        let (r1, r0) = decompose_m(r, two_gamma2);
+        assert!(r1 < (Q - 1) / two_gamma2);
+        assert!(centered_abs(r0) <= two_gamma2 / 2);
+        assert_eq!(add(mul(r1, two_gamma2), r0), r);
+        if r == Q - 1 {
+            assert_eq!(r1, 0);
+            assert_eq!(r0, Q - 1);
+        }
+    }
+
+    /// `mod_pm_m` returns a representative congruent to `x` mod `m` lying in
+    /// `(−m/2, m/2]`.
+    #[kani::proof]
+    fn mod_pm_m_is_centered_and_congruent() {
+        let x: u32 = kani::any();
+        kani::assume(x < Q);
+        let two_gamma2 = two_gamma2();
+        let r0 = mod_pm_m(x, two_gamma2);
+        assert!(centered_abs(r0) <= two_gamma2 / 2);
+        assert_eq!(ct_divrem(sub(x, r0), two_gamma2).1, 0);
+    }
+
+    /// The FIPS 204 hint lemma the verifier and the threshold combine rely
+    /// on: when `|LowBits(r)| < γ2 − β` and `|z| ≤ γ2 − β`,
+    /// `UseHint(MakeHint(z, r), r) = HighBits(r + z)`.
+    #[kani::proof]
+    fn use_hint_m_undoes_make_hint_m_under_bounds() {
+        let r: u32 = kani::any();
+        let z: u32 = kani::any();
+        kani::assume(r < Q);
+        kani::assume(z < Q);
+        let two_gamma2 = two_gamma2();
+        let beta: u32 = if two_gamma2 == 190_464 { 78 } else { 120 };
+        let bound = two_gamma2 / 2 - beta;
+        let (_, r0) = decompose_m(r, two_gamma2);
+        kani::assume(centered_abs(r0) < bound);
+        kani::assume(centered_abs(z) <= bound);
+        let hint = make_hint_m(z, r, two_gamma2);
+        assert_eq!(
+            use_hint_m(hint, r, two_gamma2),
+            decompose_m(add(r, z), two_gamma2).0
+        );
+    }
+}
