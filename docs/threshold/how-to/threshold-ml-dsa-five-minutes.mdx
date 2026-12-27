@@ -1,0 +1,135 @@
+---
+title: Threshold ML-DSA in five minutes
+description: Dealer-share a FIPS 204 ML-DSA key to T-of-N parties, threshold-sign a message, and verify the standard signature — in Rust, Python, Node or Ruby.
+product: threshold
+audience: developer, security-engineer, devsecops
+---
+
+# Threshold ML-DSA in five minutes
+
+This guide takes an ML-DSA-65 signing key, splits it T-of-N with a dealer,
+signs a message with any T shares, and verifies the result with an
+**unmodified FIPS 204 verifier**. The signature bytes are standard ML-DSA —
+anything that verifies ML-DSA-65 (RustCrypto `ml-dsa`, OpenSSL 3.5+, Botan
+3.14.1) accepts it.
+
+The threshold ML-DSA scheme is a **research** surface: in Rust it lives
+behind the `research` feature (`confium::tc_ml_dsa`), and in Python behind
+the `threshold-pqc` Cargo feature of the wheel. Read
+[`SECURITY.md`](https://github.com/confium/confium/blob/main/crates/confium-tc-ml-dsa/SECURITY.md)
+before relying on it — it documents the trust model and the current
+limitation of the masked-aggregation protocol.
+
+## Rust
+
+`Cargo.toml`:
+
+```toml
+[dependencies]
+confium = { version = "0.10", features = ["research"] }
+ml-dsa = "0.1"
+```
+
+```rust
+use confium::tc_ml_dsa;
+use ml_dsa::{MlDsa65, Signature, SigningKey, VerifyingKey};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // 1. Start from an existing ML-DSA-65 key (a fresh one here).
+    let ssk = SigningKey::<MlDsa65>::from_seed(&[7u8; 32].into());
+    #[allow(deprecated)]
+    let expanded = ssk.expanded_key().to_expanded().to_vec();
+
+    // 2. Dealer-split it 2-of-3: one share blob per party.
+    let dealt = tc_ml_dsa::inprocess::dealer_keygen::<MlDsa65>(&expanded, 2, 3)?;
+    drop(expanded); // the dealer zeroizes its copies; zeroize yours too
+
+    // 3. Any 2 of the 3 shares produce a standard FIPS 204 signature.
+    let msg = b"release artifact digest";
+    let signature = tc_ml_dsa::inprocess::threshold_sign::<MlDsa65>(&dealt.shares[..2], 2, msg)?;
+
+    // 4. Verify with the unmodified verifier under the original public key.
+    let pk: ml_dsa::EncodedVerifyingKey<MlDsa65> = dealt.public_key.as_slice().try_into()?;
+    let vk = VerifyingKey::<MlDsa65>::decode(&pk);
+    let sig: ml_dsa::EncodedSignature<MlDsa65> = signature.as_slice().try_into()?;
+    let sig = Signature::<MlDsa65>::decode(&sig).expect("valid signature encoding");
+    assert!(vk.verify_with_context(msg, &[], &sig));
+    println!("verified {} byte signature", signature.len());
+    Ok(())
+}
+```
+
+This exact flow is executed by the crate's
+[`tests/threshold_signing.rs`](https://github.com/confium/confium/blob/main/crates/confium-tc-ml-dsa/tests/threshold_signing.rs)
+for ML-DSA-44, ML-DSA-65 and ML-DSA-87.
+
+## Python
+
+```sh
+pip install confium
+```
+
+```python
+import confium
+
+kp = confium.tc_pqc.MlDsa.generate_key("ML-DSA-65")
+dealt = confium.tc_pqc.MlDsa.dealer_keygen(kp["expanded_key"], 2, 3, "ML-DSA-65")
+
+msg = b"release artifact digest"
+signature = confium.tc_pqc.MlDsa.threshold_sign(dealt["shares"][:2], 2, msg, "ML-DSA-65")
+
+assert confium.tc_pqc.MlDsa.verify(dealt["public_key"], msg, signature, "ML-DSA-65")
+print(f"verified {len(signature)} byte signature")
+```
+
+`confium.tc_pqc` is present when the wheel was built with the
+`threshold-pqc` feature (the published wheels are). See
+[`tests/test_tc_pqc.py`](https://github.com/confium/confium/blob/main/crates/confium-python/tests/test_tc_pqc.py).
+
+## Node.js
+
+```sh
+npm install @confium/confium
+```
+
+```js
+const { MlDsa } = require("@confium/confium");
+
+const kp = MlDsa.generateKey("ML-DSA-65");
+const dealt = MlDsa.dealerKeygen(kp.expandedKey, 2, 3, "ML-DSA-65");
+
+const msg = Buffer.from("release artifact digest");
+const signature = MlDsa.thresholdSign(dealt.shares.slice(0, 2), 2, msg, "ML-DSA-65");
+
+if (!MlDsa.verify(dealt.publicKey, msg, signature, "ML-DSA-65")) {
+  throw new Error("signature did not verify");
+}
+console.log(`verified ${signature.length} byte signature`);
+```
+
+## Ruby
+
+The `confium` gem currently exposes ML-DSA **verification**; threshold key
+generation and signing in Ruby are still catching up with Rust/Python/Node.
+
+```ruby
+require "confium"
+
+ok = Confium::TC::MlDsa.verify(public_key, message, signature, "ML-DSA-65")
+```
+
+For threshold signing from Ruby today, call the Rust, Python or Node path
+and verify the resulting standard signature with `Confium::TC::MlDsa.verify`.
+
+## What happens inside
+
+`dealer_keygen` shares `s1`, `s2` and `t0` coefficient-wise over `Z_q` with
+a degree-(T−1) Shamir polynomial per coefficient and emits one share blob
+per party plus per-party commitments. `threshold_sign` runs the masked
+T-of-N aggregation and returns standard FIPS 204 bytes; the public key is
+the unchanged ML-DSA public key of the original signing key.
+
+Next: [the threshold cost table](../reference/cost-table.mdx) for the
+latency/round numbers, and the
+[migration guide](../../migrations/standalone-crates-to-confium.mdx) if
+you are moving from a standalone `confium-tc-ml-dsa` dependency.
