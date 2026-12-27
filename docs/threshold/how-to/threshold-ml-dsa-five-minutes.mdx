@@ -9,7 +9,8 @@ audience: developer, security-engineer, devsecops
 
 This guide takes an ML-DSA-65 signing key, splits it T-of-N with a dealer,
 signs a message with any T shares, and verifies the result with an
-**unmodified FIPS 204 verifier**. The signature bytes are standard ML-DSA —
+**unmodified FIPS 204 verifier** — from the shell, or in Rust, Python,
+Node or Ruby. The signature bytes are standard ML-DSA —
 anything that verifies ML-DSA-65 (RustCrypto `ml-dsa`, OpenSSL 3.5+, Botan
 3.14.1) accepts it.
 
@@ -120,6 +121,34 @@ ok = Confium::TC::MlDsa.verify(public_key, message, signature, "ML-DSA-65")
 
 For threshold signing from Ruby today, call the Rust, Python or Node path
 and verify the resulting standard signature with `Confium::TC::MlDsa.verify`.
+
+## From the shell
+
+The `confium` CLI runs the same ceremony without writing code:
+
+```sh
+# Which profiles this binary supports (pqc-128/192/256 are ML-DSA-44/65/87).
+confium threshold profiles
+
+# 1. Dealer-split a fresh ML-DSA-65 key 2-of-3 into a JSON share envelope.
+confium threshold keygen --profile pqc-192 --threshold 2 --parties 3 --out shares.json
+
+# 2. Sign with the envelope's shares (the envelope carries the threshold);
+#    --message is hex.
+msg=$(printf 'release artifact digest' | xxd -p -c 4096)
+confium threshold profile-sign --profile pqc-192 --shares shares.json \
+  --message "$msg" --out signature.hex
+
+# 3. Verify with the joint public key from the envelope (hex).
+pk=$(python3 -c 'import json; print(json.load(open("shares.json"))["public_key"])')
+confium threshold verify --profile pqc-192 --public-key "$pk" --message "$msg" \
+  --signature "$(cat signature.hex)"
+```
+
+Every step prints hex; the signature is the standard FIPS 204 encoding,
+so `threshold verify` (or any ML-DSA-65 verifier) accepts it.
+`confium threshold doctor` explains which profiles are usable in a given
+build.
 
 ## What happens inside
 
