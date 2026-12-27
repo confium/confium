@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.23 by @[object]
+- Fix typos and rustdoc links in the full-MPC prototype by @[object]
+- Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
+
+### Added
+
+- Full-MPC threshold ML-DSA research prototype ([#628](https://github.com/confium/confium/pull/628)) by @[object]
+
+### Other
+
 - Fix typos and rustdoc links in the full-MPC prototype by @[object]
 - Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
 

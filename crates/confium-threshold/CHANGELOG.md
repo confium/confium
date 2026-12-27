@@ -9,6 +9,11 @@ For cross-product changes, see the workspace CHANGELOG at <https://github.com/co
 
 ### Other
 
+- Release v0.10.23 by @[object]
+- Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
+
+### Other
+
 - Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
 
 ### Other
