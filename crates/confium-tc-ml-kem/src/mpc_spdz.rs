@@ -2,9 +2,10 @@
 //! `Keccak-f[1600]` and FO-transform openings (issue #489).
 //!
 //! The generic authenticated-lane layer ([`SpdzContext`], [`AuthLane`],
-//! [`AuthLaneBeaverShare`], [`ActiveFaultInjection`], [`gf2_64_mul`]) lives in
-//! `confium_tc::boolean_mpc::spdz` and is re-exported here; this module adds
-//! the `Keccak-f[1600]` and SHA3-512-over-MPC specialisations.
+//! [`AuthLaneBeaverShare`], [`ActiveFaultInjection`], [`gf2_64_mul`]) and the
+//! authenticated `Keccak-f[1600]` permutation live in
+//! `confium_tc::boolean_mpc::{spdz, spdz_keccak}` and are re-exported here;
+//! this module keeps the SHA3-512-over-MPC specialisation.
 //!
 //! Upgrades [`crate::mpc_keccak`] from semi-honest online security to
 //! **active malicious security with abort** (`2^{-64}` soundness error):
@@ -22,118 +23,29 @@
 //!   Fiat-Shamir MAC check ([`SpdzContext::verify_mac_batch`]): any active
 //!   single-bit corruption of ANY opened Beaver value anywhere in the circuit
 //!   fails with probability `>= 1 - 2^{-64}` and aborts with
-//!   [`Error::MalformedShare`].
+//!   [`crate::Error::MalformedShare`].
 
 use zeroize::Zeroize;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 pub use confium_tc::boolean_mpc::spdz::{
     ActiveFaultInjection, AuthLane, AuthLaneBeaverShare, SpdzContext, gf2_64_mul,
 };
 
-/// Keccak-f[1600] round constants (FIPS 202 §3.2.5).
-const RC: [u64; 24] = [
-    0x0000_0000_0000_0001,
-    0x0000_0000_0000_8082,
-    0x8000_0000_0000_808A,
-    0x8000_0000_8000_8000,
-    0x0000_0000_0000_808B,
-    0x0000_0000_8000_0001,
-    0x8000_0000_8000_8081,
-    0x8000_0000_0000_8009,
-    0x0000_0000_0000_008A,
-    0x0000_0000_0000_0088,
-    0x0000_0000_8000_8009,
-    0x0000_0000_8000_000A,
-    0x0000_0000_8000_808B,
-    0x8000_0000_0000_008B,
-    0x8000_0000_0000_8089,
-    0x8000_0000_0000_8003,
-    0x8000_0000_0000_8002,
-    0x8000_0000_0000_0080,
-    0x0000_0000_0000_800A,
-    0x8000_0000_8000_000A,
-    0x8000_0000_8000_8081,
-    0x8000_0000_0000_8080,
-    0x0000_0000_8000_0001,
-    0x8000_0000_8000_8008,
-];
-
-/// Keccak-f[1600] rotation offsets indexed by `x + 5 * y`.
-const RHO: [u32; 25] = [
-    0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14,
-];
-
 /// Evaluate `Keccak-f[1600]` with full TinyOT/SPDZ `GF(2^64)` MAC
 /// authentication (`600` authenticated lane Beaver triples, 24 online rounds).
+///
+/// Delegates to the shared `confium-tc-core` permutation
+/// (`confium_tc::boolean_mpc::spdz_keccak::keccak_f1600`).
 ///
 /// # Errors
 ///
 /// Propagates errors from [`SpdzContext::and_auth_lanes`].
 pub fn mpc_spdz_keccak_f1600(states: &mut [[AuthLane; 25]], ctx: &mut SpdzContext) -> Result<()> {
-    let n = states.len();
-    if n != ctx.party_count() {
-        return Err(Error::RosterConfig("SPDZ state party count mismatch"));
-    }
-
-    let mut b_states = vec![[AuthLane::default(); 25]; n];
-    let mut lhs = vec![vec![AuthLane::default(); 25]; n];
-    let mut rhs = vec![vec![AuthLane::default(); 25]; n];
-
-    for &rc in &RC {
-        for p in 0..n {
-            let a = &states[p];
-            let mut c = [AuthLane::default(); 5];
-            for x in 0..5 {
-                c[x] = a[x]
-                    .xor(&a[x + 5])
-                    .xor(&a[x + 10])
-                    .xor(&a[x + 15])
-                    .xor(&a[x + 20]);
-            }
-            let mut d = [AuthLane::default(); 5];
-            for x in 0..5 {
-                d[x] = c[(x + 4) % 5].xor(&c[(x + 1) % 5].rotate_left(1));
-            }
-            let b = &mut b_states[p];
-            for y in 0..5 {
-                for (x, dx) in d.iter().enumerate() {
-                    let idx = x + 5 * y;
-                    let after_theta = a[idx].xor(dx);
-                    let pi_x = y;
-                    let pi_y = (2 * x + 3 * y) % 5;
-                    b[pi_x + 5 * pi_y] = after_theta.rotate_left(RHO[idx]);
-                }
-            }
-            // Chi inputs: lhs = ~B[x+1, y] (XOR public u64::MAX), rhs = B[x+2, y].
-            for y in 0..5 {
-                for x in 0..5 {
-                    let idx = x + 5 * y;
-                    let b1 = b[((x + 1) % 5) + 5 * y];
-                    let b2 = b[((x + 2) % 5) + 5 * y];
-                    lhs[p][idx] = ctx.xor_public(&b1, p, u64::MAX);
-                    rhs[p][idx] = b2;
-                }
-            }
-        }
-
-        let prod = ctx.and_auth_lanes(&lhs, &rhs)?;
-
-        for p in 0..n {
-            for idx in 0..25 {
-                states[p][idx] = b_states[p][idx].xor(&prod[p][idx]);
-            }
-            states[p][0] = ctx.xor_public(&states[p][0], p, rc);
-        }
-    }
-
-    for st in &mut b_states {
-        for lane in st {
-            lane.zeroize();
-        }
-    }
-    Ok(())
+    Ok(confium_tc::boolean_mpc::spdz_keccak::keccak_f1600(
+        states, ctx,
+    )?)
 }
 
 /// Evaluate authenticated Boolean-MPC `SHA3-512` over secret-shared 64-byte
@@ -143,7 +55,7 @@ pub fn mpc_spdz_keccak_f1600(states: &mut [[AuthLane; 25]], ctx: &mut SpdzContex
 ///
 /// # Errors
 ///
-/// Returns [`Error::MalformedShare`] if active tampering is detected.
+/// Returns [`crate::Error::MalformedShare`] if active tampering is detected.
 pub fn mpc_spdz_sha3_512_verified(
     secret_input_64: &[u8; 64],
     ctx: &mut SpdzContext,
@@ -186,6 +98,7 @@ pub fn mpc_spdz_sha3_512_verified(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::Error;
     use sha3::{Digest as _, Sha3_512};
 
     #[test]
