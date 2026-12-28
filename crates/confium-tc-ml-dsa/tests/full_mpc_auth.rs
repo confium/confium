@@ -77,8 +77,10 @@ fn full_mpc_authenticated_cost_matches_semi_honest_profile() {
     let auth = sign_authenticated::<MlDsa44>(&keys, b"cost", &[]).expect("authenticated sign");
     assert_eq!(auth.parties, 2);
     // Rejection sampling makes the attempt counts random, so compare the
-    // per-attempt costs: both backends run the identical circuit and the
-    // authenticated backend must not consume extra triples or daBits.
+    // per-attempt costs. For 2 parties the Boolean gate count is identical
+    // (the daBit-based A2B uses the same adder/subtract/mux gates as the
+    // sequential mod-q reduction), so the authenticated backend must not
+    // consume extra Boolean triples.
     assert_eq!(
         auth.triples * semi.attempts as usize,
         semi.triples * auth.attempts as usize,
@@ -88,13 +90,15 @@ fn full_mpc_authenticated_cost_matches_semi_honest_profile() {
         semi.triples,
         semi.attempts
     );
+    // Authenticated daBits per attempt (ML-DSA-44, k = l = 4, N = 256):
+    //   mask sampling: l·N·z_bits = 18,432
+    //   four A2B conversions (k + k + k + l polys): (3·4 + 4)·N·22 = 90,112
+    //   total: 108,544 per attempt
     assert_eq!(
-        auth.dabits * semi.attempts as usize,
-        semi.dabits * auth.attempts as usize,
-        "per-attempt daBits: {} / {} vs {} / {}",
         auth.dabits,
-        auth.attempts,
-        semi.dabits,
-        semi.attempts
+        auth.attempts as usize * 108_544,
+        "authenticated daBits per attempt: {} / {}",
+        auth.dabits,
+        auth.attempts
     );
 }

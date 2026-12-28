@@ -39,7 +39,8 @@
 //! - [`lagrange`] — Lagrange interpolation and Shamir helpers over Z_q.
 //! - [`mpc`] — full-MPC signing: secret-shared masks, `Decompose`, hint and
 //!   rejection predicates evaluated under Boolean MPC (`#628` research
-//!   prototype; `mpc::sign_authenticated` adds SPDZ `GF(2^64)` MACs).
+//!   prototype; `mpc::sign_authenticated` adds SPDZ `GF(2^64)` Boolean MACs
+//!   and SPDZ `Z_q` arithmetic MACs with authenticated daBits).
 //!
 //! # Example
 //!

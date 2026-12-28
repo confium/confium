@@ -1,0 +1,519 @@
+//! Authenticated `Z_q` additive-share layer for the full-MPC ML-DSA signer
+//! (#663).
+//!
+//! The Boolean-MPC circuits run on the SPDZ `GF(2^64)` authenticated-lane
+//! backend ([`SpdzContext`]). The additive `Z_q` shares (mask shares, the key
+//! shares, the linear `z`/`r`/`u` share arithmetic and `w = A·y`) are
+//! authenticated with the additive MAC layer in
+//! [`confium_tc::boolean_mpc::zq_spdz`] ([`ZqContext`]):
+//!
+//! - [`AuthPolyVec`] is an authenticated additive sharing of a polynomial
+//!   vector (`Σ val = x`, `Σ mac = α_q · x` mod `q`); linear maps, sums, and
+//!   public constants preserve the MAC.
+//! - **Authenticated daBits / A2B link.** [`a2b_polys_auth`] converts an
+//!   authenticated additive sharing into the 23-bit bit-sliced Boolean SPDZ
+//!   representation using authenticated daBits ([`fresh_auth_dabits`]): a
+//!   random 22-bit mask `r` is shared in both domains, `c = x − r` is opened
+//!   and MAC-checked, and the Boolean sharing of `x` is computed by an
+//!   authenticated bit-sliced adder (`[r]_B + public c mod q`). Any active
+//!   corruption of an arithmetic share fails the `Z_q` MAC check with
+//!   probability `>= 1 − 1/q` (abort), and the resulting Boolean shares are
+//!   consistent with the authenticated arithmetic value.
+//! - [`sample_mask_shares_auth`] builds the exact FIPS 204 mask `y` from
+//!   authenticated daBit batches (`y = γ1 − a`, `a` uniform in `[0, 2^18)`).
+//! - [`open_auth_polyvec`] opens the final `z` polynomial vector and MAC
+//!   checks it before the signature is assembled.
+
+use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
+use confium_tc::boolean_mpc::zq_spdz::{ZqAuth, ZqContext};
+
+use crate::error::{Error, Result};
+use crate::mpc::circuit::{Q_BITS, SlicedBits, mpc_add, mpc_mux, mpc_sub_const, zero_sliced};
+use crate::mpc::decompose::CHUNKS_PER_POLY;
+use crate::params::Params;
+use crate::poly::{N, Poly, Q, add, mul, neg, sub};
+
+/// Bits of the random mask used in the daBit-based A2B. `2^22 < q`, so the
+/// mask integer does not wrap modulo `q` and a single conditional
+/// subtraction reduces `r + c` into `[0, q)`.
+const A2B_MASK_BITS: usize = 22;
+
+/// An authenticated additive sharing over `Z_q` of a polynomial vector:
+/// `val[party][poly][coeff]` is party `party`'s additive share and
+/// `mac[party][poly][coeff]` its MAC share; `Σ_p mac_p = α_q · Σ_p val_p`.
+#[derive(Clone)]
+pub(crate) struct AuthPolyVec {
+    pub(crate) val: Vec<Vec<Poly>>,
+    pub(crate) mac: Vec<Vec<Poly>>,
+}
+
+impl AuthPolyVec {
+    /// All-zero authenticated sharing for `n_parties` parties and `polys`
+    /// polynomials.
+    pub(crate) fn zeros(n_parties: usize, polys: usize) -> Self {
+        Self {
+            val: vec![vec![[0u32; N]; polys]; n_parties],
+            mac: vec![vec![[0u32; N]; polys]; n_parties],
+        }
+    }
+
+    pub(crate) fn party_count(&self) -> usize {
+        self.val.len()
+    }
+
+    pub(crate) fn poly_count(&self) -> usize {
+        self.val.first().map_or(0, Vec::len)
+    }
+
+    /// Element-wise addition of two authenticated sharings.
+    pub(crate) fn add(&self, other: &Self) -> Self {
+        self.zip_map(other, add)
+    }
+
+    /// Element-wise subtraction of two authenticated sharings.
+    pub(crate) fn sub(&self, other: &Self) -> Self {
+        self.zip_map(other, sub)
+    }
+
+    fn zip_map(&self, other: &Self, f: impl Fn(u32, u32) -> u32) -> Self {
+        let map_side = |a: &Vec<Vec<Poly>>, b: &Vec<Vec<Poly>>| -> Vec<Vec<Poly>> {
+            a.iter()
+                .zip(b)
+                .map(|(pa, pb)| {
+                    pa.iter()
+                        .zip(pb)
+                        .map(|(x, y)| {
+                            let mut out = [0u32; N];
+                            for (o, (&xi, &yi)) in out.iter_mut().zip(x.iter().zip(y.iter())) {
+                                *o = f(xi, yi);
+                            }
+                            out
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        Self {
+            val: map_side(&self.val, &other.val),
+            mac: map_side(&self.mac, &other.mac),
+        }
+    }
+
+    /// Apply the same `Z_q`-linear map to every party's value share and MAC
+    /// share. Linear maps commute with the additive MAC, so `L(Σ mac) =
+    /// α_q · L(Σ val)`.
+    pub(crate) fn map_polyvec<F>(&self, f: F) -> Self
+    where
+        F: Fn(&[Poly]) -> Vec<Poly>,
+    {
+        Self {
+            val: self.val.iter().map(|p| f(p)).collect(),
+            mac: self.mac.iter().map(|p| f(p)).collect(),
+        }
+    }
+
+    /// Negate every coefficient (value and MAC shares).
+    pub(crate) fn neg(&self) -> Self {
+        let neg_side = |side: &Vec<Vec<Poly>>| -> Vec<Vec<Poly>> {
+            side.iter()
+                .map(|polys| {
+                    polys
+                        .iter()
+                        .map(|poly| {
+                            let mut out = [0u32; N];
+                            for (o, &x) in out.iter_mut().zip(poly.iter()) {
+                                *o = neg(x);
+                            }
+                            out
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        Self {
+            val: neg_side(&self.val),
+            mac: neg_side(&self.mac),
+        }
+    }
+
+    /// Add a public constant `c` to every coefficient: party 0's value share
+    /// grows by `c` and every party's MAC share by `α_p · c`.
+    pub(crate) fn add_const(&self, zq: &ZqContext, c: u32) -> Self {
+        let c = c % Q;
+        let mut out = self.clone();
+        for (p, party_val) in out.val.iter_mut().enumerate() {
+            if p == 0 {
+                for poly in party_val.iter_mut() {
+                    for v in poly.iter_mut() {
+                        *v = add(*v, c);
+                    }
+                }
+            }
+        }
+        for (p, party_mac) in out.mac.iter_mut().enumerate() {
+            let adj = mul(zq.alpha_share(p), c);
+            for poly in party_mac.iter_mut() {
+                for v in poly.iter_mut() {
+                    *v = add(*v, adj);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Authenticated additive sharing of the participants' key-share polyvectors
+/// (`s1`, `s2` or `t0`): each party's own key share is input-authenticated
+/// (trusted preprocessing) and the shares summed, yielding an authenticated
+/// sharing whose value shares equal the plain key shares.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] or [`Error::MalformedShare`] on shape
+/// mismatches, or [`Error::Randomness`] on RNG failure.
+pub(crate) fn authenticate_key_polyvec(
+    zq: &ZqContext,
+    key_polys: &[&[Poly]],
+) -> Result<AuthPolyVec> {
+    let n = key_polys.len();
+    if n != zq.party_count() {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    let polys = key_polys.first().map_or(0, |p| p.len());
+    let mut out = AuthPolyVec::zeros(n, polys);
+    for (owner, values) in key_polys.iter().enumerate() {
+        if values.len() != polys {
+            return Err(Error::MalformedShare("key polyvec length mismatch"));
+        }
+        let mut flat = Vec::with_capacity(polys * N);
+        for poly in values.iter() {
+            flat.extend_from_slice(poly);
+        }
+        let shares = zq.authenticate_owned_many(owner, &flat)?;
+        for (p, party_shares) in shares.iter().enumerate() {
+            for (i, poly_val) in out.val[p].iter_mut().enumerate() {
+                for (j, dst) in poly_val.iter_mut().enumerate() {
+                    *dst = add(*dst, party_shares[i * N + j].val);
+                }
+            }
+            for (i, poly_mac) in out.mac[p].iter_mut().enumerate() {
+                for (j, dst) in poly_mac.iter_mut().enumerate() {
+                    *dst = add(*dst, party_shares[i * N + j].mac);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Authenticated daBit batch for 64 lanes: `planes[j][party]` is the Boolean
+/// SPDZ (authenticated lane) share of bit `j` of 64 random mask bits, and
+/// `arith[party][lane]` is the `Z_q`-authenticated additive share of the
+/// 64-lane integer mask `Σ_j 2^j bit_j`.
+pub(crate) struct AuthDaBits {
+    pub(crate) planes: SlicedBits<AuthLane>,
+    pub(crate) arith: Vec<Vec<ZqAuth>>,
+}
+
+/// Generate a fresh authenticated daBit batch (`width` bit planes × 64
+/// lanes) from OS randomness (trusted preprocessing).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] on a party-count mismatch, or
+/// [`Error::Randomness`] on RNG failure.
+pub(crate) fn fresh_auth_dabits(
+    width: usize,
+    ctx_b: &SpdzContext,
+    zq: &ZqContext,
+) -> Result<AuthDaBits> {
+    let n = ctx_b.party_count();
+    if zq.party_count() != n {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    let mut words = vec![0u64; width];
+    for word in &mut words {
+        let mut buf = [0u8; 8];
+        getrandom::fill(&mut buf).map_err(|e| Error::Randomness(e.to_string()))?;
+        *word = u64::from_le_bytes(buf);
+    }
+    // Boolean authenticated sharing of the 64-lane mask planes.
+    let bool_shares = ctx_b.authenticate_lanes(&words)?;
+    let mut planes: SlicedBits<AuthLane> = zero_sliced(width, n);
+    for (p, party_planes) in bool_shares.iter().enumerate() {
+        for (j, lane) in party_planes.iter().enumerate() {
+            planes[j][p] = *lane;
+        }
+    }
+    // Arithmetic authenticated sharing of the same 64-lane integers.
+    let mut lane_values = [0u32; 64];
+    for (lane, slot) in lane_values.iter_mut().enumerate() {
+        let mut v = 0u32;
+        for (j, &word) in words.iter().enumerate() {
+            if (word >> lane) & 1 == 1 {
+                v += 1u32 << j;
+            }
+        }
+        *slot = v % Q;
+    }
+    let arith = zq.authenticate_random_many(&lane_values)?;
+    Ok(AuthDaBits { planes, arith })
+}
+
+/// Convert 64 authenticated additive shares (mod `q`, one per lane) into
+/// 23-bit Boolean SPDZ shares consistent with the `Z_q` MACs, using
+/// authenticated daBits.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] / [`Error::MalformedShare`] on shape
+/// mismatches, or propagates Boolean-backend errors and
+/// [`crate::Error::MacCheckFailed`] on a failed `Z_q` MAC check.
+pub(crate) fn a2b_64_auth(
+    x: &[Vec<ZqAuth>],
+    ctx_b: &mut SpdzContext,
+    zq: &mut ZqContext,
+    dabits: &mut usize,
+) -> Result<SlicedBits<AuthLane>> {
+    let n = ctx_b.party_count();
+    if x.len() != n || zq.party_count() != n {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    if x.iter().any(|s| s.len() != 64) {
+        return Err(Error::MalformedShare("a2b batch must hold 64 lanes"));
+    }
+
+    let dab = fresh_auth_dabits(A2B_MASK_BITS, ctx_b, zq)?;
+    *dabits += A2B_MASK_BITS * 64;
+
+    // c = x − r (masked difference over Z_q, MACs preserved).
+    let mut c_shares: Vec<Vec<ZqAuth>> = vec![Vec::with_capacity(64); n];
+    for (p, party_x) in x.iter().enumerate() {
+        for (x_lane, r_lane) in party_x.iter().zip(dab.arith[p].iter()) {
+            c_shares[p].push(ZqAuth {
+                val: sub(x_lane.val, r_lane.val),
+                mac: sub(x_lane.mac, r_lane.mac),
+            });
+        }
+    }
+    let mut c_open = [0u32; 64];
+    for (lane, slot) in c_open.iter_mut().enumerate() {
+        let shares: Vec<ZqAuth> = (0..n).map(|p| c_shares[p][lane]).collect();
+        *slot = zq.open_and_record(&shares);
+    }
+    zq.verify_mac_batch()?;
+
+    // Public constant planes of the opened masked differences.
+    let mut c_planes: SlicedBits<AuthLane> = zero_sliced(Q_BITS, n);
+    for (j, plane) in c_planes.iter_mut().enumerate() {
+        let word = c_open.iter().enumerate().fold(0u64, |acc, (lane, &v)| {
+            acc | (u64::from((v >> j) & 1) << lane)
+        });
+        for (p, slot) in plane.iter_mut().enumerate() {
+            *slot = ctx_b.public_lane(p, word);
+        }
+    }
+
+    // r planes padded to Q_BITS with authenticated zero planes.
+    let mut r_bits: SlicedBits<AuthLane> = zero_sliced(Q_BITS, n);
+    for (j, plane) in dab.planes.iter().enumerate() {
+        r_bits[j] = plane.clone();
+    }
+
+    // sum = r + c (Q_BITS + 1 bits), then one conditional subtract of q.
+    let sum = mpc_add(&r_bits, &c_planes, ctx_b)?;
+    let (diff, borrow) = mpc_sub_const(&sum, u64::from(Q), ctx_b)?;
+    let acc = mpc_mux(&borrow, &sum[..Q_BITS], &diff[..Q_BITS], ctx_b)?;
+    Ok(acc)
+}
+
+/// Convert an authenticated additive polynomial-vector sharing into
+/// bit-sliced Boolean SPDZ shares (one `SlicedBits` per 64-coefficient
+/// chunk) via authenticated daBits.
+///
+/// # Errors
+///
+/// Propagates [`a2b_64_auth`] errors.
+pub(crate) fn a2b_polys_auth(
+    x: &AuthPolyVec,
+    ctx_b: &mut SpdzContext,
+    zq: &mut ZqContext,
+    dabits: &mut usize,
+) -> Result<Vec<SlicedBits<AuthLane>>> {
+    let n = x.party_count();
+    if n != ctx_b.party_count() || n != zq.party_count() {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    let polys = x.poly_count();
+    let mut out = Vec::with_capacity(polys * CHUNKS_PER_POLY);
+    for poly_idx in 0..polys {
+        for chunk in 0..CHUNKS_PER_POLY {
+            let base = chunk * 64;
+            let lanes: Vec<Vec<ZqAuth>> = (0..n)
+                .map(|p| {
+                    (0..64)
+                        .map(|lane| ZqAuth {
+                            val: x.val[p][poly_idx][base + lane],
+                            mac: x.mac[p][poly_idx][base + lane],
+                        })
+                        .collect()
+                })
+                .collect();
+            out.push(a2b_64_auth(&lanes, ctx_b, zq, dabits)?);
+        }
+    }
+    Ok(out)
+}
+
+/// Distributed exact ML-DSA mask shares with the FIPS 204 distribution
+/// `y ∈ [−γ1 + 1, γ1]`, authenticated over `Z_q`.
+///
+/// Each 64-coefficient chunk draws `z_bits` authenticated daBit planes: the
+/// bits define a uniform integer `a ∈ [0, 2^z_bits) = [0, 2γ1)` in the
+/// arithmetic domain, and `y = γ1 − a` is an authenticated linear operation.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] on a party-count mismatch, or propagates
+/// daBit generation errors.
+pub(crate) fn sample_mask_shares_auth(
+    params: &Params,
+    ctx_b: &SpdzContext,
+    zq: &ZqContext,
+    dabits: &mut usize,
+) -> Result<AuthPolyVec> {
+    let n = ctx_b.party_count();
+    if zq.party_count() != n {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    let mut a = AuthPolyVec::zeros(n, params.l);
+    for poly_idx in 0..params.l {
+        for chunk in 0..CHUNKS_PER_POLY {
+            let base = chunk * 64;
+            let dab = fresh_auth_dabits(params.z_bits, ctx_b, zq)?;
+            *dabits += params.z_bits * 64;
+            for p in 0..n {
+                for lane in 0..64 {
+                    let share = dab.arith[p][lane];
+                    a.val[p][poly_idx][base + lane] = share.val;
+                    a.mac[p][poly_idx][base + lane] = share.mac;
+                }
+            }
+        }
+    }
+    Ok(a.neg().add_const(zq, params.gamma1))
+}
+
+/// Open an authenticated additive polynomial-vector sharing: reconstruct
+/// every coefficient (`Σ val mod q`), then run the `Z_q` batch MAC check.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] on a party-count mismatch, or
+/// [`crate::Error::MacCheckFailed`] on a failed `Z_q` MAC check.
+pub(crate) fn open_auth_polyvec(x: &AuthPolyVec, zq: &mut ZqContext) -> Result<Vec<Poly>> {
+    let n = x.party_count();
+    if n != zq.party_count() {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    let polys = x.poly_count();
+    let mut out = vec![[0u32; N]; polys];
+    let mut shares = Vec::with_capacity(n);
+    for (i, poly) in out.iter_mut().enumerate() {
+        for (j, dst) in poly.iter_mut().enumerate() {
+            shares.clear();
+            for p in 0..n {
+                shares.push(ZqAuth {
+                    val: x.val[p][i][j],
+                    mac: x.mac[p][i][j],
+                });
+            }
+            *dst = zq.open_and_record(&shares);
+        }
+    }
+    zq.verify_mac_batch()?;
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mpc::backend::BooleanBackend;
+    use crate::mpc::circuit::{open_planes, unpack_values};
+    use ml_dsa::MlDsa44;
+
+    #[test]
+    fn authenticated_mask_shares_have_fips_distribution_and_valid_macs() {
+        let params = Params::of::<MlDsa44>();
+        let gamma1 = i64::from(params.gamma1);
+        for n in [2usize, 3] {
+            let ctx_b = SpdzContext::generate(n, 0).expect("bool ctx");
+            let zq = ZqContext::generate(n, Q).expect("zq ctx");
+            let mut dabits = 0usize;
+            let y = sample_mask_shares_auth(&params, &ctx_b, &zq, &mut dabits).expect("mask");
+            assert_eq!(dabits, params.l * N * params.z_bits);
+            let mut negatives = 0usize;
+            let total = params.l * N;
+            for i in 0..params.l {
+                for j in 0..N {
+                    let mut v = 0u32;
+                    let mut m = 0u32;
+                    for p in 0..n {
+                        v = add(v, y.val[p][i][j]);
+                        m = add(m, y.mac[p][i][j]);
+                    }
+                    assert_eq!(m, zq.alpha_times(v), "MAC invariant on y");
+                    let centered = if v > Q / 2 {
+                        i64::from(v) - i64::from(Q)
+                    } else {
+                        i64::from(v)
+                    };
+                    assert!(
+                        centered >= -(gamma1 - 1) && centered <= gamma1,
+                        "mask coefficient {centered} outside [−γ1+1, γ1] for n={n}"
+                    );
+                    if centered < 0 {
+                        negatives += 1;
+                    }
+                }
+            }
+            assert!(
+                negatives > total / 4 && negatives < 3 * total / 4,
+                "uniform mask must hit both signs: {negatives}/{total}"
+            );
+        }
+    }
+
+    #[test]
+    fn a2b_auth_matches_arithmetic_values_and_aborts_on_corruption() {
+        for n in [2usize, 3] {
+            let mut ctx_b = SpdzContext::generate(n, 0).expect("bool ctx");
+            let mut zq = ZqContext::generate(n, Q).expect("zq ctx");
+            let vals: Vec<u32> = (0..64).map(|i| (i as u32 * 123_457 + 99) % Q).collect();
+            let shares = zq.authenticate_random_many(&vals).expect("auth");
+            let lanes: Vec<Vec<ZqAuth>> = (0..n)
+                .map(|p| (0..64).map(|l| shares[p][l]).collect())
+                .collect();
+            let mut dabits = 0usize;
+            let bits = a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits).expect("a2b");
+            assert_eq!(dabits, A2B_MASK_BITS * 64);
+            assert_eq!(bits.len(), Q_BITS);
+
+            // Open the Boolean planes: they must encode exactly `vals`.
+            let words = open_planes(&bits, &mut ctx_b);
+            ctx_b.verify_opens().expect("Boolean MAC check");
+            assert_eq!(unpack_values(&words, 64, Q_BITS), vals);
+
+            // A corrupted arithmetic share aborts at the Z_q MAC check.
+            let mut ctx_b2 = SpdzContext::generate(n, 0).expect("bool ctx");
+            let mut zq2 = ZqContext::generate(n, Q).expect("zq ctx");
+            let shares2 = zq2.authenticate_random_many(&vals).expect("auth");
+            let mut lanes2: Vec<Vec<ZqAuth>> = (0..n)
+                .map(|p| (0..64).map(|l| shares2[p][l]).collect())
+                .collect();
+            lanes2[0][5].val = add(lanes2[0][5].val, 1);
+            let res = a2b_64_auth(&lanes2, &mut ctx_b2, &mut zq2, &mut dabits);
+            assert!(matches!(res, Err(Error::MacCheckFailed)));
+        }
+    }
+}

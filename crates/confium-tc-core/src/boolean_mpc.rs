@@ -2,7 +2,8 @@
 //!
 //! One implementation of the XOR-shared Beaver triple pool
 //! ([`LaneBeaverPool`]), the SPDZ/TinyOT `GF(2^64)` authenticated-lane layer
-//! ([`spdz`]) and the authenticated Keccak-f[1600] permutation
+//! ([`spdz`]), the SPDZ `Z_q` arithmetic MAC layer for authenticated additive
+//! shares ([`zq_spdz`]), and the authenticated Keccak-f[1600] permutation
 //! ([`spdz_keccak`]) used by every Boolean-MPC layer in the workspace — the
 //! ML-KEM MPC-over-FO circuits (`confium-tc-ml-kem`), the full-MPC ML-DSA
 //! circuits (`confium-tc-ml-dsa`) and the SLH-DSA MPC-PRF layer
@@ -56,10 +57,15 @@ pub enum BooleanMpcError {
     /// MACs / pairwise MACs and is not provided by this single-key layer.
     #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
     MacCheckFailed,
+    /// The SPDZ `Z_q` arithmetic MAC check failed: active corruption
+    /// detected in an authenticated additive share modulo `q`.
+    #[error("SPDZ Z_q MAC check failed: active corruption detected")]
+    ZqMacCheckFailed,
 }
 
 pub mod spdz;
 pub mod spdz_keccak;
+pub mod zq_spdz;
 
 /// One party's share of a 64-lane Boolean Beaver triple.
 #[derive(Debug, Clone, Copy, Default)]

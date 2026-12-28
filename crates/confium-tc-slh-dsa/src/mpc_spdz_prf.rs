@@ -59,7 +59,9 @@ impl From<BooleanMpcError> for Error {
                 Error::RosterConfig("at least two parties are required")
             }
             BooleanMpcError::Randomness(msg) => Error::Randomness(msg),
-            BooleanMpcError::MacCheckFailed => Error::MacCheckFailed,
+            BooleanMpcError::MacCheckFailed | BooleanMpcError::ZqMacCheckFailed => {
+                Error::MacCheckFailed
+            }
         }
     }
 }

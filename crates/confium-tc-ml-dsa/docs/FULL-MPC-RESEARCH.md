@@ -208,16 +208,20 @@ Not implemented (deliberately out of scope for the research prototype):
    an XOR-sum. A network protocol must exchange one message per AND layer
    and synchronize rounds (the circuits batch naturally, but the round
    count of a full attempt is in the hundreds before batching).
-2. **Active security (partial).** `mpc::sign_authenticated` runs the
-   Boolean layer on the shared SPDZ/TinyOT `GF(2^64)` MAC layer
-   (`confium_tc_core::boolean_mpc::spdz`, extracted from
-   `confium_tc_ml_kem::mpc_spdz`): every gate and opening is
+2. **Active security (in-process complete).** `mpc::sign_authenticated`
+   runs the Boolean layer on the shared SPDZ/TinyOT `GF(2^64)` MAC layer
+   (`confium_tc_core::boolean_mpc::spdz`): every gate and opening is
    MAC-authenticated under a secret-shared key, each opening phase ends
    with a Fiat-Shamir batch MAC check, and tampering aborts with
    `Error::MacCheckFailed` (soundness 2^-64) without identifying
    the cheater (identification needs redundant-MAC codes). The `Z_q`
-   additive shares (mask shares, linear `z`/`r`/`u` share arithmetic) are
-   still semi-honest and carry no MACs.
+   additive shares (key shares, mask shares, `w = A·y`, linear `z`/`r`/`u`
+   arithmetic, the final `z` opening) are authenticated with the SPDZ
+   `Z_q` MAC layer (`confium_tc_core::boolean_mpc::zq_spdz`), and every
+   `A2B` conversion is daBit-based with authenticated daBits (22-bit
+   Boolean mask `r`, MAC-checked `c = x − r`, authenticated adder) linking
+   the arithmetic and Boolean domains. Preprocessing is still OS-random
+   (trusted preprocessor).
 3. **Distributed preprocessing.** `daBits` and triples are OS-random in
    the simulator; a deployed protocol needs OT-extension-based generation
    and a correlated-randomness check.
@@ -246,10 +250,10 @@ Not implemented (deliberately out of scope for the research prototype):
    simulator into a networked session on the `confium-tc-core` session
    registry and `confium-net-noise` is still open.
 3. **Active security** — SPDZ MAC shares over `GF(2^64)` for the Boolean
-   layer: **done in-process** as `mpc::sign_authenticated` (#663) with a
-   batch MAC check after every opening phase and abort on tampering.
-   Remaining: an authenticated arithmetic layer for the `Z_q` additive
-   shares, and identifiable abort (redundant-MAC codes).
+   layer and SPDZ `Z_q` MACs for the additive shares: **done in-process**
+   as `mpc::sign_authenticated` (#663) with authenticated daBits linking
+   the two domains, a batch MAC check after every opening phase and abort
+   on tampering. Remaining: identifiable abort (redundant-MAC codes).
 4. **Distributed preprocessing** — OT-extension-based triple/daBit
    generation; offline phase can be shared with TALUS presignature
    generation.
@@ -263,7 +267,7 @@ Not implemented (deliberately out of scope for the research prototype):
 |---|---|---|---|
 | `sign.rs` (5-round masked aggregation) | 5 | none (`w`, `c·s2`, `c·t0` visible) | none |
 | `talus.rs` (TALUS one-round) | 1 | none beyond the enclave boundary | trusted offline enclave sees `(y, w)` |
-| `mpc/` (this prototype) | 1 per AND layer (in-process simulator) | yes — nothing but `w1`, `h`, `z`, one bit | trusted `daBits`+triples preprocessor (`sign` semi-honest; `sign_authenticated` SPDZ-authenticated Boolean layer, abort on tamper) |
+| `mpc/` (this prototype) | 1 per AND layer (in-process simulator) | yes — nothing but `w1`, `h`, `z`, one bit | trusted `daBits`+triples preprocessor (`sign` semi-honest; `sign_authenticated` SPDZ-authenticated Boolean and `Z_q` layers, abort on tamper) |
 
 The three are complementary: `mpc/` is the privacy-preserving path, TALUS
 is the low-latency path, and the masked-aggregation protocol remains the

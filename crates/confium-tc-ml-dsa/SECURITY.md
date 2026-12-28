@@ -180,20 +180,26 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   (`confium_tc_core::boolean_mpc::spdz`): every Boolean gate and opening
   is MAC-authenticated under a secret-shared key `[alpha]`, each opening
   phase is followed by a Fiat-Shamir batch MAC check, and any active
-  tampering aborts with `Error::MacCheckFailed` (soundness 2^-64).
-  The check aborts without identifying the cheating party — cheater
-  identification needs redundant-MAC codes and is not implemented. Two
-  semi-honest boundaries remain in `sign_authenticated`: the `Z_q`
-  additive shares (mask shares and the local linear `z`/`r`/`u` share
-  arithmetic) carry no MACs, and preprocessing is still OS-random.
+  tampering aborts with `Error::MacCheckFailed` (soundness 2^-64). It
+  also authenticates the `Z_q` additive-share layer with the SPDZ `Z_q`
+  MAC layer (`confium_tc_core::boolean_mpc::zq_spdz`): key shares, the
+  mask shares, `w = A·y`, the linear `z`/`r`/`u` share arithmetic and the
+  final `z` opening carry `[alpha_q]` MACs, and every `A2B` conversion
+  uses authenticated daBits (random 22-bit Boolean mask `r`, opened and
+  Z_q-MAC-checked `c = x − r`, then an authenticated bit-sliced adder) so
+  the Boolean and arithmetic readings of every converted value are
+  consistent. The checks abort without identifying the cheating party —
+  cheater identification needs redundant-MAC codes and is not
+  implemented. The remaining trust boundary is preprocessing: MAC keys,
+  Beaver triples and daBits still come from the OS RNG (trusted
+  preprocessor).
 - **What a deployed protocol still needs.** A networked round-by-round
-  engine on the session registry, an authenticated arithmetic layer for
-  the `Z_q` additive shares (plus identifiable abort), OT-based
-  distributed preprocessing, full-MPC DKG, constant-time hardening and
-  external review; the staged plan is in
+  engine on the session registry, identifiable abort (redundant-MAC
+  codes), OT-based distributed preprocessing, full-MPC DKG, constant-time
+  hardening and external review; the staged plan is in
   `docs/FULL-MPC-RESEARCH.md` §7.
-- **Status.** Research prototype for #628; active security for the
-  Boolean layer (`sign_authenticated`) for #663. The registered
+- **Status.** Research prototype for #628; active security for the Boolean
+  and `Z_q` layers (`sign_authenticated`) for #663. The registered
   `Threshold-ML-DSA-44/65/87` schemes are still the masked-aggregation
   protocol described above, and production claims remain out of scope.
 
@@ -297,7 +303,9 @@ On the authenticated backend (`sign_authenticated`) the MAC shares and
 the batch MAC check are branch-free over the transcript, which is a
 public function of the circuit shape; a corrupt opening changes only
 whether the check aborts with `MacCheckFailed`, and abort is the
-protocol's public failure signal anyway.
+protocol's public failure signal anyway. The `Z_q` MAC layer uses masked
+modular add/sub and reduction modulo the public modulus; its check
+coefficients are Fiat-Shamir values over the public opening transcript.
 
 Remaining gaps (tracked in #667): the simulator holds all shares in one
 process, so no cross-process timing boundary has been exercised; there
