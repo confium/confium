@@ -310,7 +310,7 @@ pub fn mpc_compress_1_64(x12: &SlicedBits, pool: &mut LaneBeaverPool) -> Result<
     // ge_833 = !lt_833
     let mut ge_833 = lt_833;
     ge_833[0] ^= u64::MAX;
-    pool.and_one(&ge_833, &lt_2497)
+    Ok(pool.and_one(&ge_833, &lt_2497)?)
 }
 
 /// Exact Boolean-MPC FIPS 203 `Compress_d(x)` (`d ∈ {4, 5, 10, 11}`) on 64

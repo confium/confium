@@ -15,6 +15,7 @@
 #![allow(rustdoc::private_intra_doc_links)]
 #![allow(rustdoc::invalid_html_tags)]
 
+pub mod boolean_mpc;
 pub mod commitment;
 pub mod error;
 pub mod error_codes;
