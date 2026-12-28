@@ -457,8 +457,8 @@ mod tests {
             for i in 0..params.l {
                 for j in 0..N {
                     let mut v = 0u32;
-                    for p in 0..n {
-                        v = add(v, y.val[p][i][j]);
+                    for party in &y.val {
+                        v = add(v, party[i][j]);
                     }
                     // Degree-1 MAC polynomial: interpolate at 0 from parties
                     // 0 and 1 (2·m_0 − m_1) and check every share lies on it.
