@@ -77,6 +77,7 @@ unmodified standard verifier (FIPS 204/203/205, RFC 8032, FIPS 186-5).
 |---|---|---:|---|
 | TALUS threshold ML-DSA-44 / 65 / 87 | FIPS 204 | 1 | dealer-less DKG + computation (one-round online) |
 | Full-MPC threshold ML-DSA (research) | FIPS 204 | ~28k–51k unbatched AND rounds per attempt + 1 batch MAC-check round per opening phase | computation (in-process simulator; `sign` semi-honest, `sign_authenticated` SPDZ GF(2^64) active security with abort) |
+| Full-MPC threshold ML-DSA-SPDZ (research) | FIPS 204 | ~28k–51k unbatched AND rounds per attempt + batch MAC checks | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, 2^-64 soundness; in-process, trusted preprocessing) |
 | MPC-over-FO threshold ML-KEM-512 / 768 / 1024 | FIPS 203 | 24 | dealer-less DKG + computation |
 | SLH-DSA-SHAKE-128f MPC-PRF_msg | FIPS 205 | 24 | computation (PRAWNS/Aker Boolean-MPC PRF) |
 | SLH-DSA-SHAKE-128f top-XMSS tree SPDZ (research) | FIPS 205 | 4,060 Keccak permutations × 24 unbatched rounds | active malicious security (SPDZ GF(2^64), 2^-64 soundness; in-process, trusted preprocessing; one top XMSS tree) |

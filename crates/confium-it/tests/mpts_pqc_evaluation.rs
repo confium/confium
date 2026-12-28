@@ -147,6 +147,37 @@ fn eval_full_mpc<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
     }
 }
 
+/// Full-MPC ML-DSA with SPDZ/TinyOT active security (`sign_authenticated`):
+/// Boolean `GF(2^64)` and `Z_q` arithmetic MAC layers, abort on tamper.
+fn eval_full_mpc_spdz<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
+    let msg = b"NIST MPTC evaluation payload";
+    let ssk = ml_dsa::SigningKey::<P>::from_seed(&[7u8; 32].into());
+    #[allow(deprecated)]
+    let expanded = ssk.expanded_key().to_expanded().to_vec();
+    let dealt = confium_tc_ml_dsa::inprocess::dealer_keygen::<P>(&expanded, 2, 3).expect("dealer");
+    let blobs: Vec<&[u8]> = dealt.shares[..2].iter().map(Vec::as_slice).collect();
+    let keys = mpc::MpcKeyShare::from_share_blobs::<P>(&blobs).expect("additive shares");
+
+    let t0 = Instant::now();
+    let out = mpc::sign_authenticated::<P>(&keys, msg, &[]).expect("full-mpc authenticated sign");
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let enc_vk = EncodedVerifyingKey::<P>::try_from(dealt.public_key.as_slice()).expect("vk");
+    let vk = VerifyingKey::<P>::decode(&enc_vk);
+    let enc_sig = EncodedSignature::<P>::try_from(out.signature.as_slice()).expect("sig");
+    let sig = Signature::<P>::decode(&enc_sig).expect("decode");
+    assert!(vk.verify_with_context(msg, &[], &sig));
+
+    EvalRow {
+        scheme: label,
+        standard: "FIPS 204",
+        trust_grade: "active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, 2^-64 soundness; in-process, trusted preprocessing)",
+        online_rounds: u32::try_from(out.triples / out.attempts as usize).expect("fits u32"),
+        artifact_bytes: out.signature.len(),
+        elapsed_ms,
+    }
+}
+
 fn eval_ml_kem(label: &'static str, set: MlKemSet) -> EvalRow {
     let (ek, shares) = mlkem_dkg::run_dealerless_dkg_inprocess(set, 2, 3).expect("dkg");
     let (ct, expected) = mlkem_std::encapsulate(set, &ek).expect("encap");
@@ -179,6 +210,9 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         eval_full_mpc::<MlDsa44>("Full-MPC-ML-DSA-44 (2-of-3)"),
         eval_full_mpc::<MlDsa65>("Full-MPC-ML-DSA-65 (2-of-3)"),
         eval_full_mpc::<MlDsa87>("Full-MPC-ML-DSA-87 (2-of-3)"),
+        eval_full_mpc_spdz::<MlDsa44>("Full-MPC-ML-DSA-44-SPDZ (2-of-3)"),
+        eval_full_mpc_spdz::<MlDsa65>("Full-MPC-ML-DSA-65-SPDZ (2-of-3)"),
+        eval_full_mpc_spdz::<MlDsa87>("Full-MPC-ML-DSA-87-SPDZ (2-of-3)"),
         // 2. Dealer-less MPC-over-FO ML-KEM (512 / 768 / 1024)
         eval_ml_kem("MPC-FO-ML-KEM-512 (2-of-3)", MlKemSet::MlKem512),
         eval_ml_kem("MPC-FO-ML-KEM-768 (2-of-3)", MlKemSet::MlKem768),
@@ -340,7 +374,7 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
-    assert_eq!(rows.len(), 17);
+    assert_eq!(rows.len(), 20);
     for r in &rows {
         println!(
             "{:<34} | {:<15} | {:>6} rds | {:>5} B | {:>8.2} ms | {}",
