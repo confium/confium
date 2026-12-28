@@ -37,8 +37,9 @@ use zeroize::Zeroize;
 use crate::dealer::PartyShare;
 use crate::error::{Error, Result};
 use crate::mpc_prf::{
-    MpcTreeCtx, ShakeDims, adrs_hash_tree, adrs_wots_hash, adrs_wots_pk, adrs_wots_prf,
-    pub_f_chain, shake256_pub, shamir_to_xor_seed_shares, wots_digits,
+    MpcTreeCtx, ShakeDims, adrs_fors_prf, adrs_fors_roots, adrs_fors_tree, adrs_hash_tree,
+    adrs_wots_hash, adrs_wots_pk, adrs_wots_prf, base_2b, h_msg_indices, pub_f_chain, shake256_pub,
+    shamir_to_xor_seed_shares, wots_digits,
 };
 
 /// SHAKE256 rate in bytes (capacity 32 bytes).
@@ -123,16 +124,20 @@ impl Middle<'_> {
     }
 }
 
-/// Evaluate `SHAKE256(public_prefix || secret_middle || public_suffix, out_len)`
-/// on SPDZ-authenticated lanes (single absorb block, word-aligned segments,
-/// `out_len` a multiple of 8) and MAC-check the permutation.
+/// Evaluate `SHAKE256(public_prefix ‖ secret_middle ‖ public_suffix, out_len)`
+/// on SPDZ-authenticated lanes and MAC-check every permutation.
+///
+/// The secret middle sits in the first absorb block (`prefix + middle ≤ 136`
+/// bytes, 8-byte-aligned segments); the public suffix may span any number of
+/// blocks. `out_len` is a multiple of 8 and at most the rate (one squeeze
+/// block).
 ///
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] for unsupported segment layouts,
-/// [`Error::MalformedShare`] on party-count mismatches, or propagates
+/// [`Error::MalformedShare`] on party-count/length mismatches, or propagates
 /// [`SpdzContext`] gate errors and [`Error::MacCheckFailed`].
-fn spdz_shake256_block(
+fn spdz_shake256(
     public_prefix: &[u8],
     middle: Middle<'_>,
     public_suffix: &[u8],
@@ -150,73 +155,91 @@ fn spdz_shake256_block(
         ));
     }
     if out_len > SHAKE256_RATE {
+        return Err(Error::RosterConfig("SPDZ SHAKE256 output exceeds the rate"));
+    }
+    let head = public_prefix.len() + middle_len;
+    if head > SHAKE256_RATE {
         return Err(Error::RosterConfig(
-            "SPDZ SHAKE256 single-block output exceeds the rate",
+            "SPDZ SHAKE256 prefix+secret must fit the first absorb block",
         ));
     }
-    let data_len = public_prefix.len() + middle_len + public_suffix.len();
-    if data_len + 1 > SHAKE256_RATE {
-        return Err(Error::RosterConfig(
-            "SPDZ SHAKE256 segments exceed one absorb block",
-        ));
-    }
-
-    // Public contribution: prefix + suffix + pad10*1 (domain sep 0x1f).
-    let mut pub_words = [0u64; SHAKE256_RATE / 8];
-    for (i, &b) in public_prefix.iter().enumerate() {
-        pub_words[i / 8] ^= u64::from(b) << ((i % 8) * 8);
-    }
-    let suffix_off = public_prefix.len() + middle_len;
-    for (i, &b) in public_suffix.iter().enumerate() {
-        let pos = suffix_off + i;
-        pub_words[pos / 8] ^= u64::from(b) << ((pos % 8) * 8);
-    }
-    pub_words[data_len / 8] ^= 0x1fu64 << ((data_len % 8) * 8);
-    pub_words[SHAKE256_RATE / 8 - 1] ^= 0x80u64 << 56;
+    let data_len = head + public_suffix.len();
+    // Pad10*1: the 0x1f domain-separator byte lands at `data_len`, so a
+    // message that exactly fills whole blocks needs a trailing pad block.
+    let nblocks = data_len / SHAKE256_RATE + 1;
+    let total_len = nblocks * SHAKE256_RATE;
 
     let mut states = vec![[AuthLane::default(); 25]; n];
-    for (p, st) in states.iter_mut().enumerate() {
-        for (j, &word) in pub_words.iter().enumerate() {
-            st[j] = ctx.public_lane(p, word);
+    for block in 0..nblocks {
+        let block_start = block * SHAKE256_RATE;
+        let mut pub_words = [0u64; SHAKE256_RATE / 8];
+        for (j, word) in pub_words.iter_mut().enumerate() {
+            let pos = block_start + j * 8;
+            let mut bytes = [0u8; 8];
+            for (k, b) in bytes.iter_mut().enumerate() {
+                let abs = pos + k;
+                if abs < public_prefix.len() {
+                    *b = public_prefix[abs];
+                } else if abs >= head && abs < data_len {
+                    *b = public_suffix[abs - head];
+                }
+            }
+            let mut w = u64::from_le_bytes(bytes);
+            if data_len >= pos && data_len < pos + 8 {
+                w ^= 0x1fu64 << ((data_len - pos) * 8);
+            }
+            let last = total_len - 1;
+            if last >= pos && last < pos + 8 {
+                w ^= 0x80u64 << ((last - pos) * 8);
+            }
+            *word = w;
         }
-    }
-
-    let base_word = public_prefix.len() / 8;
-    match middle {
-        Middle::Owned(shares) => {
-            if shares.len() != n {
-                return Err(Error::RosterConfig("party count mismatch"));
+        for (q, st) in states.iter_mut().enumerate() {
+            for (j, &word) in pub_words.iter().enumerate() {
+                if word != 0 {
+                    let pub_share = ctx.public_lane(q, word);
+                    st[j] = st[j].xor(&pub_share);
+                }
             }
-            if shares.iter().any(|s| s.len() != middle_len) {
-                return Err(Error::MalformedShare("secret share length mismatch"));
-            }
-            for (p, share) in shares.iter().enumerate() {
-                for (k, chunk) in share.as_chunks::<8>().0.iter().enumerate() {
-                    let word = u64::from_le_bytes(*chunk);
-                    let owned = ctx.authenticate_owned_lane(p, word)?;
-                    let idx = base_word + k;
-                    for (q, own_q) in owned.iter().enumerate() {
-                        states[q][idx] = states[q][idx].xor(own_q);
+        }
+        if block == 0 {
+            let base_word = public_prefix.len() / 8;
+            match &middle {
+                Middle::Owned(shares) => {
+                    if shares.len() != n {
+                        return Err(Error::RosterConfig("party count mismatch"));
+                    }
+                    if shares.iter().any(|s| s.len() != middle_len) {
+                        return Err(Error::MalformedShare("secret share length mismatch"));
+                    }
+                    for (p, share) in shares.iter().enumerate() {
+                        for (k, chunk) in share.as_chunks::<8>().0.iter().enumerate() {
+                            let word = u64::from_le_bytes(*chunk);
+                            let owned = ctx.authenticate_owned_lane(p, word)?;
+                            let idx = base_word + k;
+                            for (q, st) in states.iter_mut().enumerate() {
+                                st[idx] = st[idx].xor(&owned[q]);
+                            }
+                        }
+                    }
+                }
+                Middle::Shared(bytes) => {
+                    if bytes.words.len() * 8 != middle_len {
+                        return Err(Error::MalformedShare("secret share length mismatch"));
+                    }
+                    for (k, ws) in bytes.words.iter().enumerate() {
+                        for (q, wq) in ws.iter().enumerate() {
+                            states[q][base_word + k] = states[q][base_word + k].xor(wq);
+                        }
                     }
                 }
             }
         }
-        Middle::Shared(bytes) => {
-            if bytes.words.len() * 8 != middle_len {
-                return Err(Error::MalformedShare("secret share length mismatch"));
-            }
-            for (k, ws) in bytes.words.iter().enumerate() {
-                for (q, wq) in ws.iter().enumerate() {
-                    states[q][base_word + k] = states[q][base_word + k].xor(wq);
-                }
-            }
-        }
+        spdz_keccak::keccak_f1600(&mut states, ctx)?;
+        // Batch MAC check per permutation: any tampered opened Beaver value in
+        // this permutation aborts here.
+        ctx.verify_mac_batch()?;
     }
-
-    spdz_keccak::keccak_f1600(&mut states, ctx)?;
-    // Batch MAC check per permutation: any tampered opened Beaver value in
-    // this permutation aborts here.
-    ctx.verify_mac_batch()?;
 
     let out_words: Vec<Vec<AuthLane>> = (0..out_len / 8)
         .map(|k| (0..n).map(|q| states[q][k]).collect())
@@ -247,7 +270,7 @@ pub fn spdz_prf_sk(
     let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
     prefix.extend_from_slice(pk_seed);
     prefix.extend_from_slice(adrs);
-    spdz_shake256_block(
+    spdz_shake256(
         &prefix,
         Middle::Owned(sk_seed_shares),
         &[],
@@ -282,7 +305,7 @@ pub fn spdz_f_chain(
     for j in start..(start + steps) {
         adrs[28..32].copy_from_slice(&j.to_be_bytes());
         prefix[pk_seed.len()..].copy_from_slice(&adrs);
-        val = spdz_shake256_block(&prefix, Middle::Shared(&val), &[], pk_seed.len(), ctx)?;
+        val = spdz_shake256(&prefix, Middle::Shared(&val), &[], pk_seed.len(), ctx)?;
     }
     Ok(val)
 }
@@ -435,6 +458,271 @@ pub(crate) fn spdz_xmss_layer_with_ctx(
     Ok((sig_out, level.pop().expect("XMSS root")))
 }
 
+/// FIPS 205 `PRF_msg([SK.prf], opt_rand, M)` over SPDZ-authenticated lanes:
+/// `SHAKE256([SK.prf] ‖ opt_rand ‖ M, n)` (the public suffix may span any
+/// number of absorb blocks); opens ONLY the message randomizer `R` after its
+/// MAC check.
+///
+/// # Errors
+///
+/// Propagates the authenticated sponge errors and [`Error::MacCheckFailed`].
+pub fn spdz_prf_msg(
+    sk_prf_shares: &[Vec<u8>],
+    opt_rand: &[u8],
+    msg: &[u8],
+    ctx: &mut SpdzContext,
+) -> Result<Vec<u8>> {
+    let n = opt_rand.len();
+    let mut suffix = Vec::with_capacity(n + msg.len());
+    suffix.extend_from_slice(opt_rand);
+    suffix.extend_from_slice(msg);
+    let r = spdz_shake256(&[], Middle::Owned(sk_prf_shares), &suffix, n, ctx)?;
+    spdz_open(&r, ctx)
+}
+
+/// Build the digest `H_msg(R, PK.seed, PK.root, M)` from the opened message
+/// randomizer (public data); the caller decodes `(idx_tree, idx_leaf)` via
+/// [`crate::mpc_prf::h_msg_indices`] and `md` from the first `dims.md` bytes.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] for a wrong `opt_rand` length.
+fn spdz_h_msg_digest(
+    pk_seed: &[u8],
+    pk_root: &[u8],
+    randomizer: &[u8],
+    msg: &[u8],
+    dims: ShakeDims,
+) -> Result<Vec<u8>> {
+    if randomizer.len() != dims.n {
+        return Err(Error::RosterConfig("opt_rand must be n bytes"));
+    }
+    Ok(shake256_pub(&[randomizer, pk_seed, pk_root, msg], dims.m))
+}
+
+/// Evaluate one FORS sibling leaf `F(PK.seed, ADRS_ForsTree(0, idx), [PRF(...)])`
+/// on SPDZ-authenticated lanes and open ONLY the public leaf digest.
+///
+/// # Errors
+///
+/// Propagates the authenticated sponge errors and [`Error::MacCheckFailed`].
+fn spdz_fors_leaf_and_open(
+    pk_seed: &[u8],
+    idx_tree: u64,
+    idx_leaf: u32,
+    tree_index: u32,
+    sk_seed_shares: &[Vec<u8>],
+    ctx: &mut SpdzContext,
+) -> Result<Vec<u8>> {
+    let prf_adrs = adrs_fors_prf(idx_tree, idx_leaf, tree_index);
+    let sk = spdz_prf_sk(pk_seed, &prf_adrs, sk_seed_shares, ctx)?;
+    let leaf_adrs = adrs_fors_tree(idx_tree, idx_leaf, 0, tree_index);
+    let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+    prefix.extend_from_slice(pk_seed);
+    prefix.extend_from_slice(&leaf_adrs);
+    let leaf = spdz_shake256(&prefix, Middle::Shared(&sk), &[], pk_seed.len(), ctx)?;
+    spdz_open(&leaf, ctx)
+}
+
+/// Result of one SPDZ-authenticated FORS tree.
+struct SpdzForsTreeResult {
+    selected_sk: Vec<u8>,
+    auth: Vec<Vec<u8>>,
+    root: Vec<u8>,
+}
+
+/// Build a full FORS binary tree under SPDZ (every leaf evaluated once,
+/// sibling secret leaves never opened) and extract
+/// `(selected_sk, auth_path, tree_root)` for tree `tree_idx`.
+///
+/// # Errors
+///
+/// Propagates the authenticated sponge errors and [`Error::MacCheckFailed`].
+fn spdz_fors_tree(
+    tree: &MpcTreeCtx<'_>,
+    idx_tree: u64,
+    idx_leaf: u32,
+    tree_idx: u32,
+    selected_local: u32,
+    ctx: &mut SpdzContext,
+) -> Result<SpdzForsTreeResult> {
+    let dims = tree.dims;
+    let pk_seed = tree.pk_seed;
+    let leaf_count = 1u32 << dims.a;
+    let base_idx = tree_idx << dims.a;
+    let mut level: Vec<Vec<u8>> = Vec::with_capacity(leaf_count as usize);
+    let mut selected_sk = Vec::new();
+
+    for local in 0..leaf_count {
+        let global_idx = base_idx + local;
+        if local == selected_local {
+            // Selected FORS secret leaf is public signature material.
+            let prf_adrs = adrs_fors_prf(idx_tree, idx_leaf, global_idx);
+            let sk_shared = spdz_prf_sk(pk_seed, &prf_adrs, tree.sk_seed_shares, ctx)?;
+            let sk = spdz_open(&sk_shared, ctx)?;
+            let leaf_adrs = adrs_fors_tree(idx_tree, idx_leaf, 0, global_idx);
+            let leaf_hash = shake256_pub(&[pk_seed, &leaf_adrs, &sk], dims.n);
+            selected_sk = sk;
+            level.push(leaf_hash);
+        } else {
+            let leaf_hash = spdz_fors_leaf_and_open(
+                pk_seed,
+                idx_tree,
+                idx_leaf,
+                global_idx,
+                tree.sk_seed_shares,
+                ctx,
+            )?;
+            level.push(leaf_hash);
+        }
+    }
+
+    // Auth path + tree hashing above the opened leaves (public data).
+    let mut auth = Vec::with_capacity(dims.a);
+    let mut cur_local = selected_local as usize;
+    for height in 0..dims.a {
+        auth.push(level[cur_local ^ 1].clone());
+        let mut next = Vec::with_capacity(level.len() / 2);
+        let h_u32 = (height + 1) as u32;
+        for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
+            let global_node = (tree_idx << (dims.a - height - 1)) + pair_idx as u32;
+            let adrs = adrs_fors_tree(idx_tree, idx_leaf, h_u32, global_node);
+            next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
+        }
+        level = next;
+        cur_local >>= 1;
+    }
+
+    Ok(SpdzForsTreeResult {
+        selected_sk,
+        auth,
+        root: level.pop().expect("FORS root"),
+    })
+}
+
+/// Output of a full SPDZ-authenticated SLH-DSA-SHAKE signing run.
+#[derive(Debug, Clone)]
+pub struct SpdzSignOutput {
+    /// Standard FIPS 205 signature bytes.
+    pub signature: Vec<u8>,
+    /// Authenticated 64-lane triples consumed (`600` per Keccak permutation).
+    pub triples: usize,
+}
+
+impl SpdzSignOutput {
+    /// Number of `Keccak-f[1600]` permutations evaluated under SPDZ.
+    #[must_use]
+    pub fn permutations(&self) -> usize {
+        self.triples / TRIPLES_PER_PERMUTATION
+    }
+}
+
+/// Full SPDZ-authenticated FIPS 205 `slh_sign_internal` for the six
+/// `SLH-DSA-SHAKE-*` parameter sets: `PRF_msg`, the FORS trees and every
+/// XMSS hypertree layer run on authenticated SPDZ lanes with a batch MAC
+/// check after each Keccak permutation. Output is byte-identical to the
+/// semi-honest [`crate::mpc_prf::mpc_sign_shake_internal`].
+///
+/// # Errors
+///
+/// Propagates share conversion, authenticated sponge errors, and
+/// [`Error::MacCheckFailed`] on detected active corruption.
+pub fn spdz_sign_shake_internal(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let params = xor_shares.params;
+    let dims = ShakeDims::of(params)?;
+    let pk_seed = &xor_shares.verification_key[..dims.n];
+    let pk_root = &xor_shares.verification_key[dims.n..2 * dims.n];
+    let opt = opt_rand.unwrap_or(pk_seed);
+    if opt.len() != dims.n {
+        return Err(Error::RosterConfig("opt_rand must be n bytes"));
+    }
+
+    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
+
+    // Step 1: R = PRF_msg([SK.prf], opt_rand, msg) under SPDZ.
+    let randomizer = spdz_prf_msg(&xor_shares.sk_prf, opt, msg, &mut ctx)?;
+
+    // Step 2: Public digest H_msg(R, PK.seed, PK.root, msg).
+    let digest = spdz_h_msg_digest(pk_seed, pk_root, &randomizer, msg, dims)?;
+    let md = &digest[..dims.md];
+    let (mut idx_tree, mut idx_leaf) = h_msg_indices(dims, &digest);
+
+    let tree = MpcTreeCtx {
+        dims,
+        pk_seed,
+        sk_seed_shares: &xor_shares.sk_seed,
+    };
+
+    // Step 3: FORS signing under SPDZ.
+    let mut sig = Vec::with_capacity(params.signature_size());
+    sig.extend_from_slice(&randomizer);
+    let fors_indices = base_2b(md, dims.a, dims.k);
+    let mut fors_roots = Vec::with_capacity(dims.k * dims.n);
+    for (i, &sel) in fors_indices.iter().enumerate() {
+        let res = spdz_fors_tree(
+            &tree,
+            idx_tree,
+            idx_leaf,
+            i as u32,
+            u32::from(sel),
+            &mut ctx,
+        )?;
+        sig.extend_from_slice(&res.selected_sk);
+        for node in res.auth {
+            sig.extend_from_slice(&node);
+        }
+        fors_roots.extend_from_slice(&res.root);
+    }
+    let fors_pk_adrs = adrs_fors_roots(idx_tree, idx_leaf);
+    let mut cur_msg = shake256_pub(&[pk_seed, &fors_pk_adrs, &fors_roots], dims.n);
+
+    // Step 4: Hypertree signing under SPDZ (all d layers).
+    let leaf_mask = (1u64 << dims.h_prime) - 1;
+    for layer in 0..dims.d {
+        let (layer_sig, root) =
+            spdz_xmss_layer_with_ctx(&tree, layer as u32, idx_tree, idx_leaf, &cur_msg, &mut ctx)?;
+        sig.extend_from_slice(&layer_sig);
+        cur_msg = root;
+        idx_leaf = (idx_tree & leaf_mask) as u32;
+        idx_tree >>= dims.h_prime;
+    }
+
+    debug_assert_eq!(sig.len(), params.signature_size());
+    Ok(SpdzSignOutput {
+        signature: sig,
+        triples: ctx.triples_consumed(),
+    })
+}
+
+/// Pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` with the whole signing
+/// computation under SPDZ-authenticated Boolean MPC (#664). Prepends
+/// `[0x00, ctx.len(), ctx]` per FIPS 205 §10.2.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or propagates
+/// [`spdz_sign_shake_internal`] errors.
+pub fn spdz_sign_shake(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    let ctx_len = u8::try_from(ctx.len())
+        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
+    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
+    framed.push(0x00);
+    framed.push(ctx_len);
+    framed.extend_from_slice(ctx);
+    framed.extend_from_slice(msg);
+    spdz_sign_shake_internal(shares, &framed, opt_rand)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,6 +835,133 @@ mod tests {
             sig_bytes, plain,
             "SPDZ top-layer signature must be bit-identical to deterministic FIPS 205 signing"
         );
+    }
+
+    #[test]
+    fn spdz_prf_msg_matches_semi_honest_across_block_boundaries() {
+        let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = ShakeDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+
+        // Empty, short (1 block), exact block boundary, and multi-block
+        // messages: 16 + 16 + msg_len crosses the 136-byte rate for
+        // msg_len = 104 (fills block 0 exactly) and 250 (two blocks).
+        let messages: Vec<Vec<u8>> = vec![
+            Vec::new(),
+            b"short message".to_vec(),
+            vec![0x5a; 104],
+            (0..250u16).map(|i| (i % 251) as u8).collect(),
+        ];
+        for msg in &messages {
+            let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+            let spdz_r = spdz_prf_msg(&xor.sk_prf, pk_seed, msg, &mut ctx).expect("spdz prf_msg");
+            let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+            let semi_r = crate::mpc_prf::mpc_prf_msg(&xor.sk_prf, pk_seed, msg, &mut beaver)
+                .expect("semi prf_msg");
+            assert_eq!(spdz_r, semi_r, "PRF_msg mismatch for msg len {}", msg.len());
+            let blocks = ((2 * dims.n + msg.len()) / SHAKE256_RATE + 1) as usize;
+            assert_eq!(ctx.triples_consumed(), blocks * TRIPLES_PER_PERMUTATION);
+        }
+
+        // Tampering inside the second block aborts with MacCheckFailed.
+        let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
+            target_gate: Some(TRIPLES_PER_PERMUTATION + 5),
+            flip_mask: 1 << 3,
+        });
+        let long_msg = vec![0x42u8; 250];
+        let err = spdz_prf_msg(&xor.sk_prf, pk_seed, &long_msg, &mut ctx)
+            .expect_err("tampered second block must abort");
+        assert!(matches!(err, Error::MacCheckFailed), "got {err:?}");
+    }
+
+    #[test]
+    fn spdz_fors_tree_matches_semi_honest_tree() {
+        let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = ShakeDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+        let tree_ctx = MpcTreeCtx {
+            dims,
+            pk_seed,
+            sk_seed_shares: &xor.sk_seed,
+        };
+        let (idx_tree, idx_leaf) = (7u64, 3u32);
+        let (tree_idx, selected_local) = (5u32, 17u32);
+
+        let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+        let semi = crate::mpc_prf::mpc_fors_tree(
+            &tree_ctx,
+            idx_tree,
+            idx_leaf,
+            tree_idx,
+            selected_local,
+            &mut beaver,
+        )
+        .expect("semi FORS tree");
+
+        let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        let spdz = spdz_fors_tree(
+            &tree_ctx,
+            idx_tree,
+            idx_leaf,
+            tree_idx,
+            selected_local,
+            &mut ctx,
+        )
+        .expect("spdz FORS tree");
+        assert_eq!(
+            spdz.selected_sk, semi.selected_sk,
+            "selected FORS sk mismatch"
+        );
+        assert_eq!(spdz.auth, semi.auth, "FORS auth path mismatch");
+        assert_eq!(spdz.root, semi.root, "FORS root mismatch");
+        // One 128f FORS tree: 1 permutation for the selected leaf's PRF and
+        // 2 per sibling leaf (PRF + leaf hash), 63 siblings.
+        assert_eq!(ctx.triples_consumed(), 127 * TRIPLES_PER_PERMUTATION);
+
+        // A tampered permutation inside the FORS tree aborts.
+        let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
+            target_gate: Some(3 * TRIPLES_PER_PERMUTATION + 7),
+            flip_mask: 1,
+        });
+        let res = spdz_fors_tree(
+            &tree_ctx,
+            idx_tree,
+            idx_leaf,
+            tree_idx,
+            selected_local,
+            &mut ctx,
+        );
+        assert!(
+            matches!(res, Err(Error::MacCheckFailed)),
+            "tampered FORS tree must abort with MacCheckFailed"
+        );
+    }
+
+    /// Full FIPS 205 signature with every SPDZ-authenticated layer (FORS +
+    /// all hypertree layers + PRF_msg). Heavy (~92k Keccak permutations,
+    /// ~55M triples): run with `cargo test -p confium-tc-slh-dsa --release
+    /// -- --ignored`.
+    #[test]
+    #[ignore = "heavy: full SPDZ SLH-DSA signing (~92k permutations); run with --release --ignored"]
+    fn spdz_sign_shake_full_matches_single_holder() {
+        let params = ParameterSet::Shake128f;
+        let (seed, parsed, vk) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"full SPDZ SLH-DSA-SHAKE-128f";
+        let out = spdz_sign_shake(&subset, msg, &[], None).expect("spdz sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(out.signature, plain, "SPDZ signature must be bit-identical");
+        // 128f: FORS 33*127 + 22 layers (~4,060 each) + PRF_msg (1 perm).
+        assert!(out.permutations() > 90_000, "got {}", out.permutations());
     }
 
     #[test]
