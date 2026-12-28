@@ -60,10 +60,10 @@ Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor — the shared `confium_tc_core::boolean_mpc::ot`
 stack now provides Chou–Orlandi base OT, IKNP extension, COT/ROT,
 two-party semi-honest triple/daBit generation and OT-generated
-authenticated 64-lane triples for `SpdzContext` (`from_preprocessed_two_party`),
-with IKNP exercised over `confium-net-noise`; n > 2 authenticated
-preprocessing and daBit wiring remain, and it is not yet wired into the
-SLH-DSA SPDZ signing), the network
+authenticated 64-lane triples and authenticated daBits for `SpdzContext` /
+`ZqContext` (`from_preprocessed_two_party`), with IKNP exercised over
+`confium-net-noise`; n > 2 authenticated preprocessing remains, and it is
+not yet wired into the SLH-DSA SPDZ signing), the network
 round engine (24 online rounds per permutation), SHA2 parameter sets, and
 distributed keygen. Cheater identification on abort is available for
 `n >= 3` (degree-1 Shamir/RS MAC sharing; `MacCheckFailed { parties }`).
