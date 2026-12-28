@@ -256,6 +256,32 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
+    // 4b. SLH-DSA-SHAKE-128f top XMSS tree under SPDZ GF(2^64) MACs (#664)
+    {
+        let set = SlhSet::Shake128f;
+        let kp = slh_drv::keygen(set).expect("slh keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, set, 2, 3).expect("deal");
+        let parsed: Vec<_> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = [0x42u8; 16];
+        let t0 = Instant::now();
+        let out = confium_tc_slh_dsa::mpc_spdz_prf::spdz_xmss_layer(&subset, 0, 7, 3, &msg)
+            .expect("spdz top xmss layer");
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        rows.push(EvalRow {
+            scheme: "SLH-DSA-SHAKE-128f top-XMSS SPDZ (2-of-3)",
+            standard: "FIPS 205",
+            trust_grade: "active malicious security (SPDZ GF(2^64), 2^-64 soundness; in-process, trusted preprocessing)",
+            online_rounds: u32::try_from(out.permutations() * 24).expect("fits u32"),
+            artifact_bytes: out.sig_and_auth.len(),
+            elapsed_ms,
+        });
+    }
+
     // 5. FROST Ed448 (RFC 8032)
     {
         let shares = ed448::keygen(2, 3).expect("ed448 keygen");
@@ -314,7 +340,7 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
-    assert_eq!(rows.len(), 16);
+    assert_eq!(rows.len(), 17);
     for r in &rows {
         println!(
             "{:<34} | {:<15} | {:>6} rds | {:>5} B | {:>8.2} ms | {}",

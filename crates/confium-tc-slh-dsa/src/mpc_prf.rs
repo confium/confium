@@ -347,7 +347,7 @@ fn mpc_shake256_segments(
     Ok(out)
 }
 
-fn xor_open(shares: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn xor_open(shares: &[Vec<u8>]) -> Vec<u8> {
     let mut out = vec![0u8; shares[0].len()];
     for s in shares {
         for (d, &b) in out.iter_mut().zip(s) {
@@ -548,20 +548,20 @@ pub fn mpc_fors_leaf_and_open(
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
-struct ShakeDims {
-    n: usize,
-    h: usize,
-    d: usize,
-    h_prime: usize,
-    a: usize,
-    k: usize,
-    m: usize,
-    md: usize,
-    wots_len: usize,
+pub(crate) struct ShakeDims {
+    pub(crate) n: usize,
+    pub(crate) h: usize,
+    pub(crate) d: usize,
+    pub(crate) h_prime: usize,
+    pub(crate) a: usize,
+    pub(crate) k: usize,
+    pub(crate) m: usize,
+    pub(crate) md: usize,
+    pub(crate) wots_len: usize,
 }
 
 impl ShakeDims {
-    fn of(set: ParameterSet) -> Result<Self> {
+    pub(crate) fn of(set: ParameterSet) -> Result<Self> {
         let dims = match set {
             ParameterSet::Shake128s => Self {
                 n: 16,
@@ -639,7 +639,13 @@ impl ShakeDims {
     }
 }
 
-fn adrs_wots_hash(layer: u32, tree: u64, key_pair: u32, chain: u32, hash: u32) -> [u8; 32] {
+pub(crate) fn adrs_wots_hash(
+    layer: u32,
+    tree: u64,
+    key_pair: u32,
+    chain: u32,
+    hash: u32,
+) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[0..4].copy_from_slice(&layer.to_be_bytes());
     a[8..16].copy_from_slice(&tree.to_be_bytes());
@@ -650,7 +656,7 @@ fn adrs_wots_hash(layer: u32, tree: u64, key_pair: u32, chain: u32, hash: u32) -
     a
 }
 
-fn adrs_wots_pk(layer: u32, tree: u64, key_pair: u32) -> [u8; 32] {
+pub(crate) fn adrs_wots_pk(layer: u32, tree: u64, key_pair: u32) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[0..4].copy_from_slice(&layer.to_be_bytes());
     a[8..16].copy_from_slice(&tree.to_be_bytes());
@@ -659,7 +665,7 @@ fn adrs_wots_pk(layer: u32, tree: u64, key_pair: u32) -> [u8; 32] {
     a
 }
 
-fn adrs_hash_tree(layer: u32, tree: u64, height: u32, index: u32) -> [u8; 32] {
+pub(crate) fn adrs_hash_tree(layer: u32, tree: u64, height: u32, index: u32) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[0..4].copy_from_slice(&layer.to_be_bytes());
     a[8..16].copy_from_slice(&tree.to_be_bytes());
@@ -687,7 +693,7 @@ fn adrs_fors_roots(tree: u64, key_pair: u32) -> [u8; 32] {
     a
 }
 
-fn adrs_wots_prf(layer: u32, tree: u64, key_pair: u32, chain: u32) -> [u8; 32] {
+pub(crate) fn adrs_wots_prf(layer: u32, tree: u64, key_pair: u32, chain: u32) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[0..4].copy_from_slice(&layer.to_be_bytes());
     a[8..16].copy_from_slice(&tree.to_be_bytes());
@@ -706,7 +712,7 @@ fn adrs_fors_prf(tree: u64, key_pair: u32, index: u32) -> [u8; 32] {
     a
 }
 
-fn shake256_pub(parts: &[&[u8]], out_len: usize) -> Vec<u8> {
+pub(crate) fn shake256_pub(parts: &[&[u8]], out_len: usize) -> Vec<u8> {
     let mut xof = shake::Shake256::default();
     for p in parts {
         xof.update(p);
@@ -735,7 +741,7 @@ fn base_2b(x: &[u8], b: usize, out_len: usize) -> Vec<u16> {
     out
 }
 
-fn wots_digits(msg: &[u8]) -> Vec<u32> {
+pub(crate) fn wots_digits(msg: &[u8]) -> Vec<u32> {
     let msg_chunks = base_2b(msg, 4, msg.len() * 2);
     let csum: u16 = msg_chunks.iter().map(|&x| 15 - x).sum::<u16>() << 4;
     let csum_chunks = base_2b(&csum.to_be_bytes(), 4, 3);
@@ -746,7 +752,7 @@ fn wots_digits(msg: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-fn pub_f_chain(
+pub(crate) fn pub_f_chain(
     pk_seed: &[u8],
     adrs_template: &[u8; 32],
     start: u32,
@@ -762,10 +768,10 @@ fn pub_f_chain(
     cur
 }
 
-struct MpcTreeCtx<'a> {
-    dims: ShakeDims,
-    pk_seed: &'a [u8],
-    sk_seed_shares: &'a [Vec<u8>],
+pub(crate) struct MpcTreeCtx<'a> {
+    pub(crate) dims: ShakeDims,
+    pub(crate) pk_seed: &'a [u8],
+    pub(crate) sk_seed_shares: &'a [Vec<u8>],
 }
 
 struct ForsTreeResult {
@@ -843,7 +849,7 @@ fn mpc_fors_tree(
 
 /// Compute one XMSS tree layer (`2^{h_prime}` WOTS+ leaves) in MPC, returning
 /// `(wots_sig_and_auth_bytes, xmss_root)`.
-fn mpc_xmss_layer(
+pub(crate) fn mpc_xmss_layer(
     ctx: &MpcTreeCtx<'_>,
     layer: u32,
     idx_tree: u64,
@@ -919,6 +925,34 @@ pub fn mpc_sign_shake_internal(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
+    mpc_sign_shake_internal_impl(shares, msg, opt_rand, false)
+}
+
+/// Same as [`mpc_sign_shake_internal`], but the **top XMSS tree** (the last
+/// hypertree layer, whose root is `PK.root`) is evaluated under
+/// SPDZ-authenticated Boolean MPC (#664) instead of the semi-honest
+/// simulator; the output is byte-identical to the standard deterministic
+/// FIPS 205 signature.
+///
+/// # Errors
+///
+/// Same as [`mpc_sign_shake_internal`], plus
+/// [`Error::MacCheckFailed`] if active tampering is detected in the
+/// authenticated top layer.
+fn mpc_sign_shake_internal_top_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    mpc_sign_shake_internal_impl(shares, msg, opt_rand, true)
+}
+
+fn mpc_sign_shake_internal_impl(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+    spdz_top_layer: bool,
+) -> Result<Vec<u8>> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let params = xor_shares.params;
     let dims = ShakeDims::of(params)?;
@@ -984,14 +1018,27 @@ pub fn mpc_sign_shake_internal(
     // Step 4: Hypertree signing (layers 0..d) in Boolean MPC.
     let leaf_mask = (1u64 << dims.h_prime) - 1;
     for layer in 0..dims.d {
-        let (layer_sig, root) = mpc_xmss_layer(
-            &tree_ctx,
-            layer as u32,
-            idx_tree,
-            idx_leaf,
-            &cur_msg,
-            &mut beaver,
-        )?;
+        let (layer_sig, root) = if spdz_top_layer && layer + 1 == dims.d {
+            let mut spdz_ctx =
+                confium_tc::boolean_mpc::spdz::SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
+            crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx(
+                &tree_ctx,
+                layer as u32,
+                idx_tree,
+                idx_leaf,
+                &cur_msg,
+                &mut spdz_ctx,
+            )?
+        } else {
+            mpc_xmss_layer(
+                &tree_ctx,
+                layer as u32,
+                idx_tree,
+                idx_leaf,
+                &cur_msg,
+                &mut beaver,
+            )?
+        };
         sig.extend_from_slice(&layer_sig);
         cur_msg = root;
         idx_leaf = (idx_tree & leaf_mask) as u32;
@@ -1028,6 +1075,37 @@ pub fn mpc_sign_shake(
     framed.extend_from_slice(ctx);
     framed.extend_from_slice(msg);
     mpc_sign_shake_internal(shares, &framed, opt_rand)
+}
+
+/// Full computation-grade SLH-DSA-SHAKE-* signing with the top XMSS tree
+/// evaluated under SPDZ-authenticated Boolean MPC (#664).
+///
+/// The lower hypertree layers and FORS run on the semi-honest in-process
+/// simulator; the last (top) XMSS layer whose root is `PK.root` runs on
+/// SPDZ/TinyOT `GF(2^64)` authenticated lanes with a batch MAC check per
+/// Keccak permutation and aborts with [`Error::MacCheckFailed`] on active
+/// tampering. The signature is byte-identical to deterministic FIPS 205
+/// signing and verifies with the unmodified `slh-dsa` verifier.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255`, propagates
+/// [`mpc_sign_shake_internal`] errors, plus [`Error::MacCheckFailed`] on
+/// detected active corruption.
+pub fn mpc_sign_shake_top_layer_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    let ctx_len = u8::try_from(ctx.len())
+        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
+    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
+    framed.push(0x00);
+    framed.push(ctx_len);
+    framed.extend_from_slice(ctx);
+    framed.extend_from_slice(msg);
+    mpc_sign_shake_internal_top_spdz(shares, &framed, opt_rand)
 }
 
 #[cfg(test)]

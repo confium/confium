@@ -68,7 +68,39 @@ schemes (all twelve FIPS 205 parameter sets).
 | No coalition below T can sign | yes — T−1 shares reveal nothing | yes — T−1 shares reveal nothing |
 | Signatures are standard FIPS 205 (bit-identical) | yes | yes (all 6 SHAKE parameter sets) |
 | No party ever sees `SK.seed` or `SK.prf` during signing | **no** (combiner holds seed) | **yes** (semi-honest online Boolean MPC) |
-| Offline preprocessing / active security | trusted dealer | trusted streaming Beaver preprocessor; semi-honest (no SPDZ MACs) |
+| Offline preprocessing / active security | trusted dealer | trusted streaming Beaver preprocessor; `mpc_prf` is semi-honest (no SPDZ MACs), the SPDZ top-XMSS-tree layer `mpc_spdz_prf` aborts on tamper |
+
+### Actively secure top-XMSS-tree layer (`mpc_spdz_prf`, #664)
+
+`mpc_spdz_prf` is the first distributed layer from
+`docs/DISTRIBUTED-FEASIBILITY.md`: one XMSS tree (the top hypertree layer
+whose root is `PK.root`) evaluated on the shared SPDZ/TinyOT
+`GF(2^64)` authenticated-lane layer (`confium_tc::boolean_mpc::spdz`) and
+the shared authenticated `Keccak-f[1600]` permutation
+(`confium_tc::boolean_mpc::spdz_keccak`), for the SHAKE parameter sets.
+
+- **Authenticated sponge.** Secret bytes are shared as authenticated
+  lanes (`AuthLane`); every `Keccak-f[1600]` permutation ends with a
+  Fiat-Shamir batch MAC check and aborts with `Error::MacCheckFailed`
+  (soundness 2^-64) — active tampering is detected per permutation.
+- **No secret opening.** `PRF(PK.seed, [SK.seed], ADRS)` yields
+  authenticated shares of the WOTS+ secret; the `F` chain iterates on
+  those shares and opens only the public public signature/chain endpoint
+  after its MAC check. Sibling WOTS+ secrets never leave MPC.
+- **Byte-identical output.** `mpc_spdz_prf::spdz_xmss_layer` produces the
+  same WOTS+ signature, authentication path and XMSS root as the
+  semi-honest `mpc_prf::mpc_xmss_layer`;
+  `mpc_prf::mpc_sign_shake_top_layer_spdz` runs the full FIPS 205
+  signature with the top tree under SPDZ (lower layers semi-honest) and
+  verifies with the unmodified `slh-dsa` verifier.
+- **Remaining boundaries.** Preprocessing (MAC key and authenticated
+  triples, 600 per permutation, ~4.2k permutations for a
+  `SLH-DSA-SHAKE-128f` top tree ≈ 2.5M triples) is OS-random — the
+  simulator is the trusted preprocessor; `SK.seed` enters through the
+  zero-round `GF(2^8)` Lagrange conversion of the Dealer shares; the
+  lower hypertree layers and FORS still use the semi-honest `mpc_prf`
+  simulator; abort is detection-only (no cheater identification); there
+  is no network round engine yet; not constant-time.
 
 ### The one-time-leak consideration
 
@@ -93,10 +125,12 @@ the same trust point the ML-KEM control-grade construction
   `h'` trees) making that protocol substantially heavier than its
   lattice counterpart. The `mpc_prf` layer above implements this
   computation for the six `SLH-DSA-SHAKE-*` sets as a research
-  prototype; SHA2 parameter sets, network-distributed sessions, active
-  security (SPDZ MACs), distributed keygen, and performance remain open.
-  The construction required for a first network-distributed layer and a
-  measured cost estimate are in
+  prototype; the SPDZ-authenticated top-XMSS-tree layer (`mpc_spdz_prf`,
+  #664) adds active security for one XMSS tree. SHA2 parameter sets,
+  network-distributed sessions, OT-based distributed preprocessing,
+  active security for the remaining layers, distributed keygen, and
+  performance remain open. The construction required for a first
+  network-distributed layer and a measured cost estimate are in
   [`docs/DISTRIBUTED-FEASIBILITY.md`](docs/DISTRIBUTED-FEASIBILITY.md).
 
 ## Cost claim: signing cost is the standard single-holder cost

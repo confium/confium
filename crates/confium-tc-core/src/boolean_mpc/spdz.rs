@@ -226,6 +226,7 @@ pub struct SpdzContext {
     alpha_shares: Vec<u64>,
     triples: Vec<Vec<AuthLaneBeaverShare>>,
     cursor: usize,
+    total_consumed: usize,
     opened: OpenedTranscript,
     gates_evaluated: usize,
     fault: ActiveFaultInjection,
@@ -351,6 +352,7 @@ impl SpdzContext {
             alpha_shares,
             triples,
             cursor: 0,
+            total_consumed: 0,
             opened: OpenedTranscript::new(n_parties),
             gates_evaluated: 0,
             fault: ActiveFaultInjection::default(),
@@ -371,10 +373,12 @@ impl SpdzContext {
         Ok(())
     }
 
-    /// Number of authenticated triples consumed so far.
+    /// Total number of authenticated triples consumed over the context's
+    /// lifetime (consumed storage is reclaimed periodically, so this is not
+    /// `triples.len()`).
     #[must_use]
     pub const fn triples_consumed(&self) -> usize {
-        self.cursor
+        self.total_consumed
     }
 
     /// Authenticated value share held by `party` for the public 64-bit
@@ -508,6 +512,7 @@ impl SpdzContext {
         self.ensure_triples(width)?;
         let start = self.cursor;
         self.cursor += width;
+        self.total_consumed += width;
 
         let mut d_open = vec![0u64; width];
         let mut e_open = vec![0u64; width];
@@ -544,6 +549,19 @@ impl SpdzContext {
                 let sum = db.xor(&ea).xor(&t.c);
                 *dst = sum.xor_public(d_open[i] & e_open[i], p == 0, alpha_p);
             }
+        }
+
+        // Reclaim consumed triple storage once it reaches two refill chunks so
+        // long circuits (thousands of Keccak permutations) stay bounded.
+        if self.cursor >= 2 * REFILL_AUTH_TRIPLES {
+            let consumed = self.cursor;
+            for party in &mut self.triples {
+                for t in &mut party[..consumed] {
+                    t.zeroize();
+                }
+                party.drain(..consumed);
+            }
+            self.cursor = 0;
         }
         Ok(out)
     }
@@ -724,6 +742,24 @@ mod tests {
                 Err(BooleanMpcError::MacCheckFailed)
             ));
         }
+    }
+
+    #[test]
+    fn triple_storage_is_reclaimed_and_total_consumed_stays_exact() {
+        let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        let width = 3000usize;
+        for _ in 0..3 {
+            let x = vec![vec![AuthLane::default(); width]; 2];
+            let y = vec![vec![AuthLane::default(); width]; 2];
+            ctx.and_auth_lanes(&x, &y).expect("and");
+        }
+        assert_eq!(ctx.triples_consumed(), 3 * width);
+        // Consumed storage was drained once it crossed two refill chunks.
+        assert!(
+            ctx.triples[0].len() < 2 * REFILL_AUTH_TRIPLES + width,
+            "unreclaimed triple storage: {}",
+            ctx.triples[0].len()
+        );
     }
 
     #[test]

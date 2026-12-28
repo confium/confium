@@ -22,6 +22,37 @@ The prototype is deliberately **in-process and semi-honest**: all party
 shares and the streaming Beaver triple source are held by one driver.
 It is not yet a distributed network protocol.
 
+## Delivered first layer: SPDZ-authenticated top XMSS tree (#664)
+
+`confium_tc_slh_dsa::mpc_spdz_prf` implements the first distributed
+layer described below for the SHAKE parameter sets:
+
+- **Authenticated SHAKE256.** Single-absorb-block `SHAKE256(public_prefix
+  ‖ secret_middle)` on SPDZ/TinyOT `GF(2^64)` authenticated lanes
+  (`confium_tc::boolean_mpc::spdz`) with the shared authenticated
+  `Keccak-f[1600]` permutation
+  (`confium_tc::boolean_mpc::spdz_keccak`). Every permutation ends with a
+  Fiat-Shamir batch MAC check and aborts with `Error::MacCheckFailed`.
+- **Authenticated chain.** `spdz_prf_sk` (`PRF(PK.seed, [SK.seed], ADRS)`)
+  yields authenticated shares of the WOTS+ secret; `spdz_f_chain`
+  iterates `F` on those shares without opening intermediates; `spdz_open`
+  opens only the public endpoint after the MAC check.
+- **One XMSS tree.** `spdz_xmss_layer` evaluates one layer
+  (`2^{h'}` WOTS+ leaves) byte-identically to the semi-honest
+  `mpc_xmss_layer`: a `SLH-DSA-SHAKE-128f` tree is ≈ 4,220 Keccak
+  permutations = ≈ 2.53M authenticated lane triples (600 per
+  permutation), with the tree hashing above the opened WOTS+ public keys
+  computed on public data.
+- **Top-layer signing.** `mpc_prf::mpc_sign_shake_top_layer_spdz` runs
+  the full FIPS 205 signature with the top hypertree layer under SPDZ
+  (lower layers semi-honest) and verifies with the unmodified `slh-dsa`
+  verifier.
+
+Still open: OT-based distributed preprocessing (replacing the OS-RNG
+trusted preprocessor), the network round engine (24 online rounds per
+permutation), the remaining hypertree/FORS layers under SPDZ, SHA2
+parameter sets, and distributed keygen.
+
 ## Gap to fully distributed signing
 
 1. **Distributed preprocessing.** Replace the trusted OS-seeded SHAKE256
@@ -73,16 +104,23 @@ batched AND-gate openings per Keccak round.
 
 - **Security model:** 3-party honest-majority (or 2-party with
   semi-honest preprocessing + active online MACs) over the existing
-  SPDZ `GF(2^64)` share representation.
+  SPDZ `GF(2^64)` share representation. — implemented in-process by
+  `mpc_spdz_prf` (#664); abort is detection-only (single-key SPDZ has no
+  cheater identification).
 - **Offline:** distributed OT-based Beaver AND triples for the top XMSS
   tree's Keccak calls (`~8 × 525` F-hashes plus tree hashing), consumed
-  streaming.
+  streaming. — the current simulator seeds the triples from the OS RNG
+  (trusted preprocessor); OT-based generation remains open.
 - **Online:** one AND-sharing round per Keccak round; each AND gate opens one
   bit; batch MAC check per permutation; abort with identifiable
-  corruptor when a MAC check fails.
+  corruptor when a MAC check fails. — the batch MAC check per permutation
+  is implemented; the network round engine and identifiable abort remain
+  open.
 - **Output:** the same public leaf/chain digests and final standard
   SLH-DSA signature as `mpc_prf`, so unmodified FIPS 205 verifiers
-  accept it.
+  accept it. — byte-identical output verified against the semi-honest
+  layer; `mpc_sign_shake_top_layer_spdz` yields a standard-verifier
+  signature with the top tree under SPDZ.
 
 ## Deliberate boundaries
 
