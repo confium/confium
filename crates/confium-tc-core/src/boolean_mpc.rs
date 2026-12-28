@@ -41,7 +41,28 @@ pub enum BooleanMpcError {
     /// The OS RNG failed while generating preprocessing material.
     #[error("randomness unavailable: {0}")]
     Randomness(String),
+    /// A protocol requires at least two parties.
+    #[error("at least {min} parties are required, got {got}")]
+    TooFewParties {
+        /// Minimum party count.
+        min: usize,
+        /// Party count supplied.
+        got: usize,
+    },
+    /// The authenticated preprocessed triple pool ran out.
+    #[error("insufficient authenticated Beaver triples: need {need}, have {have}")]
+    InsufficientTriples {
+        /// Triples the gate evaluation requires.
+        need: usize,
+        /// Triples still available.
+        have: usize,
+    },
+    /// The SPDZ `GF(2^64)` batch MAC check failed: active corruption detected.
+    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
+    MacCheckFailed,
 }
+
+pub mod spdz;
 
 /// One party's share of a 64-lane Boolean Beaver triple.
 #[derive(Debug, Clone, Copy, Default)]
