@@ -30,10 +30,15 @@
 //! # Trust boundary
 //!
 //! This is an **in-process simulator**: all parties' shares live in this
-//! process, `daBits` and Beaver triples come from the OS RNG (the simulator
-//! is the trusted preprocessor), and shares are XOR/additive without MACs
-//! (semi-honest). See `SECURITY.md` and `docs/FULL-MPC-RESEARCH.md`.
+//! process, and `daBits` plus Beaver triples come from the OS RNG (the
+//! simulator is the trusted preprocessor). [`sign`] uses plain XOR/additive
+//! shares without MACs (semi-honest reference path); [`sign_authenticated`]
+//! upgrades every Boolean gate and opening to SPDZ/TinyOT `GF(2^64)`
+//! authenticated lanes and aborts with [`crate::Error::MacCheckFailed`] on
+//! active tampering. The `Z_q` additive shares stay semi-honest in both. See
+//! `SECURITY.md` and `docs/FULL-MPC-RESEARCH.md`.
 
+use confium_tc::boolean_mpc::spdz::SpdzContext;
 use ml_dsa::{MlDsaParams, Signature, VerifyingKey};
 use zeroize::Zeroize;
 
@@ -42,6 +47,7 @@ use crate::encode::{encode_signature, encode_w1};
 use crate::error::{Error, Result};
 use crate::hash::{shake256, shake256_64};
 use crate::lagrange::lagrange_coefficients;
+use crate::mpc::backend::BooleanBackend;
 use crate::mpc::beaver::{DaBitPool, LaneBeaverPool};
 use crate::mpc::circuit::{mpc_and_all_lanes, mpc_sum_lanes_le, open_lanes};
 use crate::mpc::decompose::{
@@ -219,7 +225,8 @@ pub struct MpcSignature {
     pub dabits: usize,
 }
 
-/// Run full-MPC threshold ML-DSA signing in the in-process simulator.
+/// Run full-MPC threshold ML-DSA signing in the in-process simulator
+/// (semi-honest XOR sharing — the fast reference implementation).
 ///
 /// `keys` are the participants' additive shares for one qualifying subset
 /// (see [`MpcKeyShare::from_share_blobs`]). Returns a standard FIPS 204
@@ -235,6 +242,39 @@ pub fn sign<P: MlDsaParams>(
     keys: &[MpcKeyShare],
     message: &[u8],
     ctx: &[u8],
+) -> Result<MpcSignature> {
+    sign_with::<P, LaneBeaverPool>(keys, message, ctx, None)
+}
+
+/// Run full-MPC threshold ML-DSA signing with SPDZ/TinyOT `GF(2^64)` MAC
+/// authentication (active security with abort).
+///
+/// Same protocol and standard FIPS 204 output as [`sign`], but every
+/// Boolean-MPC AND gate and every opening runs on [`SpdzContext`]
+/// authenticated lanes. Any active corruption of an opened Beaver value or
+/// opened share makes the batch MAC check fail and abort with
+/// [`Error::MacCheckFailed`]. Two semi-honest boundaries remain: the `Z_q`
+/// additive shares (mask shares and the local linear `z`/`r`/`u` arithmetic)
+/// carry no MACs, and preprocessing still comes from the OS RNG (trusted
+/// preprocessor) — see `docs/FULL-MPC-RESEARCH.md` §7.
+///
+/// # Errors
+///
+/// Same as [`sign`], plus [`Error::MacCheckFailed`] on detected active
+/// corruption.
+pub fn sign_authenticated<P: MlDsaParams>(
+    keys: &[MpcKeyShare],
+    message: &[u8],
+    ctx: &[u8],
+) -> Result<MpcSignature> {
+    sign_with::<P, SpdzContext>(keys, message, ctx, None)
+}
+
+fn sign_with<P: MlDsaParams, B: BooleanBackend>(
+    keys: &[MpcKeyShare],
+    message: &[u8],
+    ctx: &[u8],
+    fault: Option<confium_tc::boolean_mpc::spdz::ActiveFaultInjection>,
 ) -> Result<MpcSignature> {
     let params = Params::of::<P>();
     if ctx.len() > 255 {
@@ -280,7 +320,10 @@ pub fn sign<P: MlDsaParams>(
                 attempts: MAX_SIGN_ATTEMPTS,
             });
         }
-        let mut pool = LaneBeaverPool::generate(n, 0)?;
+        let mut pool = B::fresh(n)?;
+        if let Some(fault) = fault {
+            pool.inject_fault(fault);
+        }
         let (y_shares, da_used) = sample_mask_shares(&params, n)?;
         dabits += da_used;
         let w_shares: Vec<Vec<Poly>> = y_shares.iter().map(|y| mul_matrix_vec(&a_hat, y)).collect();
@@ -293,7 +336,8 @@ pub fn sign<P: MlDsaParams>(
             w1_chunks.push(r1);
         }
         drop(w_chunks);
-        let w1 = open_polys(&w1_chunks, params.w1_bits, params.k);
+        let w1 = open_polys(&w1_chunks, params.w1_bits, params.k, &mut pool);
+        pool.verify_opens()?;
         drop(w1_chunks);
 
         let w1_encoded = encode_w1(&params, &w1);
@@ -349,13 +393,16 @@ pub fn sign<P: MlDsaParams>(
         let norms = pool.and_one(&r0_all, &z_all)?;
         let pass = pool.and_one(&norms, &weight_ok)?;
         triples += pool.consumed();
-        if open_lanes(&pass) & 1 == 0 {
+        let accept = open_lanes(&pass, &mut pool);
+        pool.verify_opens()?;
+        if accept & 1 == 0 {
             continue;
         }
 
         // Accepted: open z and h, assemble and self-verify the signature.
         let z = reconstruct_polyvec(&z_shares);
-        let h = open_hint(&hint_planes, params.k);
+        let h = open_hint(&hint_planes, params.k, &mut pool);
+        pool.verify_opens()?;
         let signature = encode_signature(&params, &c_tilde, &z, &h);
         verify_signature::<P>(&first.public_key, message, ctx, &signature)?;
         return Ok(MpcSignature {
@@ -496,6 +543,38 @@ mod tests {
             assert_eq!(recon(&keys, |k| &k.s2), want_s2);
             assert_eq!(recon(&keys, |k| &k.t0), want_t0);
         }
+    }
+
+    #[test]
+    fn authenticated_signing_aborts_on_tampered_opened_value() {
+        use confium_tc::boolean_mpc::spdz::ActiveFaultInjection;
+        let out = inprocess::dealer_keygen::<MlDsa44>(&expanded(7), 2, 3).expect("dealer");
+        let blobs: Vec<&[u8]> = out.shares[..2].iter().map(Vec::as_slice).collect();
+        let keys = MpcKeyShare::from_share_blobs::<MlDsa44>(&blobs).expect("shares");
+        for (gate, mask) in [
+            (0usize, 1u64),
+            (100, 1 << 17),
+            (10_000, 1 << 33),
+            (28_000, 1 << 63),
+        ] {
+            let fault = ActiveFaultInjection {
+                target_gate: Some(gate),
+                flip_mask: mask,
+            };
+            let err = sign_with::<MlDsa44, SpdzContext>(&keys, b"tamper", &[], Some(fault))
+                .expect_err("a tampered opened value must abort the MAC check");
+            assert!(
+                matches!(err, Error::MacCheckFailed),
+                "gate {gate}: expected MacCheckFailed, got {err:?}"
+            );
+        }
+        // The semi-honest backend has no MACs, so the hook is inert there.
+        let fault = ActiveFaultInjection {
+            target_gate: Some(0),
+            flip_mask: 1,
+        };
+        sign_with::<MlDsa44, LaneBeaverPool>(&keys, b"tamper", &[], Some(fault))
+            .expect("semi-honest backend ignores the fault hook");
     }
 
     #[test]

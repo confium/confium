@@ -1,59 +1,72 @@
-//! Bit-sliced Boolean-MPC gates over 64-lane `u64` words.
+//! Bit-sliced Boolean-MPC gates over 64-lane share words.
 //!
 //! `SlicedBits[bit][party]` holds bit `bit` of 64 independent secret
-//! values in the 64 bit-lanes of a `u64`, XOR-shared across parties.
+//! values in the 64 bit-lanes of one share word, XOR-shared across parties.
 //! Every gate below operates on 64 coefficients at once; an AND costs one
 //! Beaver triple regardless of the number of lanes.
 //!
-//! Shares are XOR-additive Boolean shares (semi-honest model — see
-//! `docs/FULL-MPC-RESEARCH.md`). "Opening" is implemented in the
-//! simulator by XOR-summing the parties' shares.
+//! The circuits are generic over [`BooleanBackend`]: the semi-honest XOR
+//! simulator (`u64` words, [`LaneBeaverPool`]) and the actively secure
+//! SPDZ/TinyOT backend (`AuthLane` words, [`SpdzContext`]) evaluate the
+//! same code. "Opening" is recorded for the batch MAC check on the
+//! authenticated backend.
 
 use crate::error::{Error, Result};
-use crate::mpc::beaver::LaneBeaverPool;
+use crate::mpc::backend::{BoolShare, BooleanBackend, xor_public};
 
 /// Bit-width of a canonical `Z_q` coefficient (`q = 8380417 < 2^23`).
 pub(crate) const Q_BITS: usize = 23;
 
-/// A bit-sliced shared vector: `planes[bit][party]` is one `u64` holding
-/// bit `bit` of 64 values in its 64 bit-lanes.
-pub(crate) type SlicedBits = Vec<Vec<u64>>;
+/// A bit-sliced shared vector: `planes[bit][party]` is one share word
+/// holding bit `bit` of 64 values in its 64 bit-lanes.
+pub(crate) type SlicedBits<W = u64> = Vec<Vec<W>>;
+
+/// Shared difference and final borrow vector from a bit-sliced subtractor.
+pub(crate) type SubBorrow<W> = (SlicedBits<W>, Vec<W>);
 
 /// All-zero `SlicedBits` of the given width.
-pub(crate) fn zero_sliced(width: usize, n: usize) -> SlicedBits {
-    vec![vec![0u64; n]; width]
+pub(crate) fn zero_sliced<W: Clone + Default>(width: usize, n: usize) -> SlicedBits<W> {
+    vec![vec![W::default(); n]; width]
 }
 
-/// Public constant `val` as a `SlicedBits`: party 0 holds the set bits on
-/// every lane (the XOR of all parties equals the constant on every lane).
-pub(crate) fn const_sliced(val: u64, width: usize, n: usize) -> SlicedBits {
+/// Public constant `val` as a `SlicedBits`: party 0 carries the set bits
+/// on every lane (on the authenticated backend, every party carries its
+/// `alpha`-weighted MAC share).
+pub(crate) fn const_sliced<B: BooleanBackend>(
+    val: u64,
+    width: usize,
+    be: &B,
+) -> SlicedBits<B::Word> {
+    let n = be.party_count();
     let mut out = zero_sliced(width, n);
     for (bit, plane) in out.iter_mut().enumerate() {
         if (val >> bit) & 1 == 1 {
-            plane[0] = u64::MAX;
+            for (p, slot) in plane.iter_mut().enumerate() {
+                *slot = be.public_lane(p, u64::MAX);
+            }
         }
     }
     out
 }
 
 /// XOR a public constant into a shared value (free wiring).
-pub(crate) fn xor_const(a: &SlicedBits, val: u64) -> SlicedBits {
+pub(crate) fn xor_const<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
+    val: u64,
+    be: &B,
+) -> SlicedBits<B::Word> {
     let mut out = a.clone();
     for (bit, plane) in out.iter_mut().enumerate() {
         if (val >> bit) & 1 == 1 {
-            plane[0] ^= u64::MAX;
+            *plane = xor_public(plane, u64::MAX, be);
         }
     }
     out
 }
 
 /// Bitwise NOT of a lane-bit vector (free wiring).
-pub(crate) fn not(bits: &[u64]) -> Vec<u64> {
-    let mut out = bits.to_vec();
-    if let Some(first) = out.first_mut() {
-        *first ^= u64::MAX;
-    }
-    out
+pub(crate) fn not<B: BooleanBackend>(bits: &[B::Word], be: &B) -> Vec<B::Word> {
+    xor_public(bits, u64::MAX, be)
 }
 
 /// Bit-sliced ripple-carry adder of two `w`-bit values (`w + 1`-bit output).
@@ -62,31 +75,31 @@ pub(crate) fn not(bits: &[u64]) -> Vec<u64> {
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_add(
-    a: &SlicedBits,
-    b: &SlicedBits,
-    pool: &mut LaneBeaverPool,
-) -> Result<SlicedBits> {
+/// Propagates backend gate errors.
+pub(crate) fn mpc_add<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
+    b: &SlicedBits<B::Word>,
+    be: &mut B,
+) -> Result<SlicedBits<B::Word>> {
     let w = a.len();
-    let n = pool.party_count();
+    let n = be.party_count();
     if b.len() != w {
         return Err(Error::MalformedShare("adder operand width mismatch"));
     }
-    let mut out = zero_sliced(w + 1, n);
-    let mut carry = vec![0u64; n];
+    let mut out: SlicedBits<B::Word> = zero_sliced(w + 1, n);
+    let mut carry: Vec<B::Word> = vec![B::Word::default(); n];
     for bit in 0..w {
         for p in 0..n {
-            out[bit][p] = a[bit][p] ^ b[bit][p] ^ carry[p];
+            out[bit][p] = a[bit][p].share_xor(&b[bit][p]).share_xor(&carry[p]);
         }
         if bit == 0 {
-            carry = pool.and_one(&a[0], &b[0])?;
+            carry = be.and_one(&a[0], &b[0])?;
         } else {
-            let ac: Vec<u64> = (0..n).map(|p| a[bit][p] ^ carry[p]).collect();
-            let bc: Vec<u64> = (0..n).map(|p| b[bit][p] ^ carry[p]).collect();
-            let prod = pool.and_one(&ac, &bc)?;
+            let ac: Vec<B::Word> = (0..n).map(|p| a[bit][p].share_xor(&carry[p])).collect();
+            let bc: Vec<B::Word> = (0..n).map(|p| b[bit][p].share_xor(&carry[p])).collect();
+            let prod = be.and_one(&ac, &bc)?;
             for p in 0..n {
-                carry[p] ^= prod[p];
+                carry[p] = carry[p].share_xor(&prod[p]);
             }
         }
     }
@@ -98,14 +111,14 @@ pub(crate) fn mpc_add(
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_add_const(
-    a: &SlicedBits,
+/// Propagates backend gate errors.
+pub(crate) fn mpc_add_const<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
     c: u64,
-    pool: &mut LaneBeaverPool,
-) -> Result<SlicedBits> {
-    let b = const_sliced(c, a.len(), pool.party_count());
-    mpc_add(a, &b, pool)
+    be: &mut B,
+) -> Result<SlicedBits<B::Word>> {
+    let b = const_sliced(c, a.len(), be);
+    mpc_add(a, &b, be)
 }
 
 /// Subtract public constant `c` from a `w`-bit shared value using two's
@@ -113,21 +126,21 @@ pub(crate) fn mpc_add_const(
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_sub_const(
-    a: &SlicedBits,
+/// Propagates backend gate errors.
+pub(crate) fn mpc_sub_const<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
     c: u64,
-    pool: &mut LaneBeaverPool,
-) -> Result<(SlicedBits, Vec<u64>)> {
+    be: &mut B,
+) -> Result<SubBorrow<B::Word>> {
     let w = a.len();
     if w == 0 || w >= 64 {
         return Err(Error::MalformedShare("unsupported subtractor width"));
     }
     let mask = (1u64 << w) - 1;
     let neg_c = c.wrapping_neg() & mask;
-    let mut sum = mpc_add_const(a, neg_c, pool)?;
-    let mut borrow = sum.pop().expect("carry bit");
-    borrow[0] ^= u64::MAX;
+    let mut sum = mpc_add_const(a, neg_c, be)?;
+    let borrow = sum.pop().expect("carry bit");
+    let borrow = not(&borrow, be);
     Ok((sum, borrow))
 }
 
@@ -139,32 +152,31 @@ pub(crate) fn mpc_sub_const(
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_sub(
-    a: &SlicedBits,
-    b: &SlicedBits,
-    pool: &mut LaneBeaverPool,
-) -> Result<(SlicedBits, Vec<u64>)> {
+/// Propagates backend gate errors.
+pub(crate) fn mpc_sub<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
+    b: &SlicedBits<B::Word>,
+    be: &mut B,
+) -> Result<SubBorrow<B::Word>> {
     let w = a.len();
-    let n = pool.party_count();
+    let n = be.party_count();
     if b.len() != w {
         return Err(Error::MalformedShare("subtractor operand width mismatch"));
     }
-    let mut out = zero_sliced(w, n);
-    let mut borrow = vec![0u64; n];
+    let mut out: SlicedBits<B::Word> = zero_sliced(w, n);
+    let mut borrow: Vec<B::Word> = vec![B::Word::default(); n];
     for bit in 0..w {
         for p in 0..n {
-            out[bit][p] = a[bit][p] ^ b[bit][p] ^ borrow[p];
+            out[bit][p] = a[bit][p].share_xor(&b[bit][p]).share_xor(&borrow[p]);
         }
-        // `~a` flips only lane-party 0's share: XOR of all shares negates for
-        // any party count. Flipping every share would only negate for odd `n`.
-        let mut not_a: Vec<u64> = a[bit].clone();
-        not_a[0] ^= u64::MAX;
-        let lhs: Vec<u64> = (0..n).map(|p| not_a[p] ^ borrow[p]).collect();
-        let rhs: Vec<u64> = (0..n).map(|p| b[bit][p] ^ borrow[p]).collect();
-        let prod = pool.and_one(&lhs, &rhs)?;
+        // `~a` is a public XOR on the shared bit: party 0's share flips and
+        // the authenticated backend adjusts every party's MAC share with it.
+        let not_a = not(&a[bit], be);
+        let lhs: Vec<B::Word> = (0..n).map(|p| not_a[p].share_xor(&borrow[p])).collect();
+        let rhs: Vec<B::Word> = (0..n).map(|p| b[bit][p].share_xor(&borrow[p])).collect();
+        let prod = be.and_one(&lhs, &rhs)?;
         for p in 0..n {
-            borrow[p] ^= prod[p];
+            borrow[p] = borrow[p].share_xor(&prod[p]);
         }
     }
     Ok((out, borrow))
@@ -174,13 +186,13 @@ pub(crate) fn mpc_sub(
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_lt(
-    a: &SlicedBits,
-    b: &SlicedBits,
-    pool: &mut LaneBeaverPool,
-) -> Result<Vec<u64>> {
-    Ok(mpc_sub(a, b, pool)?.1)
+/// Propagates backend gate errors.
+pub(crate) fn mpc_lt<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
+    b: &SlicedBits<B::Word>,
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
+    Ok(mpc_sub(a, b, be)?.1)
 }
 
 /// Oblivious lane-wise mux: `sel ? if_true : if_false` over `w` bits
@@ -188,31 +200,31 @@ pub(crate) fn mpc_lt(
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_mux(
-    sel: &[u64],
-    if_true: &[Vec<u64>],
-    if_false: &[Vec<u64>],
-    pool: &mut LaneBeaverPool,
-) -> Result<SlicedBits> {
+/// Propagates backend gate errors.
+pub(crate) fn mpc_mux<B: BooleanBackend>(
+    sel: &[B::Word],
+    if_true: &[Vec<B::Word>],
+    if_false: &[Vec<B::Word>],
+    be: &mut B,
+) -> Result<SlicedBits<B::Word>> {
     let w = if_true.len();
-    let n = pool.party_count();
+    let n = be.party_count();
     if if_false.len() != w {
         return Err(Error::MalformedShare("mux operand width mismatch"));
     }
-    let mut sel_mat = vec![vec![0u64; w]; n];
-    let mut diff_mat = vec![vec![0u64; w]; n];
+    let mut sel_mat: Vec<Vec<B::Word>> = vec![vec![B::Word::default(); w]; n];
+    let mut diff_mat: Vec<Vec<B::Word>> = vec![vec![B::Word::default(); w]; n];
     for p in 0..n {
         for bit in 0..w {
-            sel_mat[p][bit] = sel[p];
-            diff_mat[p][bit] = if_true[bit][p] ^ if_false[bit][p];
+            sel_mat[p][bit] = sel[p].clone();
+            diff_mat[p][bit] = if_true[bit][p].share_xor(&if_false[bit][p]);
         }
     }
-    let masked = pool.and_lanes(&sel_mat, &diff_mat)?;
-    let mut out = zero_sliced(w, n);
+    let masked = be.and_lanes(&sel_mat, &diff_mat)?;
+    let mut out: SlicedBits<B::Word> = zero_sliced(w, n);
     for (bit, plane) in out.iter_mut().enumerate() {
         for (p, dst) in plane.iter_mut().enumerate() {
-            *dst = if_false[bit][p] ^ masked[p][bit];
+            *dst = if_false[bit][p].share_xor(&masked[p][bit]);
         }
     }
     Ok(out)
@@ -222,16 +234,20 @@ pub(crate) fn mpc_mux(
 ///
 /// # Errors
 ///
-/// Returns [`Error::MalformedShare`] on an empty list or propagates pool errors.
-pub(crate) fn mpc_or_reduce(planes: &[Vec<u64>], pool: &mut LaneBeaverPool) -> Result<Vec<u64>> {
+/// Returns [`Error::MalformedShare`] on an empty list or propagates backend
+/// gate errors.
+pub(crate) fn mpc_or_reduce<B: BooleanBackend>(
+    planes: &[Vec<B::Word>],
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
     let first = planes
         .first()
         .ok_or(Error::MalformedShare("empty OR-reduce"))?;
     let mut acc = first.clone();
     for b in &planes[1..] {
-        let prod = pool.and_one(&acc, b)?;
+        let prod = be.and_one(&acc, b)?;
         for p in 0..acc.len() {
-            acc[p] ^= b[p] ^ prod[p];
+            acc[p] = acc[p].share_xor(&b[p]).share_xor(&prod[p]);
         }
     }
     Ok(acc)
@@ -241,11 +257,15 @@ pub(crate) fn mpc_or_reduce(planes: &[Vec<u64>], pool: &mut LaneBeaverPool) -> R
 ///
 /// # Errors
 ///
-/// Propagates Beaver pool errors.
-pub(crate) fn mpc_eq_const(a: &SlicedBits, c: u64, pool: &mut LaneBeaverPool) -> Result<Vec<u64>> {
-    let diff = xor_const(a, c);
-    let or = mpc_or_reduce(&diff, pool)?;
-    Ok(not(&or))
+/// Propagates backend gate errors.
+pub(crate) fn mpc_eq_const<B: BooleanBackend>(
+    a: &SlicedBits<B::Word>,
+    c: u64,
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
+    let diff = xor_const(a, c, be);
+    let or = mpc_or_reduce(&diff, be)?;
+    Ok(not(&or, be))
 }
 
 /// AND of every bit across `chunks` and across all 64 lanes; the result is
@@ -253,25 +273,26 @@ pub(crate) fn mpc_eq_const(a: &SlicedBits, c: u64, pool: &mut LaneBeaverPool) ->
 ///
 /// # Errors
 ///
-/// Returns [`Error::MalformedShare`] on an empty list or propagates pool errors.
-pub(crate) fn mpc_and_all_lanes(
-    chunks: &[Vec<u64>],
-    pool: &mut LaneBeaverPool,
-) -> Result<Vec<u64>> {
+/// Returns [`Error::MalformedShare`] on an empty list or propagates backend
+/// gate errors.
+pub(crate) fn mpc_and_all_lanes<B: BooleanBackend>(
+    chunks: &[Vec<B::Word>],
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
     let first = chunks
         .first()
         .ok_or(Error::MalformedShare("empty AND-reduce"))?;
     let mut acc = first.clone();
     for c in &chunks[1..] {
-        acc = pool.and_one(&acc, c)?;
+        acc = be.and_one(&acc, c)?;
     }
-    let mut shift = 32usize;
+    let mut shift = 32u32;
     while shift > 0 {
-        let hi: Vec<u64> = acc.iter().map(|p| p >> shift).collect();
-        let mut prod = pool.and_one(&acc, &hi)?;
+        let hi: Vec<B::Word> = acc.iter().map(|w| w.share_shr(shift)).collect();
+        let mut prod = be.and_one(&acc, &hi)?;
         let mask = (1u64 << shift) - 1;
         for word in &mut prod {
-            *word &= mask;
+            *word = word.share_and_public(mask);
         }
         acc = prod;
         shift >>= 1;
@@ -283,27 +304,28 @@ pub(crate) fn mpc_and_all_lanes(
 /// all 64 lanes is `<= bound`.
 ///
 /// Sums the planes lane-wise with a pairwise adder tree, folds the 64 lanes
-/// horizontally, then compares the 11-bit total against `bound + 1`.
+/// horizontally, then compares the total against `bound + 1`.
 ///
 /// # Errors
 ///
-/// Returns [`Error::MalformedShare`] on an empty list or propagates pool errors.
-pub(crate) fn mpc_sum_lanes_le(
-    planes: &[Vec<u64>],
+/// Returns [`Error::MalformedShare`] on an empty list or propagates backend
+/// gate errors.
+pub(crate) fn mpc_sum_lanes_le<B: BooleanBackend>(
+    planes: &[Vec<B::Word>],
     bound: u64,
-    pool: &mut LaneBeaverPool,
-) -> Result<Vec<u64>> {
-    let n = pool.party_count();
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
+    let n = be.party_count();
     if planes.is_empty() {
-        return Ok(not(&vec![0u64; n]));
+        return Ok(not(&vec![B::Word::default(); n], be));
     }
     // Lane-parallel pairwise sum of the 1-bit planes.
-    let mut level: Vec<SlicedBits> = planes.iter().map(|p| vec![p.clone()]).collect();
+    let mut level: Vec<SlicedBits<B::Word>> = planes.iter().map(|p| vec![p.clone()]).collect();
     while level.len() > 1 {
-        let mut next: Vec<SlicedBits> = Vec::with_capacity(level.len().div_ceil(2));
+        let mut next: Vec<SlicedBits<B::Word>> = Vec::with_capacity(level.len().div_ceil(2));
         for pair in level.chunks(2) {
             if let [a, b] = pair {
-                next.push(mpc_add(a, b, pool)?);
+                next.push(mpc_add(a, b, be)?);
             } else {
                 next.push(pair[0].clone());
             }
@@ -311,10 +333,10 @@ pub(crate) fn mpc_sum_lanes_le(
         // Non-power-of-two plane counts leave a narrower leftover at a higher
         // level; zero-extend every partial sum to the widest width so the next
         // level's operands match.
-        let width = next.iter().map(SlicedBits::len).max().unwrap_or(0);
+        let width = next.iter().map(Vec::len).max().unwrap_or(0);
         for entry in &mut next {
             while entry.len() < width {
-                entry.push(vec![0u64; n]);
+                entry.push(vec![B::Word::default(); n]);
             }
         }
         level = next;
@@ -322,39 +344,34 @@ pub(crate) fn mpc_sum_lanes_le(
     let mut sum = level.pop().expect("level is non-empty");
 
     // Horizontal fold: lane `l` of `sum` holds a partial count.
-    let mut shift = 32usize;
+    let mut shift = 32u32;
     while shift > 0 {
-        let hi: SlicedBits = sum
+        let hi: SlicedBits<B::Word> = sum
             .iter()
-            .map(|plane| plane.iter().map(|p| p >> shift).collect())
+            .map(|plane| plane.iter().map(|w| w.share_shr(shift)).collect())
             .collect();
-        sum = mpc_add(&sum, &hi, pool)?;
+        sum = mpc_add(&sum, &hi, be)?;
         let mask = (1u64 << shift) - 1;
         for plane in &mut sum {
-            for p in plane {
-                *p &= mask;
+            for w in plane {
+                *w = w.share_and_public(mask);
             }
         }
         shift >>= 1;
     }
-    let (_, borrow) = mpc_sub_const(&sum, bound + 1, pool)?;
+    let (_, borrow) = mpc_sub_const(&sum, bound + 1, be)?;
     Ok(borrow)
 }
 
-/// Open (XOR-sum) a `SlicedBits` into public per-plane lane words.
-pub(crate) fn open_planes(bits: &[Vec<u64>]) -> Vec<u64> {
-    let mut out = vec![0u64; bits.len()];
-    for (plane, o) in bits.iter().zip(out.iter_mut()) {
-        for &p in plane {
-            *o ^= p;
-        }
-    }
-    out
+/// Open a `SlicedBits` into public per-plane lane words (recorded for the
+/// batch MAC check on the authenticated backend).
+pub(crate) fn open_planes<B: BooleanBackend>(bits: &[Vec<B::Word>], be: &mut B) -> Vec<u64> {
+    bits.iter().map(|plane| be.open_lane(plane)).collect()
 }
 
-/// Open (XOR-sum) one 1-bit lane vector into a public lane word.
-pub(crate) fn open_lanes(bits: &[u64]) -> u64 {
-    bits.iter().fold(0u64, |acc, &p| acc ^ p)
+/// Open one 1-bit lane vector into a public lane word.
+pub(crate) fn open_lanes<B: BooleanBackend>(bits: &[B::Word], be: &mut B) -> u64 {
+    be.open_lane(bits)
 }
 
 /// Unpack `lanes` values of `width` bits from public per-plane lane words.

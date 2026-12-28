@@ -155,6 +155,12 @@ pub enum Error {
     #[error("unsupported parameter set tag {0}")]
     UnsupportedParameterSet(u8),
 
+    /// The SPDZ/TinyOT `GF(2^64)` batch MAC check failed: active corruption
+    /// was detected in the Boolean-MPC layer (protocol aborts; cheater
+    /// identification needs the redundant-MAC layer).
+    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
+    MacCheckFailed,
+
     /// A framework-level (session driver) error surfaced through the
     /// scheme boundary; the numeric code identifies the cause.
     #[error("framework error code {code}")]
@@ -209,6 +215,8 @@ pub mod code {
     pub const UNSUPPORTED_PARAMETER_SET: u32 = 0x14;
     /// Framework error pass-through.
     pub const FRAMEWORK: u32 = 0x15;
+    /// SPDZ MAC check failure (active corruption).
+    pub const MAC_CHECK_FAILED: u32 = 0x16;
 }
 
 impl Error {
@@ -237,6 +245,7 @@ impl Error {
             Self::AggregateVerificationFailed => c(code::AGGREGATE_VERIFY_FAILED),
             Self::MissingKeyMaterial => c(code::MISSING_KEY_MATERIAL),
             Self::InvalidKeyLength { .. } => c(code::INVALID_KEY_LENGTH),
+            Self::MacCheckFailed => c(code::MAC_CHECK_FAILED),
             Self::Randomness(_) => c(code::RANDOMNESS),
             Self::UnsupportedParameterSet(_) => c(code::UNSUPPORTED_PARAMETER_SET),
             Self::Framework { .. } => c(code::FRAMEWORK),

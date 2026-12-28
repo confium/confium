@@ -208,10 +208,16 @@ Not implemented (deliberately out of scope for the research prototype):
    an XOR-sum. A network protocol must exchange one message per AND layer
    and synchronize rounds (the circuits batch naturally, but the round
    count of a full attempt is in the hundreds before batching).
-2. **Active security.** XOR/additive shares carry no MACs. `confium_tc_ml_kem::mpc_spdz`
-   (`GF(2^64)` MACs + Fiat-Shamir batch check) is the template for
-   upgrading the share representation; a malicious participant can
-   currently bias outputs and abort without identification.
+2. **Active security (partial).** `mpc::sign_authenticated` runs the
+   Boolean layer on the shared SPDZ/TinyOT `GF(2^64)` MAC layer
+   (`confium_tc_core::boolean_mpc::spdz`, extracted from
+   `confium_tc_ml_kem::mpc_spdz`): every gate and opening is
+   MAC-authenticated under a secret-shared key, each opening phase ends
+   with a Fiat-Shamir batch MAC check, and tampering aborts with
+   `Error::MacCheckFailed` (soundness 2^-64) without identifying
+   the cheater (identification needs redundant-MAC codes). The `Z_q`
+   additive shares (mask shares, linear `z`/`r`/`u` share arithmetic) are
+   still semi-honest and carry no MACs.
 3. **Distributed preprocessing.** `daBits` and triples are OS-random in
    the simulator; a deployed protocol needs OT-extension-based generation
    and a correlated-randomness check.
@@ -226,22 +232,24 @@ Not implemented (deliberately out of scope for the research prototype):
    published constructions have the same property). No attempt is spent on
    proving that a single bit is all that leaks, nor on rejection-free mask
    tuning that would avoid retries.
-7. **Preprocessing-layer deduplication.** `LaneBeaverPool` duplicates
-   `confium_tc_ml_kem::mpc_keccak::LaneBeaverPool` because the ML-KEM
-   pool is tied to that crate's error type and the workspace is moving to
-   a single `confium` crate (#543/#632); once the crate collapse lands the
-   Boolean-MPC layer becomes one shared module.
+7. **Preprocessing-layer deduplication (done).** The 64-lane Beaver pool
+   and the SPDZ `GF(2^64)` authenticated-lane layer are one shared module
+   (`confium_tc_core::boolean_mpc`, re-exported by `confium-tc`), used by
+   ML-KEM, ML-DSA and available to SLH-DSA (#676, #678).
 
 ## 7. Staged plan toward a deployable protocol
 
-1. **This prototype** — circuits, driver, end-to-end tests, documentation. (#628)
-2. **Shared Boolean-MPC layer** — one `beaver`/`circuit` module used by
-   ML-KEM, ML-DSA and SLH-DSA (after crate collapse), plus a round-counting
-   driver that turns the current in-process simulator into a networked
-   session on the `confium-tc-core` session registry and `confium-net-noise`.
+1. **This prototype** — circuits, driver, end-to-end tests, documentation. (#628) — **done**
+2. **Shared Boolean-MPC layer** — one `boolean_mpc` module (pool +
+   SPDZ authenticated lanes) used by ML-KEM, ML-DSA and SLH-DSA (#676,
+   #678) — **done**; the round-counting driver that turns the in-process
+   simulator into a networked session on the `confium-tc-core` session
+   registry and `confium-net-noise` is still open.
 3. **Active security** — SPDZ MAC shares over `GF(2^64)` for the Boolean
-   layer (as in `confium-tc-ml-kem::mpc_spdz`) and an authenticated
-   arithmetic layer for the additive shares; batch MAC check per attempt.
+   layer: **done in-process** as `mpc::sign_authenticated` (#663) with a
+   batch MAC check after every opening phase and abort on tampering.
+   Remaining: an authenticated arithmetic layer for the `Z_q` additive
+   shares, and identifiable abort (redundant-MAC codes).
 4. **Distributed preprocessing** — OT-extension-based triple/daBit
    generation; offline phase can be shared with TALUS presignature
    generation.
@@ -255,7 +263,7 @@ Not implemented (deliberately out of scope for the research prototype):
 |---|---|---|---|
 | `sign.rs` (5-round masked aggregation) | 5 | none (`w`, `c·s2`, `c·t0` visible) | none |
 | `talus.rs` (TALUS one-round) | 1 | none beyond the enclave boundary | trusted offline enclave sees `(y, w)` |
-| `mpc/` (this prototype) | 1 per AND layer (in-process simulator) | yes — nothing but `w1`, `h`, `z`, one bit | trusted `daBits`+triples preprocessor (semi-honest) |
+| `mpc/` (this prototype) | 1 per AND layer (in-process simulator) | yes — nothing but `w1`, `h`, `z`, one bit | trusted `daBits`+triples preprocessor (`sign` semi-honest; `sign_authenticated` SPDZ-authenticated Boolean layer, abort on tamper) |
 
 The three are complementary: `mpc/` is the privacy-preserving path, TALUS
 is the low-latency path, and the masked-aggregation protocol remains the

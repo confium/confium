@@ -28,23 +28,55 @@ use zeroize::Zeroize;
 
 use super::BooleanMpcError;
 
-/// Irreducible reduction constant for `GF(2^64) = GF(2)[X] / (X^64 + X^4 + X^3 + X + 1)`.
-const GF64_POLY: u64 = 0x1b;
-
-/// Multiplication in `GF(2^64)` modulo `X^64 + X^4 + X^3 + X + 1`.
+/// Multiplication in `GF(2^64) = GF(2)[X] / (X^64 + X^4 + X^3 + X + 1)`.
+///
+/// 4-bit window on `b`: 16 precomputed multiples of `a` as `u128` carryless
+/// products, 16 nibble XORs, then the two-step reduction of the 128-bit
+/// product.
 #[must_use]
-pub const fn gf2_64_mul(mut a: u64, mut b: u64) -> u64 {
-    let mut acc = 0u64;
+pub const fn gf2_64_mul(a: u64, b: u64) -> u64 {
+    let a128 = a as u128;
+    let t1 = a128;
+    let t2 = a128 << 1;
+    let t3 = t1 ^ t2;
+    let t4 = a128 << 2;
+    let t5 = t4 ^ t1;
+    let t6 = t4 ^ t2;
+    let t7 = t4 ^ t3;
+    let t8 = a128 << 3;
+    let t = [
+        0u128,
+        t1,
+        t2,
+        t3,
+        t4,
+        t5,
+        t6,
+        t7,
+        t8,
+        t8 ^ t1,
+        t8 ^ t2,
+        t8 ^ t3,
+        t8 ^ t4,
+        t8 ^ t5,
+        t8 ^ t6,
+        t8 ^ t7,
+    ];
+    let mut acc = 0u128;
     let mut i = 0;
-    while i < 64 {
-        let mask = 0u64.wrapping_sub(b & 1);
-        acc ^= a & mask;
-        let carry = a >> 63;
-        a = (a << 1) ^ (0u64.wrapping_sub(carry) & GF64_POLY);
-        b >>= 1;
+    while i < 16 {
+        let nib = ((b >> (4 * i)) & 0xf) as usize;
+        acc ^= t[nib] << (4 * i);
         i += 1;
     }
-    acc
+    // Fold the high 64 bits: x^64 = x^4 + x^3 + x + 1, then fold the
+    // (at most 4-bit) carry of the first fold the same way.
+    let lo = acc as u64;
+    let hi = (acc >> 64) as u64;
+    let hi128 = hi as u128;
+    let folded = (lo as u128) ^ hi128 ^ (hi128 << 1) ^ (hi128 << 3) ^ (hi128 << 4);
+    let top = (folded >> 64) as u64;
+    (folded as u64) ^ top ^ (top << 1) ^ (top << 3) ^ (top << 4)
 }
 
 /// One party's TinyOT/SPDZ authenticated 64-bit lane share:
@@ -122,6 +154,25 @@ impl AuthLane {
         }
     }
 
+    /// Shift the 64 bit-lanes right by `r` (public lane permutation, 0 rounds):
+    /// output lane `l` equals input lane `l + r` (zero for the top `r` lanes),
+    /// and each per-bit MAC moves with its lane.
+    #[must_use]
+    pub fn shift_right(&self, r: u32) -> Self {
+        let shift = r as usize;
+        if shift >= 64 {
+            return Self::default();
+        }
+        let mut macs = [0u64; 64];
+        for (j, dst) in macs.iter_mut().enumerate().take(64 - shift) {
+            *dst = self.macs[j + shift];
+        }
+        Self {
+            val: self.val >> shift,
+            macs,
+        }
+    }
+
     /// Rotate bits left by `r` (`0..64`), permuting the per-bit MACs in tandem (0 rounds).
     #[must_use]
     pub fn rotate_left(&self, r: u32) -> Self {
@@ -166,11 +217,27 @@ pub struct ActiveFaultInjection {
     pub flip_mask: u64,
 }
 
-/// One recorded opened 64-bit lane plus each party's per-bit MAC shares for
-/// deferred batch SPDZ verification.
-struct OpenedRecord {
-    opened_val: u64,
-    party_macs: Vec<[u64; 64]>,
+/// Flat MAC-check transcript: record `i` has opened value `vals[i]` and
+/// per-party per-bit MAC shares `macs[i * n_parties .. (i + 1) * n_parties]`.
+struct OpenedTranscript {
+    vals: Vec<u64>,
+    macs: Vec<[u64; 64]>,
+    n_parties: usize,
+}
+
+impl OpenedTranscript {
+    fn new(n_parties: usize) -> Self {
+        Self {
+            vals: Vec::new(),
+            macs: Vec::new(),
+            n_parties,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.vals.clear();
+        self.macs.clear();
+    }
 }
 
 /// SPDZ/TinyOT active-security session holding secret-shared `alpha`,
@@ -180,7 +247,7 @@ pub struct SpdzContext {
     alpha_shares: Vec<u64>,
     triples: Vec<Vec<AuthLaneBeaverShare>>,
     cursor: usize,
-    opened: Vec<OpenedRecord>,
+    opened: OpenedTranscript,
     gates_evaluated: usize,
     fault: ActiveFaultInjection,
 }
@@ -193,10 +260,8 @@ impl Drop for SpdzContext {
                 t.zeroize();
             }
         }
-        for rec in &mut self.opened {
-            for m in &mut rec.party_macs {
-                m.zeroize();
-            }
+        for m in &mut self.opened.macs {
+            m.zeroize();
         }
     }
 }
@@ -244,9 +309,48 @@ fn share_auth_lane(
     out
 }
 
+/// Authenticated triples are refilled in chunks of this size when a circuit
+/// outgrows the context's initial allocation.
+const REFILL_AUTH_TRIPLES: usize = 4096;
+
+fn sample_auth_triples(
+    n_parties: usize,
+    triple_count: usize,
+    alpha: u64,
+) -> Result<Vec<Vec<AuthLaneBeaverShare>>, BooleanMpcError> {
+    // Randomness per triple: 2 plain words (a, b) + 3 * (n-1) * 65 words for sharing (a,b,c).
+    let words_per_triple = 2 + 3 * (n_parties - 1) * 65;
+    let rands = fill_u64s(triple_count * words_per_triple)?;
+    let mut iter = rands.into_iter();
+
+    let mut triples: Vec<Vec<AuthLaneBeaverShare>> = (0..n_parties)
+        .map(|_| Vec::with_capacity(triple_count))
+        .collect();
+    for _ in 0..triple_count {
+        let a_plain = iter.next().expect("a");
+        let b_plain = iter.next().expect("b");
+        let c_plain = a_plain & b_plain;
+        let a_sh = share_auth_lane(a_plain, alpha, n_parties, &mut iter);
+        let b_sh = share_auth_lane(b_plain, alpha, n_parties, &mut iter);
+        let c_sh = share_auth_lane(c_plain, alpha, n_parties, &mut iter);
+        for p in 0..n_parties {
+            triples[p].push(AuthLaneBeaverShare {
+                a: a_sh[p],
+                b: b_sh[p],
+                c: c_sh[p],
+            });
+        }
+    }
+    Ok(triples)
+}
+
 impl SpdzContext {
     /// Preprocess a fresh global MAC key `[alpha]` and `triple_count`
     /// authenticated 64-bit lane Beaver triples across `n_parties`.
+    ///
+    /// The context refills its triple pool from OS randomness when a circuit
+    /// outgrows the initial allocation, so callers may start it empty
+    /// (`triple_count == 0`).
     ///
     /// # Errors
     ///
@@ -261,40 +365,93 @@ impl SpdzContext {
         }
         let alpha_shares = fill_u64s(n_parties)?;
         let alpha = alpha_shares.iter().fold(0u64, |a, &b| a ^ b);
-
-        // Randomness per triple: 2 plain words (a, b) + 3 * (n-1) * 65 words for sharing (a,b,c).
-        let words_per_triple = 2 + 3 * (n_parties - 1) * 65;
-        let rands = fill_u64s(triple_count * words_per_triple)?;
-        let mut iter = rands.into_iter();
-
-        let mut triples: Vec<Vec<AuthLaneBeaverShare>> = (0..n_parties)
-            .map(|_| Vec::with_capacity(triple_count))
-            .collect();
-        for _ in 0..triple_count {
-            let a_plain = iter.next().expect("a");
-            let b_plain = iter.next().expect("b");
-            let c_plain = a_plain & b_plain;
-            let a_sh = share_auth_lane(a_plain, alpha, n_parties, &mut iter);
-            let b_sh = share_auth_lane(b_plain, alpha, n_parties, &mut iter);
-            let c_sh = share_auth_lane(c_plain, alpha, n_parties, &mut iter);
-            for p in 0..n_parties {
-                triples[p].push(AuthLaneBeaverShare {
-                    a: a_sh[p],
-                    b: b_sh[p],
-                    c: c_sh[p],
-                });
-            }
-        }
+        let triples = sample_auth_triples(n_parties, triple_count, alpha)?;
 
         Ok(Self {
             n_parties,
             alpha_shares,
             triples,
             cursor: 0,
-            opened: Vec::new(),
+            opened: OpenedTranscript::new(n_parties),
             gates_evaluated: 0,
             fault: ActiveFaultInjection::default(),
         })
+    }
+
+    fn ensure_triples(&mut self, count: usize) -> Result<(), BooleanMpcError> {
+        let have = self.triples[0].len().saturating_sub(self.cursor);
+        if have >= count {
+            return Ok(());
+        }
+        let extra = (count - have).max(REFILL_AUTH_TRIPLES);
+        let alpha = self.alpha_shares.iter().fold(0u64, |a, &b| a ^ b);
+        let more = sample_auth_triples(self.n_parties, extra, alpha)?;
+        for (party, triples) in self.triples.iter_mut().zip(more) {
+            party.extend(triples);
+        }
+        Ok(())
+    }
+
+    /// Number of authenticated triples consumed so far.
+    #[must_use]
+    pub const fn triples_consumed(&self) -> usize {
+        self.cursor
+    }
+
+    /// Authenticated value share held by `party` for the public 64-bit
+    /// constant `c`: party 0 carries the value word and every party carries
+    /// its `alpha`-weighted MAC share of `c`'s bits.
+    #[must_use]
+    pub fn public_lane(&self, party: usize, c: u64) -> AuthLane {
+        let alpha = self.alpha_shares[party];
+        let mut macs = [0u64; 64];
+        for (bit, dst) in macs.iter_mut().enumerate() {
+            if (c >> bit) & 1 == 1 {
+                *dst = alpha;
+            }
+        }
+        AuthLane {
+            val: if party == 0 { c } else { 0 },
+            macs,
+        }
+    }
+
+    /// Authenticate a 64-lane word that belongs to party `owner`: the owner's
+    /// value share carries `word`, every other value share is zero, and every
+    /// party receives a random MAC share so the MACs XOR to `alpha * bits(word)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::PartyCountMismatch`] if `owner` is out of
+    /// range, or [`BooleanMpcError::Randomness`] if the OS RNG fails.
+    pub fn authenticate_owned_lane(
+        &self,
+        owner: usize,
+        word: u64,
+    ) -> Result<Vec<AuthLane>, BooleanMpcError> {
+        let n = self.n_parties;
+        if owner >= n {
+            return Err(BooleanMpcError::PartyCountMismatch {
+                expected: n,
+                got: owner + 1,
+            });
+        }
+        let alpha = self.alpha_shares.iter().fold(0u64, |a, &b| a ^ b);
+        let rands = fill_u64s((n - 1) * 64)?;
+        let mut iter = rands.into_iter();
+        let mut out = vec![AuthLane::default(); n];
+        out[owner].val = word;
+        for bit in 0..64 {
+            let target = alpha & 0u64.wrapping_sub((word >> bit) & 1);
+            let mut mac_sum = 0u64;
+            for slot in out.iter_mut().take(n - 1) {
+                let m = iter.next().expect("rng");
+                slot.macs[bit] = m;
+                mac_sum ^= m;
+            }
+            out[n - 1].macs[bit] = target ^ mac_sum;
+        }
+        Ok(out)
     }
 
     /// Configure an active fault injection (for testing malicious corruption detection).
@@ -306,6 +463,16 @@ impl SpdzContext {
     #[must_use]
     pub const fn party_count(&self) -> usize {
         self.n_parties
+    }
+
+    /// Party `party`'s share of the global MAC key `alpha`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `party >= party_count()`.
+    #[must_use]
+    pub fn alpha_share(&self, party: usize) -> u64 {
+        self.alpha_shares[party]
     }
 
     /// XOR a public 64-bit constant `c` into party `party`'s share of an
@@ -359,17 +526,14 @@ impl SpdzContext {
             });
         }
         let width = x_shares[0].len();
-        let have = self.triples[0].len().saturating_sub(self.cursor);
-        if have < width {
-            return Err(BooleanMpcError::InsufficientTriples { need: width, have });
-        }
+        self.ensure_triples(width)?;
         let start = self.cursor;
         self.cursor += width;
 
         let mut d_open = vec![0u64; width];
         let mut e_open = vec![0u64; width];
-        let mut d_macs = vec![vec![[0u64; 64]; n]; width];
-        let mut e_macs = vec![vec![[0u64; 64]; n]; width];
+        let base = self.opened.macs.len();
+        self.opened.macs.resize(base + width * 2 * n, [0u64; 64]);
 
         for i in 0..width {
             for p in 0..n {
@@ -378,22 +542,16 @@ impl SpdzContext {
                 let e_p = y_shares[p][i].xor(&t.b);
                 d_open[i] ^= d_p.val;
                 e_open[i] ^= e_p.val;
-                d_macs[i][p] = d_p.macs;
-                e_macs[i][p] = e_p.macs;
+                self.opened.macs[base + (2 * i) * n + p] = d_p.macs;
+                self.opened.macs[base + (2 * i + 1) * n + p] = e_p.macs;
             }
             if self.fault.target_gate == Some(self.gates_evaluated) {
                 d_open[i] ^= self.fault.flip_mask;
             }
             self.gates_evaluated += 1;
 
-            self.opened.push(OpenedRecord {
-                opened_val: d_open[i],
-                party_macs: std::mem::take(&mut d_macs[i]),
-            });
-            self.opened.push(OpenedRecord {
-                opened_val: e_open[i],
-                party_macs: std::mem::take(&mut e_macs[i]),
-            });
+            self.opened.vals.push(d_open[i]);
+            self.opened.vals.push(e_open[i]);
         }
 
         let mut out = vec![vec![AuthLane::default(); width]; n];
@@ -416,15 +574,11 @@ impl SpdzContext {
     /// trusting or releasing the opened bytes).
     pub fn open_and_record(&mut self, lane_shares: &[AuthLane]) -> u64 {
         let mut val = 0u64;
-        let mut macs = Vec::with_capacity(self.n_parties);
         for sh in lane_shares {
             val ^= sh.val;
-            macs.push(sh.macs);
+            self.opened.macs.push(sh.macs);
         }
-        self.opened.push(OpenedRecord {
-            opened_val: val,
-            party_macs: macs,
-        });
+        self.opened.vals.push(val);
         val
     }
 
@@ -438,10 +592,11 @@ impl SpdzContext {
     /// `>= 1 - 2^{-64}` probability).
     pub fn verify_mac_batch(&mut self) -> Result<(), BooleanMpcError> {
         // Derive Fiat-Shamir challenge chi ∈ GF(2^64) \ {0} over all opened words.
+        let n = self.opened.n_parties;
         let mut h = Sha3_256::new();
         sha3::Digest::update(&mut h, b"confium-spdz-gf2-64-mac-check-v1");
-        for rec in &self.opened {
-            sha3::Digest::update(&mut h, rec.opened_val.to_le_bytes());
+        for v in &self.opened.vals {
+            sha3::Digest::update(&mut h, v.to_le_bytes());
         }
         let digest = h.finalize();
         let mut chi = u64::from_le_bytes(digest[..8].try_into().expect("8B"));
@@ -451,28 +606,29 @@ impl SpdzContext {
 
         // Accumulate V = XOR_k chi^k * v_k and per-party M_p = XOR_k chi^k * m_{k, p}.
         let mut v_acc = 0u64;
-        let mut m_acc = vec![0u64; self.n_parties];
+        let mut m_acc = vec![0u64; n];
         let mut weight = 1u64;
 
-        for rec in &self.opened {
+        for (idx, &v) in self.opened.vals.iter().enumerate() {
+            let macs = &self.opened.macs[idx * n..(idx + 1) * n];
             for bit in 0..64 {
-                v_acc ^= weight & 0u64.wrapping_sub((rec.opened_val >> bit) & 1);
-                for (dst, macs) in m_acc.iter_mut().zip(rec.party_macs.iter()) {
-                    *dst ^= gf2_64_mul(weight, macs[bit]);
+                v_acc ^= weight & 0u64.wrapping_sub((v >> bit) & 1);
+                for (dst, mac) in m_acc.iter_mut().zip(macs.iter()) {
+                    *dst ^= gf2_64_mul(weight, mac[bit]);
                 }
                 weight = gf2_64_mul(weight, chi);
             }
         }
 
-        // Each party computes sigma_p = M_p ^ (alpha_p * V); sum must be 0.
-        let mut sigma_sum = 0u64;
+        // Each party computes sigma_p = M_p ^ (alpha_p * V); the batch check
+        // passes iff the XOR of all sigma_p is zero.
+        let mut sigma = 0u64;
         for (&m_p, &alpha_p) in m_acc.iter().zip(self.alpha_shares.iter()) {
-            let sigma_p = m_p ^ gf2_64_mul(alpha_p, v_acc);
-            sigma_sum ^= sigma_p;
+            sigma ^= m_p ^ gf2_64_mul(alpha_p, v_acc);
         }
         self.opened.clear();
 
-        if sigma_sum != 0 {
+        if sigma != 0 {
             return Err(BooleanMpcError::MacCheckFailed);
         }
         Ok(())
@@ -510,6 +666,46 @@ mod tests {
     }
 
     #[test]
+    fn gf2_64_mul_matches_carryless_reference_on_samples() {
+        // Bit-by-bit reference implementation.
+        const fn reference(a: u64, b: u64) -> u64 {
+            let mut acc = 0u64;
+            let mut i = 0;
+            while i < 64 {
+                if (b >> i) & 1 == 1 {
+                    let mut v = 0u128;
+                    let mut j = 0;
+                    while j < 64 {
+                        if (a >> j) & 1 == 1 {
+                            v ^= 1u128 << (i as u32 + j as u32);
+                        }
+                        j += 1;
+                    }
+                    acc ^= v as u64 ^ fold_high((v >> 64) as u64);
+                }
+                i += 1;
+            }
+            acc
+        }
+        const fn fold_high(hi: u64) -> u64 {
+            let hi128 = hi as u128;
+            let folded = hi128 ^ (hi128 << 1) ^ (hi128 << 3) ^ (hi128 << 4);
+            let top = (folded >> 64) as u64;
+            (folded as u64) ^ top ^ (top << 1) ^ (top << 3) ^ (top << 4)
+        }
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for _ in 0..64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let a = state;
+            state = state.wrapping_mul(0x2545_f491_4f6c_dd1d);
+            let b = state;
+            assert_eq!(gf2_64_mul(a, b), reference(a, b));
+        }
+    }
+
+    #[test]
     fn authenticated_and_matches_plaintext_and_detects_tampering() {
         for n in 2usize..=4 {
             let mut ctx = SpdzContext::generate(n, 4).expect("ctx");
@@ -541,6 +737,33 @@ mod tests {
                 ctx.verify_mac_batch(),
                 Err(BooleanMpcError::MacCheckFailed)
             ));
+        }
+    }
+
+    #[test]
+    fn shift_right_moves_lanes_and_macs_and_authenticated_ops_verify() {
+        for n in 2usize..=3 {
+            let mut ctx = SpdzContext::generate(n, 0).expect("ctx");
+            let words = [0xfedc_ba98_7654_3210u64];
+            let sh = ctx.authenticate_lanes(&words).expect("auth");
+            let mut shifted: Vec<AuthLane> = (0..n).map(|p| sh[p][0].shift_right(16)).collect();
+            // Re-authenticate the shifted plaintext: the shifted shares must open
+            // to the same value and pass the MAC check.
+            let opened = ctx.open_and_record(&shifted);
+            ctx.verify_mac_batch().expect("shifted sharing stays valid");
+            assert_eq!(opened, words[0] >> 16);
+
+            // Out-of-range shift zeroes the lane and its MACs.
+            shifted = (0..n).map(|p| sh[p][0].shift_right(64)).collect();
+            assert!(shifted.iter().all(|l| l.val == 0 && l.macs == [0u64; 64]));
+
+            // Public-lane and owner-lane authentication both pass the MAC check.
+            let pub_shares: Vec<AuthLane> = (0..n).map(|p| ctx.public_lane(p, 0x1234)).collect();
+            assert_eq!(ctx.open_and_record(&pub_shares), 0x1234);
+            let own = ctx.authenticate_owned_lane(1, 0xabcd_ef01).expect("owned");
+            assert_eq!(ctx.open_and_record(&own), 0xabcd_ef01);
+            ctx.verify_mac_batch()
+                .expect("public and owned lanes verify");
         }
     }
 }
