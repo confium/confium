@@ -192,6 +192,33 @@ impl ZqContext {
         })
     }
 
+    /// Build a two-party context from distributed preprocessing key shares
+    /// (degree-1 `Z_q` alpha shares, e.g. from
+    /// [`super::ot::authenticated_dabits_two_party`] via
+    /// [`super::ot::AuthDaBitKey::zq_alpha_shares`]) instead of the OS-RNG
+    /// generator [`Self::generate`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::PartyCountZero`] for a zero modulus.
+    pub fn from_preprocessed_two_party(
+        alpha_shares: [u32; 2],
+        modulus: u32,
+    ) -> Result<Self, BooleanMpcError> {
+        if modulus == 0 {
+            return Err(BooleanMpcError::PartyCountZero);
+        }
+        Ok(Self {
+            n_parties: 2,
+            modulus,
+            alpha_shares: alpha_shares.to_vec(),
+            opened_vals: Vec::new(),
+            opened_macs: Vec::new(),
+            opens: 0,
+            fault: ZqFaultInjection::default(),
+        })
+    }
+
     /// Install a fault-injection hook for active-security tests.
     pub fn inject_fault(&mut self, fault: ZqFaultInjection) {
         self.fault = fault;
