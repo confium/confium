@@ -1,0 +1,899 @@
+//! Oblivious transfer and OT-based correlated randomness for distributed
+//! preprocessing (#663).
+//!
+//! The in-process SPDZ simulators (`spdz`, `zq_spdz`) take their MAC keys,
+//! Beaver triples and daBits from the OS RNG, modelling a trusted
+//! preprocessor. This module is the first building block that removes that
+//! trust assumption with a real OT stack:
+//!
+//! 1. **Base OT** — Chou–Orlandi "Simplest OT" over P-256: 1-out-of-2 OT of
+//!    arbitrary byte messages with three-round message passing and SHAKE256
+//!    mask derivation.
+//! 2. **IKNP OT extension** — κ = 128 base OTs extended into `m` arbitrary
+//!    1-out-of-2 OTs using only symmetric primitives (SHAKE256 PRG and
+//!    correlation-robust hash). Exposed as four serializable message rounds
+//!    so any transport (e.g. `confium-net-noise`) can carry them.
+//! 3. **Correlated / random OT** — [`cot_pair`] and [`rot_pair`] wrappers.
+//! 4. **Two-party randomness** — semi-honest 64-lane Boolean Beaver triples
+//!    ([`beaver_triples_two_party`]) and daBits
+//!    ([`dabits_two_party`]) generated from the extended OTs.
+//!
+//! The IKNP extension implemented here is secure against a semi-honest
+//! receiver (the malicious-receiver consistency check of IKNP is not yet
+//! implemented); the generated randomness is therefore in the semi-honest
+//! model. Authenticated (MAC-carrying) distributed triple generation builds
+//! on the same COT primitive.
+
+use serde::{Deserialize, Serialize};
+use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
+use zeroize::Zeroize;
+
+use p256::elliptic_curve::Field;
+use p256::elliptic_curve::rand_core::UnwrapErr;
+use p256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
+use p256::{ProjectivePoint, Scalar};
+
+use super::ot_error::{OtError, Result};
+
+/// IKNP security parameter: number of base OTs and seed length in bits.
+pub const KAPPA: usize = 128;
+/// Base-OT seed size in bytes (128 bits).
+pub const SEED_BYTES: usize = KAPPA / 8;
+/// Compressed P-256 point size in bytes.
+const POINT_BYTES: usize = 33;
+
+fn random_scalar() -> Scalar {
+    Scalar::random(&mut UnwrapErr(getrandom::SysRng))
+}
+
+fn random_bytes(out: &mut [u8]) -> Result<()> {
+    getrandom::fill(out).map_err(|e| OtError::Randomness(e.to_string()))
+}
+
+fn point_to_bytes(point: &ProjectivePoint) -> Result<[u8; POINT_BYTES]> {
+    let encoded = point.to_affine().to_sec1_point(true);
+    let bytes = encoded.as_bytes();
+    if bytes.len() != POINT_BYTES {
+        return Err(OtError::InvalidMessage("unexpected P-256 point encoding"));
+    }
+    let mut out = [0u8; POINT_BYTES];
+    out.copy_from_slice(bytes);
+    Ok(out)
+}
+
+fn point_from_bytes(bytes: &[u8]) -> Result<ProjectivePoint> {
+    ProjectivePoint::from_sec1_bytes(bytes)
+        .map_err(|_| OtError::InvalidMessage("bad P-256 point encoding"))
+}
+
+fn xor_mask(data: &[u8], mask: &[u8]) -> Vec<u8> {
+    data.iter().zip(mask).map(|(a, b)| a ^ b).collect()
+}
+
+fn ot_mask(point: &ProjectivePoint, label: &[u8], len: usize) -> Result<Vec<u8>> {
+    let encoded = point_to_bytes(point)?;
+    let mut xof = shake::Shake256::default();
+    xof.update(b"confium-ot-co-v1");
+    xof.update(label);
+    xof.update(&encoded);
+    let mut out = vec![0u8; len];
+    xof.finalize_xof().read(&mut out);
+    Ok(out)
+}
+
+/// Sender state of one Chou–Orlandi base OT.
+pub struct BaseOtSender {
+    a: Scalar,
+    a_pub: [u8; POINT_BYTES],
+}
+
+/// Receiver state of one Chou–Orlandi base OT.
+pub struct BaseOtReceiver {
+    choice: bool,
+    r: Scalar,
+    a_pub: ProjectivePoint,
+}
+
+impl BaseOtSender {
+    /// Start the base OT: sample `a` and publish `A = a·G`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::Randomness`] or [`OtError::InvalidMessage`] on
+    /// internal encoding failure.
+    pub fn init() -> Result<(Self, [u8; POINT_BYTES])> {
+        let a = random_scalar();
+        let a_pub = point_to_bytes(&(ProjectivePoint::GENERATOR * a))?;
+        Ok((Self { a, a_pub }, a_pub))
+    }
+
+    /// Encrypt the two messages `m0`, `m1` (equal length) for the receiver
+    /// whose choice message is `b_pub`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for a malformed receiver point.
+    pub fn encrypt(&self, b_pub: &[u8], m0: &[u8], m1: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+        if m0.len() != m1.len() {
+            return Err(OtError::InvalidMessage("base-OT message length mismatch"));
+        }
+        let b = point_from_bytes(b_pub)?;
+        let a_pub_point = point_from_bytes(&self.a_pub)?;
+        // K0 = H(a·B), K1 = H(a·(B − A)).
+        let k0 = ot_mask(&(b * self.a), b"k0", m0.len())?;
+        let k1 = ot_mask(&((b - a_pub_point) * self.a), b"k1", m1.len())?;
+        Ok((xor_mask(m0, &k0), xor_mask(m1, &k1)))
+    }
+}
+
+impl BaseOtReceiver {
+    /// Choose `choice` and answer the sender's setup message `a_pub`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for a malformed sender point.
+    pub fn choose(choice: bool, a_pub: &[u8]) -> Result<(Self, [u8; POINT_BYTES])> {
+        let a = point_from_bytes(a_pub)?;
+        let r = random_scalar();
+        let r_g = ProjectivePoint::GENERATOR * r;
+        let b = if choice { r_g + a } else { r_g };
+        Ok((
+            Self {
+                choice,
+                r,
+                a_pub: a,
+            },
+            point_to_bytes(&b)?,
+        ))
+    }
+
+    /// Decrypt the receiver's chosen ciphertext.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] on ciphertext length mismatch.
+    pub fn decrypt(&self, c0: &[u8], c1: &[u8]) -> Result<Vec<u8>> {
+        if c0.len() != c1.len() {
+            return Err(OtError::InvalidMessage(
+                "base-OT ciphertext length mismatch",
+            ));
+        }
+        // Key point r·A = a·r·G = a·(B − b·A).
+        let key_point = self.a_pub * self.r;
+        let (label, ct) = if self.choice {
+            (b"k1".as_slice(), c1)
+        } else {
+            (b"k0".as_slice(), c0)
+        };
+        let mask = ot_mask(&key_point, label, ct.len())?;
+        Ok(xor_mask(ct, &mask))
+    }
+}
+
+fn bit_get(packed: &[u8], i: usize) -> bool {
+    (packed[i / 8] >> (i % 8)) & 1 == 1
+}
+
+fn bit_set(packed: &mut [u8], i: usize, value: bool) {
+    if value {
+        packed[i / 8] |= 1 << (i % 8);
+    }
+}
+
+fn packed_bytes(nbits: usize) -> usize {
+    nbits.div_ceil(8)
+}
+
+/// SHAKE256-based PRG expanding a 128-bit seed to `nbits` packed bits.
+fn prg_expand(seed: &[u8; SEED_BYTES], nbits: usize) -> Vec<u8> {
+    let mut xof = shake::Shake256::default();
+    xof.update(b"confium-iknp-prg-v1");
+    xof.update(seed);
+    let mut out = vec![0u8; packed_bytes(nbits)];
+    xof.finalize_xof().read(&mut out);
+    out
+}
+
+/// Correlation-robust hash `H(j, x)` with a 128-bit κ-vector input `x`.
+fn hash_h(j: usize, x: &[u8; SEED_BYTES], out_bytes: usize) -> Vec<u8> {
+    let mut xof = shake::Shake256::default();
+    xof.update(b"confium-iknp-h-v1");
+    xof.update(&(j as u64).to_le_bytes());
+    xof.update(x);
+    let mut out = vec![0u8; out_bytes];
+    xof.finalize_xof().read(&mut out);
+    out
+}
+
+/// IKNP round 1 (receiver → sender): κ base-OT commitments `A_i`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IkmpMsg1 {
+    /// Compressed P-256 points `A_i` (33 bytes each).
+    pub a_pubs: Vec<Vec<u8>>,
+}
+
+/// IKNP round 2 (sender → receiver): κ base-OT choice points `B_i`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IkmpMsg2 {
+    /// Compressed P-256 points `B_i` (33 bytes each).
+    pub b_pubs: Vec<Vec<u8>>,
+}
+
+/// IKNP round 3 (receiver → sender): base-OT seed ciphertexts and the `u`
+/// columns (`u^i = G(k_i^0) ⊕ G(k_i^1) ⊕ r`, `m` bits each).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IkmpMsg3 {
+    /// Per base OT: encryption of `(k_i^0, k_i^1)` (16 bytes each).
+    pub seed_cts: Vec<(Vec<u8>, Vec<u8>)>,
+    /// κ columns of `m` packed bits each.
+    pub u_cols: Vec<Vec<u8>>,
+}
+
+/// IKNP round 4 (sender → receiver): the `m` masked message pairs.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IkmpMsg4 {
+    /// Masked message 0 per OT.
+    pub y0: Vec<Vec<u8>>,
+    /// Masked message 1 per OT.
+    pub y1: Vec<Vec<u8>>,
+}
+
+/// IKNP OT-extension sender state (future OT sender; base-OT receiver).
+pub struct IkmpSender {
+    n_ots: usize,
+    l_bytes: usize,
+    s: [u8; SEED_BYTES],
+    base_receivers: Vec<BaseOtReceiver>,
+    q_rows: Vec<Vec<u8>>,
+}
+
+impl IkmpSender {
+    /// Initialise the sender: pick `s ∈ {0,1}^κ`, receive round-1 message,
+    /// and produce round 2.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for malformed input.
+    pub fn start(n_ots: usize, l_bytes: usize, msg1: &IkmpMsg1) -> Result<(Self, IkmpMsg2)> {
+        if msg1.a_pubs.len() != KAPPA {
+            return Err(OtError::InvalidMessage(
+                "expected KAPPA base-OT commitments",
+            ));
+        }
+        let mut s = [0u8; SEED_BYTES];
+        random_bytes(&mut s)?;
+        let mut base_receivers = Vec::with_capacity(KAPPA);
+        let mut b_pubs = Vec::with_capacity(KAPPA);
+        for (i, a_pub) in msg1.a_pubs.iter().enumerate() {
+            let choice = bit_get(&s, i);
+            let (state, b_pub) = BaseOtReceiver::choose(choice, a_pub)?;
+            base_receivers.push(state);
+            b_pubs.push(b_pub.to_vec());
+        }
+        Ok((
+            Self {
+                n_ots,
+                l_bytes,
+                s,
+                base_receivers,
+                q_rows: Vec::new(),
+            },
+            IkmpMsg2 { b_pubs },
+        ))
+    }
+
+    /// Process round 3 and build the sender's random OT inputs: returns the
+    /// unmasked message pairs `(x_j^0, x_j^1)` that the caller must supply?
+    /// Instead: this computes `q_rows`; masking happens in [`Self::mask`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] on malformed round-3 data.
+    pub fn handle_msg3(&mut self, msg3: &IkmpMsg3) -> Result<()> {
+        if msg3.seed_cts.len() != KAPPA || msg3.u_cols.len() != KAPPA {
+            return Err(OtError::InvalidMessage("expected KAPPA columns"));
+        }
+        let row_bytes = packed_bytes(self.n_ots);
+        let mut q_rows = Vec::with_capacity(KAPPA);
+        for i in 0..KAPPA {
+            let (c0, c1) = &msg3.seed_cts[i];
+            let seed = self.base_receivers[i].decrypt(c0, c1)?;
+            if seed.len() != SEED_BYTES {
+                return Err(OtError::InvalidMessage("bad seed length"));
+            }
+            let seed: [u8; SEED_BYTES] = seed
+                .as_slice()
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad seed length"))?;
+            let t = prg_expand(&seed, self.n_ots);
+            let u = &msg3.u_cols[i];
+            if u.len() != row_bytes {
+                return Err(OtError::InvalidMessage("bad u column length"));
+            }
+            let q = if bit_get(&self.s, i) {
+                t.iter().zip(u).map(|(a, b)| a ^ b).collect()
+            } else {
+                t
+            };
+            q_rows.push(q);
+        }
+        self.q_rows = q_rows;
+        Ok(())
+    }
+
+    /// The sender's correlated-OT key `s` (128 bits).
+    #[must_use]
+    pub fn correlation(&self) -> [u8; SEED_BYTES] {
+        self.s
+    }
+
+    /// Mask `m` arbitrary message pairs with the IKNP keys.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] on shape mismatch or if round 3
+    /// has not been processed.
+    pub fn mask(&self, pairs: &[(Vec<u8>, Vec<u8>)]) -> Result<IkmpMsg4> {
+        if pairs.len() != self.n_ots || self.q_rows.len() != KAPPA {
+            return Err(OtError::InvalidMessage("IKNP state not initialised"));
+        }
+        let s_shift = self.s;
+        let mut y0 = Vec::with_capacity(self.n_ots);
+        let mut y1 = Vec::with_capacity(self.n_ots);
+        for (j, (x0, x1)) in pairs.iter().enumerate() {
+            if x0.len() != self.l_bytes || x1.len() != self.l_bytes {
+                return Err(OtError::InvalidMessage("message length mismatch"));
+            }
+            let mut q_j = [0u8; SEED_BYTES];
+            for (i, row) in self.q_rows.iter().enumerate() {
+                bit_set(&mut q_j, i, bit_get(row, j));
+            }
+            let mut q_j_plus_s = [0u8; SEED_BYTES];
+            for i in 0..SEED_BYTES {
+                q_j_plus_s[i] = q_j[i] ^ s_shift[i];
+            }
+            let h0 = hash_h(j, &q_j, self.l_bytes);
+            let h1 = hash_h(j, &q_j_plus_s, self.l_bytes);
+            y0.push(xor_mask(x0, &h0));
+            y1.push(xor_mask(x1, &h1));
+        }
+        Ok(IkmpMsg4 { y0, y1 })
+    }
+}
+
+/// IKNP OT-extension receiver state (future OT receiver; base-OT sender).
+pub struct IkmpReceiver {
+    n_ots: usize,
+    l_bytes: usize,
+    base_senders: Vec<BaseOtSender>,
+    choices: Vec<bool>,
+    t_rows: Vec<Vec<u8>>,
+}
+
+impl IkmpReceiver {
+    /// Initialise the receiver and produce round 1.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::Randomness`] / [`OtError::InvalidMessage`.
+    pub fn start(n_ots: usize, l_bytes: usize) -> Result<(Self, IkmpMsg1)> {
+        let mut base_senders = Vec::with_capacity(KAPPA);
+        let mut a_pubs = Vec::with_capacity(KAPPA);
+        for _ in 0..KAPPA {
+            let (state, a_pub) = BaseOtSender::init()?;
+            base_senders.push(state);
+            a_pubs.push(a_pub.to_vec());
+        }
+        // Random choice vector r ∈ {0,1}^m.
+        let mut r = vec![0u8; packed_bytes(n_ots)];
+        random_bytes(&mut r)?;
+        let mut choices = Vec::with_capacity(n_ots);
+        for j in 0..n_ots {
+            choices.push(bit_get(&r, j));
+        }
+        Ok((
+            Self {
+                n_ots,
+                l_bytes,
+                base_senders,
+                choices,
+                t_rows: Vec::new(),
+            },
+            IkmpMsg1 { a_pubs },
+        ))
+    }
+
+    /// Process round 2 and produce round 3 (seed ciphertexts + `u` columns).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] on malformed input.
+    pub fn handle_msg2(&mut self, msg2: &IkmpMsg2) -> Result<IkmpMsg3> {
+        if msg2.b_pubs.len() != KAPPA {
+            return Err(OtError::InvalidMessage("expected KAPPA base-OT answers"));
+        }
+        let row_bytes = packed_bytes(self.n_ots);
+        let mut r = vec![0u8; row_bytes];
+        for (j, choice) in self.choices.iter().enumerate() {
+            bit_set(&mut r, j, *choice);
+        }
+        let mut seed_cts = Vec::with_capacity(KAPPA);
+        let mut u_cols = Vec::with_capacity(KAPPA);
+        let mut t_rows = Vec::with_capacity(KAPPA);
+        for i in 0..KAPPA {
+            let mut k0 = [0u8; SEED_BYTES];
+            let mut k1 = [0u8; SEED_BYTES];
+            random_bytes(&mut k0)?;
+            random_bytes(&mut k1)?;
+            let (c0, c1) = self.base_senders[i].encrypt(&msg2.b_pubs[i], &k0, &k1)?;
+            seed_cts.push((c0, c1));
+            let t = prg_expand(&k0, self.n_ots);
+            let t_prime = prg_expand(&k1, self.n_ots);
+            let u: Vec<u8> = t
+                .iter()
+                .zip(&t_prime)
+                .zip(&r)
+                .map(|((a, b), c)| a ^ b ^ c)
+                .collect();
+            u_cols.push(u);
+            t_rows.push(t);
+            k0.zeroize();
+            k1.zeroize();
+        }
+        self.t_rows = t_rows;
+        Ok(IkmpMsg3 { seed_cts, u_cols })
+    }
+
+    /// The receiver's choice bits `r_j` (fixed at [`Self::start`]).
+    #[must_use]
+    pub fn choices(&self) -> &[bool] {
+        &self.choices
+    }
+
+    /// Decrypt the receiver's chosen message from round 4.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] on shape mismatch or if round 2
+    /// has not been processed.
+    pub fn decrypt(&self, msg4: &IkmpMsg4) -> Result<Vec<Vec<u8>>> {
+        if msg4.y0.len() != self.n_ots || msg4.y1.len() != self.n_ots {
+            return Err(OtError::InvalidMessage("IKNP payload count mismatch"));
+        }
+        if self.t_rows.len() != KAPPA {
+            return Err(OtError::InvalidMessage("IKNP state not initialised"));
+        }
+        let mut out = Vec::with_capacity(self.n_ots);
+        for j in 0..self.n_ots {
+            let mut t_j = [0u8; SEED_BYTES];
+            for (i, row) in self.t_rows.iter().enumerate() {
+                bit_set(&mut t_j, i, bit_get(row, j));
+            }
+            let h = hash_h(j, &t_j, self.l_bytes);
+            let ct = if self.choices[j] {
+                &msg4.y1[j]
+            } else {
+                &msg4.y0[j]
+            };
+            if ct.len() != self.l_bytes {
+                return Err(OtError::InvalidMessage("IKNP payload length mismatch"));
+            }
+            out.push(xor_mask(ct, &h));
+        }
+        Ok(out)
+    }
+}
+
+/// Sender output of extended arbitrary-message OT: the input pairs.
+pub struct OtSenderOutput {
+    /// The sender's message pairs `(x_j^0, x_j^1)`.
+    pub pairs: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// Receiver output of extended arbitrary-message OT.
+pub struct OtReceiverOutput {
+    /// The receiver's choice bits.
+    pub choices: Vec<bool>,
+    /// The received messages `x_j^{r_j}`.
+    pub messages: Vec<Vec<u8>>,
+}
+
+/// Run `m` arbitrary 1-out-of-2 OTs (of `l_bytes`-byte messages) in-process
+/// from the caller-provided sender pairs.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn extend_ot(
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+) -> Result<(OtSenderOutput, OtReceiverOutput)> {
+    let n_ots = pairs.len();
+    let (mut receiver, msg1) = IkmpReceiver::start(n_ots, l_bytes)?;
+    let (mut sender, msg2) = IkmpSender::start(n_ots, l_bytes, &msg1)?;
+    let msg3 = receiver.handle_msg2(&msg2)?;
+    sender.handle_msg3(&msg3)?;
+    let msg4 = sender.mask(pairs)?;
+    let messages = receiver.decrypt(&msg4)?;
+    Ok((
+        OtSenderOutput {
+            pairs: pairs.to_vec(),
+        },
+        OtReceiverOutput {
+            choices: receiver.choices.clone(),
+            messages,
+        },
+    ))
+}
+
+/// Sender output of correlated OT: correlation `delta` and messages `a_j`.
+pub struct CotSender {
+    /// The sender's correlation `Δ` (128 bits).
+    pub delta: [u8; SEED_BYTES],
+    /// Sender's messages `a_j`.
+    pub messages: Vec<[u8; SEED_BYTES]>,
+}
+
+/// Receiver output of correlated OT: choices `r_j` and `a_j ⊕ r_j·Δ`.
+pub struct CotReceiver {
+    /// Choice bits `r_j`.
+    pub choices: Vec<bool>,
+    /// Correlated messages `a_j ⊕ r_j·Δ`.
+    pub messages: Vec<[u8; SEED_BYTES]>,
+}
+
+/// Run `m` correlated OTs of 128-bit strings in-process.
+///
+/// Sender obtains a random `Δ` and messages `a_j`; receiver obtains choice
+/// bits `r_j` and `a_j ⊕ r_j·Δ`.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn cot_pair(m: usize) -> Result<(CotSender, CotReceiver)> {
+    let mut delta = [0u8; SEED_BYTES];
+    random_bytes(&mut delta)?;
+    let mut pairs = Vec::with_capacity(m);
+    let mut a_msgs = Vec::with_capacity(m);
+    for _ in 0..m {
+        let mut a = [0u8; SEED_BYTES];
+        random_bytes(&mut a)?;
+        a_msgs.push(a);
+        let b: Vec<u8> = a.iter().zip(&delta).map(|(x, d)| x ^ d).collect();
+        pairs.push((a.to_vec(), b));
+    }
+    let (_sender, receiver) = extend_ot(SEED_BYTES, &pairs)?;
+    let messages = receiver
+        .messages
+        .iter()
+        .map(|msg| {
+            <[u8; SEED_BYTES]>::try_from(msg.as_slice())
+                .map_err(|_| OtError::InvalidMessage("bad COT message length"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok((
+        CotSender {
+            delta,
+            messages: a_msgs,
+        },
+        CotReceiver {
+            choices: receiver.choices,
+            messages,
+        },
+    ))
+}
+
+/// Sender output of random OT: random message pairs.
+pub struct RotSender {
+    /// Random message pairs `(x_j^0, x_j^1)`.
+    pub pairs: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// Receiver output of random OT.
+pub struct RotReceiver {
+    /// Choice bits `r_j`.
+    pub choices: Vec<bool>,
+    /// The received random messages `x_j^{r_j}`.
+    pub messages: Vec<Vec<u8>>,
+}
+
+/// Run `m` random 1-out-of-2 OTs of `l_bytes`-byte messages in-process.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn rot_pair(m: usize, l_bytes: usize) -> Result<(RotSender, RotReceiver)> {
+    let mut pairs = Vec::with_capacity(m);
+    for _ in 0..m {
+        let mut m0 = vec![0u8; l_bytes];
+        let mut m1 = vec![0u8; l_bytes];
+        random_bytes(&mut m0)?;
+        random_bytes(&mut m1)?;
+        pairs.push((m0, m1));
+    }
+    let (sender, receiver) = extend_ot(l_bytes, &pairs)?;
+    Ok((
+        RotSender {
+            pairs: sender.pairs,
+        },
+        RotReceiver {
+            choices: receiver.choices,
+            messages: receiver.messages,
+        },
+    ))
+}
+
+/// One party's share of a 64-lane Boolean Beaver triple.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TripleShare {
+    /// Share of `a`.
+    pub a: u64,
+    /// Share of `b`.
+    pub b: u64,
+    /// Share of `c = a & b`.
+    pub c: u64,
+}
+
+/// Generate `count` 64-lane Boolean Beaver triples for two parties from OT.
+///
+/// Party 0 acts as OT sender with random shares `a0`, `b0`; party 1 acts as
+/// OT receiver with random choice bits `a1`, `b1` (one per lane). Two
+/// extended-OT instances produce `a1 ∧ b0` and `a0 ∧ b1` for party 1, so the
+/// XOR shares satisfy `(a0 ⊕ a1) & (b0 ⊕ b1) = c0 ⊕ c1` on every lane.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn beaver_triples_two_party(count: usize) -> Result<(Vec<TripleShare>, Vec<TripleShare>)> {
+    let m = count * 64;
+    let mut a0 = Vec::with_capacity(count);
+    let mut b0 = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut buf = [0u8; 8];
+        random_bytes(&mut buf)?;
+        a0.push(u64::from_le_bytes(buf));
+        random_bytes(&mut buf)?;
+        b0.push(u64::from_le_bytes(buf));
+    }
+
+    // First OT instance: party 0 pairs (0, b0_lane) -> party 1 gets a1 ∧ b0.
+    let mut pairs_a = Vec::with_capacity(m);
+    for &word in &b0 {
+        for lane in 0..64 {
+            let bit = (word >> lane) & 1;
+            pairs_a.push((vec![0u8], vec![bit as u8]));
+        }
+    }
+    let (_s_a, r_a) = extend_ot(1, &pairs_a)?;
+
+    // Second OT instance: party 0 pairs (0, a0_lane) -> party 1 gets b1 ∧ a0.
+    let mut pairs_b = Vec::with_capacity(m);
+    for &word in &a0 {
+        for lane in 0..64 {
+            let bit = (word >> lane) & 1;
+            pairs_b.push((vec![0u8], vec![bit as u8]));
+        }
+    }
+    let (_s_b, r_b) = extend_ot(1, &pairs_b)?;
+
+    // Party 1's a1 = r_a choices, b1 = r_b choices.
+    let mut a1 = vec![0u64; count];
+    let mut b1 = vec![0u64; count];
+    for word_idx in 0..count {
+        let mut wa = 0u64;
+        let mut wb = 0u64;
+        for lane in 0..64 {
+            if r_a.choices[word_idx * 64 + lane] {
+                wa |= 1u64 << lane;
+            }
+            if r_b.choices[word_idx * 64 + lane] {
+                wb |= 1u64 << lane;
+            }
+        }
+        a1[word_idx] = wa;
+        b1[word_idx] = wb;
+    }
+
+    let mut p0 = Vec::with_capacity(count);
+    let mut p1 = Vec::with_capacity(count);
+    for word_idx in 0..count {
+        let c0 = a0[word_idx] & b0[word_idx];
+        let c1 = (a1[word_idx] & b1[word_idx])
+            ^ bits_to_word(&r_a.messages[word_idx * 64..(word_idx + 1) * 64])
+            ^ bits_to_word(&r_b.messages[word_idx * 64..(word_idx + 1) * 64]);
+        p0.push(TripleShare {
+            a: a0[word_idx],
+            b: b0[word_idx],
+            c: c0,
+        });
+        p1.push(TripleShare {
+            a: a1[word_idx],
+            b: b1[word_idx],
+            c: c1,
+        });
+    }
+    Ok((p0, p1))
+}
+
+fn bits_to_word(messages: &[Vec<u8>]) -> u64 {
+    let mut word = 0u64;
+    for (lane, msg) in messages.iter().enumerate() {
+        if msg.first().copied().unwrap_or(0) & 1 == 1 {
+            word |= 1u64 << lane;
+        }
+    }
+    word
+}
+
+/// One party's share of a 1-bit daBit over `q`:
+/// `bit_0 ⊕ bit_1 == (arith_0 + arith_1) mod q`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DaBitShare {
+    /// Boolean share of the bit.
+    pub bit: bool,
+    /// Additive arithmetic share of the bit modulo `q`.
+    pub arith: u32,
+}
+
+/// Generate `count` daBits for two parties from OT (modulo a prime `modulus`).
+///
+/// Party 0 samples its Boolean share `d0` and arithmetic share `a0`; an OT
+/// with receiver choice `b` (party 1's Boolean share) transfers
+/// `a1 = (d0 ⊕ b) − a0 mod q`, so `a0 + a1 = d0 ⊕ b` in `Z_q`.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn dabits_two_party(count: usize, modulus: u32) -> Result<(Vec<DaBitShare>, Vec<DaBitShare>)> {
+    if modulus == 0 {
+        return Err(OtError::InvalidMessage("zero daBit modulus"));
+    }
+    let mut d0 = Vec::with_capacity(count);
+    let mut a0 = Vec::with_capacity(count);
+    let mut pairs = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut d = [0u8; 1];
+        random_bytes(&mut d)?;
+        let d0_bit = d[0] & 1 == 1;
+        let mut a_buf = [0u8; 4];
+        random_bytes(&mut a_buf)?;
+        let a = u32::from_le_bytes(a_buf) % modulus;
+        // m0 = d0 − a0, m1 = (d0 ⊕ 1) − a0 (mod q).
+        let m0 = sub_mod(u32::from(d0_bit), a, modulus);
+        let m1 = sub_mod(1 - u32::from(d0_bit), a, modulus);
+        d0.push(d0_bit);
+        a0.push(a);
+        pairs.push((m0.to_le_bytes().to_vec(), m1.to_le_bytes().to_vec()));
+    }
+    let (_sender, receiver) = extend_ot(4, &pairs)?;
+
+    let mut p0 = Vec::with_capacity(count);
+    let mut p1 = Vec::with_capacity(count);
+    for i in 0..count {
+        let b = receiver.choices[i];
+        let a1 = u32::from_le_bytes(
+            receiver.messages[i]
+                .as_slice()
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad daBit OT payload"))?,
+        );
+        p0.push(DaBitShare {
+            bit: d0[i],
+            arith: a0[i],
+        });
+        p1.push(DaBitShare { bit: b, arith: a1 });
+    }
+    Ok((p0, p1))
+}
+
+fn sub_mod(a: u32, b: u32, modulus: u32) -> u32 {
+    let v = (u64::from(a) + u64::from(modulus) - u64::from(b) % u64::from(modulus))
+        % u64::from(modulus);
+    v as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_ot_transfers_both_choices_only() {
+        for choice in [false, true] {
+            let (sender, a_pub) = BaseOtSender::init().expect("init");
+            let (receiver, b_pub) = BaseOtReceiver::choose(choice, &a_pub).expect("choose");
+            let m0 = b"message-zero-000";
+            let m1 = b"message-one--111";
+            let (c0, c1) = sender.encrypt(&b_pub, m0, m1).expect("encrypt");
+            let got = receiver.decrypt(&c0, &c1).expect("decrypt");
+            if choice {
+                assert_eq!(got, m1);
+            } else {
+                assert_eq!(got, m0);
+            }
+        }
+    }
+
+    #[test]
+    fn extend_ot_delivers_each_receiver_message() {
+        let m = 37usize;
+        let l = 16usize;
+        let mut pairs = Vec::with_capacity(m);
+        for j in 0..m {
+            let x0: Vec<u8> = (0..l).map(|i| (j * 13 + i) as u8).collect();
+            let x1: Vec<u8> = (0..l).map(|i| (j * 29 + i + 7) as u8).collect();
+            pairs.push((x0, x1));
+        }
+        let (sender, receiver) = extend_ot(l, &pairs).expect("extend");
+        assert_eq!(sender.pairs.len(), m);
+        for (j, pair) in pairs.iter().enumerate() {
+            let want = if receiver.choices[j] {
+                &pair.1
+            } else {
+                &pair.0
+            };
+            assert_eq!(&receiver.messages[j], want, "OT {j}");
+        }
+    }
+
+    #[test]
+    fn cot_gives_correlated_messages() {
+        let m = 50usize;
+        let (sender, receiver) = cot_pair(m).expect("cot");
+        assert_eq!(sender.messages.len(), m);
+        for j in 0..m {
+            let mut want = sender.messages[j];
+            if receiver.choices[j] {
+                for (w, d) in want.iter_mut().zip(sender.delta) {
+                    *w ^= d;
+                }
+            }
+            assert_eq!(receiver.messages[j], want, "COT {j}");
+        }
+    }
+
+    #[test]
+    fn rot_gives_one_of_two_random_messages() {
+        let m = 23usize;
+        let (sender, receiver) = rot_pair(m, 8).expect("rot");
+        for j in 0..m {
+            let want = if receiver.choices[j] {
+                &sender.pairs[j].1
+            } else {
+                &sender.pairs[j].0
+            };
+            assert_eq!(&receiver.messages[j], want);
+        }
+    }
+
+    #[test]
+    fn beaver_triples_from_ot_satisfy_the_and_relation() {
+        let count = 5usize;
+        let (p0, p1) = beaver_triples_two_party(count).expect("triples");
+        assert_eq!(p0.len(), count);
+        for i in 0..count {
+            let a = p0[i].a ^ p1[i].a;
+            let b = p0[i].b ^ p1[i].b;
+            let c = p0[i].c ^ p1[i].c;
+            assert_eq!(c, a & b, "triple {i}");
+            assert_ne!(p0[i].a, 0);
+            assert_ne!(p0[i].b, 0);
+        }
+    }
+
+    #[test]
+    fn dabits_from_ot_are_consistent_and_random() {
+        let q = 8_380_417u32;
+        let count = 32usize;
+        let (p0, p1) = dabits_two_party(count, q).expect("dabits");
+        let mut ones = 0usize;
+        for i in 0..count {
+            let bit = p0[i].bit ^ p1[i].bit;
+            let sum = ((u64::from(p0[i].arith) + u64::from(p1[i].arith)) % u64::from(q)) as u32;
+            assert_eq!(sum, u32::from(bit), "daBit {i} inconsistent");
+            if bit {
+                ones += 1;
+            }
+        }
+        assert!(ones > 0 && ones < count, "daBits must be random bits");
+    }
+}
