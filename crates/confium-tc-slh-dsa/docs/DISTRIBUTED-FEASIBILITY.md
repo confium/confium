@@ -65,8 +65,10 @@ authenticated 64-lane triples and authenticated daBits for `SpdzContext` /
 `confium-net-noise`; n > 2 authenticated preprocessing remains, and it is
 not yet wired into the SLH-DSA SPDZ signing), the network
 round engine (24 online rounds per permutation), SHA2 parameter sets, and
-distributed keygen. Cheater identification on abort is available for
-`n >= 3` (degree-1 Shamir/RS MAC sharing; `MacCheckFailed { parties }`).
+distributed keygen. `mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from
+the seed shares under the SPDZ top-XMSS-tree layer (MPC keygen derivation);
+cheater identification on abort is available for `n >= 3` (degree-1
+Shamir/RS MAC sharing; `MacCheckFailed { parties }`).
 
 ## Gap to fully distributed signing
 

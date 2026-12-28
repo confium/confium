@@ -724,6 +724,33 @@ pub fn spdz_sign_shake(
     spdz_sign_shake_internal(shares, &framed, opt_rand)
 }
 
+/// Derive the public key root `PK.root` from the signing-seed shares inside
+/// the SPDZ-authenticated MPC layer (#664): evaluate the top XMSS tree
+/// (layer `d − 1`, tree 0) over the shared `SK.seed` via
+/// `spdz_xmss_layer_with_ctx` and return its root (`n` bytes). The root is
+/// a deterministic function of the WOTS+ public keys, so any leaf/message
+/// choice yields the same root; sibling WOTS+ secrets never open.
+///
+/// # Errors
+///
+/// Propagates share conversion, authenticated sponge errors, and
+/// [`Error::MacCheckFailed`] on detected active corruption.
+pub fn spdz_pk_root(shares: &[&PartyShare]) -> Result<Vec<u8>> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let dims = ShakeDims::of(xor_shares.params)?;
+    let pk_seed = &xor_shares.verification_key[..dims.n];
+    let tree = MpcTreeCtx {
+        dims,
+        pk_seed,
+        sk_seed_shares: &xor_shares.sk_seed,
+    };
+    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
+    let top_layer = u32::try_from(dims.d - 1).expect("layer index fits u32");
+    let msg = vec![0u8; dims.n];
+    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, &mut ctx)?;
+    Ok(root)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -986,5 +1013,19 @@ mod tests {
         let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
         let semi = mpc_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("semi prf_sk");
         assert_eq!(opened, xor_open(&semi));
+    }
+
+    #[test]
+    fn spdz_pk_root_matches_the_verification_key_root() {
+        let (_, parsed, vk) = test_shares(ParameterSet::Shake128f);
+        let subset = [&parsed[0], &parsed[2]];
+        let dims = ShakeDims::of(ParameterSet::Shake128f).expect("dims");
+        let root = spdz_pk_root(&subset).expect("spdz pk root");
+        assert_eq!(root.len(), dims.n);
+        assert_eq!(
+            root.as_slice(),
+            &vk[dims.n..2 * dims.n],
+            "top-tree root must equal PK.root"
+        );
     }
 }
