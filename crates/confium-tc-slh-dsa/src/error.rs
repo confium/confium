@@ -182,6 +182,12 @@ pub enum Error {
     #[error("internal error: {0}")]
     Internal(&'static str),
 
+    /// The SPDZ/TinyOT `GF(2^64)` batch MAC check failed: active corruption
+    /// was detected in the authenticated Boolean-MPC layer (protocol aborts;
+    /// cheater identification needs the redundant-MAC layer).
+    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
+    MacCheckFailed,
+
     /// A framework-level (session driver) error surfaced through the
     /// scheme boundary; the numeric code identifies the cause.
     #[error("framework error code {code}")]
@@ -244,6 +250,8 @@ pub mod code {
     pub const INTERNAL: u32 = 0x18;
     /// Framework error pass-through.
     pub const FRAMEWORK: u32 = 0x19;
+    /// SPDZ MAC check failure (active corruption).
+    pub const MAC_CHECK_FAILED: u32 = 0x1A;
 }
 
 impl Error {
@@ -275,6 +283,7 @@ impl Error {
             Self::InvalidSignatureEncoding => c(code::INVALID_SIGNATURE_ENCODING),
             Self::InvalidSignatureLength { .. } => c(code::INVALID_SIGNATURE_LENGTH),
             Self::SignatureVerificationFailed => c(code::SIGNATURE_VERIFICATION_FAILED),
+            Self::MacCheckFailed => c(code::MAC_CHECK_FAILED),
             Self::Randomness(_) => c(code::RANDOMNESS),
             Self::UnsupportedParameterSet(_) => c(code::UNSUPPORTED_PARAMETER_SET),
             Self::Internal(_) => c(code::INTERNAL),

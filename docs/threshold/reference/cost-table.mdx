@@ -27,6 +27,7 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
 | SPDZ GF(2^64) Keccak SHA3-512 (3-party) | FIPS 202 / SPDZ | 25 | 64 B | 1045 ms | active malicious security (2^-64 soundness) |
 | Threshold MAYO-1 | NIST Round 3 | 4 | 464 B | 799 ms | computation (4-round GF(16) Beaver solve) |
 | SLH-DSA-SHAKE-128f MPC-PRF_msg | FIPS 205 | 24 | 16 B | 0.3 ms | computation (PRAWNS/Aker Boolean-MPC PRF) |
+| SLH-DSA-SHAKE-128f top-XMSS SPDZ (research) | FIPS 205 | 97,440 | 608 B | 475700 ms | active malicious security (SPDZ GF(2^64), 2^-64 soundness; in-process, trusted preprocessing; one top XMSS tree) |
 | FROST-Ed448 | RFC 8032 | 2 | 114 B | 433 ms | DKG + computation (2-round FROST) |
 | CMP20-ECDSA-P256 | FIPS 186-5 | 4 | 64 B | 296 ms | DKG + computation (MtA + identifiable abort) |
 | CMP20-ECDSA-P384 | FIPS 186-5 | 4 | 96 B | 228 ms | DKG + computation (MtA + identifiable abort) |

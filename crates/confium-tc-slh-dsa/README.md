@@ -21,9 +21,10 @@ is inherently serial — FORS + hypertree; measured 1.5–2x a plain sign,
 never cheaper). The crate also carries a computation-grade `mpc_prf`
 threshold-PRF layer (PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` /
 `SHAKE256`) for the six `SLH-DSA-SHAKE-*` parameter sets, where no
-party reconstructs `(SK.seed, SK.prf)`; that layer is a research
-prototype (semi-honest online MPC, trusted streaming Beaver
-preprocessor, in-process, SHAKE sets only, not constant-time). See
+party reconstructs `(SK.seed, SK.prf)`, plus the SPDZ-authenticated
+top-XMSS-tree layer (`mpc_spdz_prf`, active security with abort on
+tamper); those layers are a research prototype (in-process, trusted
+preprocessing, SHAKE sets only, not constant-time). See
 [SECURITY.md](SECURITY.md) for the authoritative scope statement, the
 one-time-leak analysis, and the measured cost note; the remaining
 network-distributed construction is analysed in
