@@ -16,10 +16,13 @@
 //! 3. **Correlated / random OT** — [`cot_pair`] and [`rot_pair`] wrappers.
 //! 4. **Two-party randomness** — semi-honest 64-lane Boolean Beaver triples
 //!    ([`beaver_triples_two_party`]) and daBits
-//!    ([`dabits_two_party`]) generated from the extended OTs, plus
-//!    COT-based random authenticated bits
-//!    ([`authenticated_bits_two_party`]) carrying the `SpdzContext`
-//!    `GF(2^64)` degree-1 Shamir MAC invariant (`2m_0 ⊕ m_1 = 3·α·x`).
+//!    ([`dabits_two_party`]) generated from the extended OTs, COT-based
+//!    authenticated bits ([`authenticated_bits_two_party`]) and OT-based
+//!    authenticated AND gates / triples
+//!    ([`authenticated_triples_two_party`], [`lane_triples_two_party`])
+//!    carrying the `SpdzContext` `GF(2^64)` degree-1 Shamir MAC invariant
+//!    (`2m_0 ⊕ m_1 = 3·α·x`); [`super::spdz::SpdzContext::from_preprocessed_two_party`]
+//!    consumes the result instead of the OS-RNG generator.
 //!
 //! The IKNP extension implemented here is secure against a semi-honest
 //! receiver (the malicious-receiver consistency check of IKNP is not yet
@@ -37,6 +40,7 @@ use p256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
 use p256::{ProjectivePoint, Scalar};
 
 use super::ot_error::{OtError, Result};
+use super::spdz::{AuthLane, AuthLaneBeaverShare, gf2_64_inv, gf2_64_mul};
 
 /// IKNP security parameter: number of base OTs and seed length in bits.
 pub const KAPPA: usize = 128;
@@ -380,19 +384,33 @@ impl IkmpReceiver {
     ///
     /// Returns [`OtError::Randomness`] / [`OtError::InvalidMessage`.
     pub fn start(n_ots: usize, l_bytes: usize) -> Result<(Self, IkmpMsg1)> {
+        // Random choice vector r ∈ {0,1}^m.
+        let mut r = vec![0u8; packed_bytes(n_ots)];
+        random_bytes(&mut r)?;
+        let choices: Vec<bool> = (0..n_ots).map(|j| bit_get(&r, j)).collect();
+        Self::start_with_choices(n_ots, l_bytes, choices)
+    }
+
+    /// Initialise the receiver with caller-supplied choice bits (they must be
+    /// secret from the sender) and produce round 1.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::Randomness`] / [`OtError::InvalidMessage`].
+    pub fn start_with_choices(
+        n_ots: usize,
+        l_bytes: usize,
+        choices: Vec<bool>,
+    ) -> Result<(Self, IkmpMsg1)> {
+        if choices.len() != n_ots {
+            return Err(OtError::InvalidMessage("choice vector length mismatch"));
+        }
         let mut base_senders = Vec::with_capacity(KAPPA);
         let mut a_pubs = Vec::with_capacity(KAPPA);
         for _ in 0..KAPPA {
             let (state, a_pub) = BaseOtSender::init()?;
             base_senders.push(state);
             a_pubs.push(a_pub.to_vec());
-        }
-        // Random choice vector r ∈ {0,1}^m.
-        let mut r = vec![0u8; packed_bytes(n_ots)];
-        random_bytes(&mut r)?;
-        let mut choices = Vec::with_capacity(n_ots);
-        for j in 0..n_ots {
-            choices.push(bit_get(&r, j));
         }
         Ok((
             Self {
@@ -512,7 +530,35 @@ pub fn extend_ot(
     pairs: &[(Vec<u8>, Vec<u8>)],
 ) -> Result<(OtSenderOutput, OtReceiverOutput)> {
     let n_ots = pairs.len();
-    let (mut receiver, msg1) = IkmpReceiver::start(n_ots, l_bytes)?;
+    let (receiver, msg1) = IkmpReceiver::start(n_ots, l_bytes)?;
+    let (sender, receiver) = extend_ot_inner(l_bytes, pairs, msg1, receiver)?;
+    Ok((sender, receiver))
+}
+
+/// Run arbitrary OTs where the receiver's choice bits are caller-supplied
+/// (secret from the sender).
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn extend_ot_with_choices(
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    choices: Vec<bool>,
+) -> Result<(OtSenderOutput, OtReceiverOutput)> {
+    let n_ots = pairs.len();
+    let (receiver, msg1) = IkmpReceiver::start_with_choices(n_ots, l_bytes, choices)?;
+    let (sender, receiver) = extend_ot_inner(l_bytes, pairs, msg1, receiver)?;
+    Ok((sender, receiver))
+}
+
+fn extend_ot_inner(
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    msg1: IkmpMsg1,
+    mut receiver: IkmpReceiver,
+) -> Result<(OtSenderOutput, OtReceiverOutput)> {
+    let n_ots = pairs.len();
     let (mut sender, msg2) = IkmpSender::start(n_ots, l_bytes, &msg1)?;
     let msg3 = receiver.handle_msg2(&msg2)?;
     sender.handle_msg3(&msg3)?;
@@ -556,6 +602,19 @@ pub struct CotReceiver {
 pub fn cot_pair(m: usize) -> Result<(CotSender, CotReceiver)> {
     let mut delta = [0u8; SEED_BYTES];
     random_bytes(&mut delta)?;
+    cot_pair_with_correlation(m, delta)
+}
+
+/// Run `m` correlated OTs of 128-bit strings with a caller-supplied sender
+/// correlation `Δ`.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds.
+pub fn cot_pair_with_correlation(
+    m: usize,
+    delta: [u8; SEED_BYTES],
+) -> Result<(CotSender, CotReceiver)> {
     let mut pairs = Vec::with_capacity(m);
     let mut a_msgs = Vec::with_capacity(m);
     for _ in 0..m {
@@ -810,37 +869,79 @@ pub struct AuthBitsOutput {
     pub party1: Vec<AuthBitShare>,
 }
 
+/// The two-party `GF(2^64)` MAC key pair for OT-generated authenticated
+/// randomness: party 0 knows `delta0`, party 1 knows `delta1`, and the
+/// global key is `alpha = delta0 ⊕ delta1`.
+#[derive(Debug, Clone, Copy)]
+pub struct AuthKey {
+    /// Party 0's key share.
+    pub delta0: u64,
+    /// Party 1's key share.
+    pub delta1: u64,
+}
+
+impl AuthKey {
+    /// Sample a fresh random key pair from the OS RNG.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::Randomness`] on RNG failure.
+    pub fn random() -> Result<Self> {
+        let mut buf = [0u8; 16];
+        random_bytes(&mut buf)?;
+        let delta0 = u64::from_le_bytes(buf[..8].try_into().expect("8B"));
+        let delta1 = u64::from_le_bytes(buf[8..].try_into().expect("8B"));
+        Ok(Self { delta0, delta1 })
+    }
+
+    /// The global MAC key `α = Δ0 ⊕ Δ1`.
+    #[must_use]
+    pub fn alpha(&self) -> u64 {
+        self.delta0 ^ self.delta1
+    }
+
+    /// Degree-1 alpha shares matching the [`super::spdz::SpdzContext`] MAC
+    /// layout: `α0 = (3/2)Δ0`, `α1 = 3Δ1`, so `(2/3)α0 ⊕ (1/3)α1 = α`.
+    #[must_use]
+    pub fn alpha_shares(&self) -> [u64; 2] {
+        let three_halves = gf2_64_mul(3, gf2_64_inv(2));
+        [
+            gf2_64_mul(three_halves, self.delta0),
+            gf2_64_mul(3, self.delta1),
+        ]
+    }
+}
+
+fn delta_bytes(delta: u64) -> [u8; SEED_BYTES] {
+    let mut out = [0u8; SEED_BYTES];
+    out[..8].copy_from_slice(&delta.to_le_bytes());
+    out
+}
+
 /// Generate `count` two-party random authenticated bits from bidirectional
-/// correlated OT.
-///
-/// Two COT passes with independent correlations `Δ0` (party 0 sender) and
-/// `Δ1` (party 1 sender) give `a ⊕ c = r·Δ0` and `b ⊕ d = s·Δ1`; the bit
-/// shares are `x0 = s`, `x1 = r` and the MAC shares
-/// `m0 = (3/2)(Δ0·x0 ⊕ a ⊕ d)`, `m1 = 3(Δ1·x1 ⊕ c ⊕ b)`, with key shares
-/// `α0 = (3/2)Δ0`, `α1 = 3Δ1`. They satisfy `2m0 ⊕ m1 = 3·α·x` and
-/// `α = (2/3)α0 ⊕ (1/3)α1`, i.e. the exact `SpdzContext` MAC invariant
-/// (`x_p = p + 1`); the key `α = Δ0 ⊕ Δ1` stays secret from each party.
+/// correlated OT (fresh random key).
 ///
 /// # Errors
 ///
 /// Propagates [`OtError`] from the COT rounds.
 pub fn authenticated_bits_two_party(count: usize) -> Result<AuthBitsOutput> {
-    use super::spdz::{gf2_64_inv, gf2_64_mul};
-    let (cot1_sender, cot1_receiver) = cot_pair(count)?;
-    let (cot2_sender, cot2_receiver) = cot_pair(count)?;
+    let key = AuthKey::random()?;
+    authenticated_bits_two_party_with_key(count, &key)
+}
 
-    let delta0 = u64::from_le_bytes(
-        cot1_sender.delta[..8]
-            .try_into()
-            .map_err(|_| OtError::InvalidMessage("bad COT delta"))?,
-    );
-    let delta1 = u64::from_le_bytes(
-        cot2_sender.delta[..8]
-            .try_into()
-            .map_err(|_| OtError::InvalidMessage("bad COT delta"))?,
-    );
+/// [`authenticated_bits_two_party`] under a caller-held [`AuthKey`], so the
+/// bits can be combined in authenticated AND gates with the same key.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the COT rounds.
+pub fn authenticated_bits_two_party_with_key(
+    count: usize,
+    key: &AuthKey,
+) -> Result<AuthBitsOutput> {
+    let (cot1_sender, cot1_receiver) = cot_pair_with_correlation(count, delta_bytes(key.delta0))?;
+    let (cot2_sender, cot2_receiver) = cot_pair_with_correlation(count, delta_bytes(key.delta1))?;
     let three_halves = gf2_64_mul(3, gf2_64_inv(2));
-    let alpha_shares = [gf2_64_mul(three_halves, delta0), gf2_64_mul(3, delta1)];
 
     let mut party0 = Vec::with_capacity(count);
     let mut party1 = Vec::with_capacity(count);
@@ -867,8 +968,8 @@ pub fn authenticated_bits_two_party(count: usize) -> Result<AuthBitsOutput> {
         );
         let x0 = cot2_receiver.choices[j]; // s
         let x1 = cot1_receiver.choices[j]; // r
-        let t0 = (if x0 { delta0 } else { 0 }) ^ a ^ d;
-        let t1 = (if x1 { delta1 } else { 0 }) ^ c ^ b;
+        let t0 = (if x0 { key.delta0 } else { 0 }) ^ a ^ d;
+        let t1 = (if x1 { key.delta1 } else { 0 }) ^ c ^ b;
         party0.push(AuthBitShare {
             bit: x0,
             mac: gf2_64_mul(three_halves, t0),
@@ -879,10 +980,206 @@ pub fn authenticated_bits_two_party(count: usize) -> Result<AuthBitsOutput> {
         });
     }
     Ok(AuthBitsOutput {
-        alpha_shares,
+        alpha_shares: key.alpha_shares(),
         party0,
         party1,
     })
+}
+
+fn u64_from_msg(msg: &[u8]) -> Result<u64> {
+    Ok(u64::from_le_bytes(msg.try_into().map_err(|_| {
+        OtError::InvalidMessage("bad 64-bit OT payload")
+    })?))
+}
+
+/// Compute `count` authenticated AND gates `c = a ∧ b` for two parties from
+/// OT, under the same [`AuthKey`] as the input bits.
+///
+/// The value shares follow the GMW cross-term construction (two 1-bit OTs);
+/// the MAC shares accumulate the eight `3Δ·a_i·b_j` terms of `3αc` through
+/// six field-element OTs, yielding `2m0 ⊕ m1 = 3·α·c` with the same `α` as
+/// the inputs.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the IKNP rounds or on shape mismatch.
+pub fn authenticated_and_two_party(
+    key: &AuthKey,
+    a0: &[AuthBitShare],
+    a1: &[AuthBitShare],
+    b0: &[AuthBitShare],
+    b1: &[AuthBitShare],
+) -> Result<(Vec<AuthBitShare>, Vec<AuthBitShare>)> {
+    let count = a0.len();
+    if a1.len() != count || b0.len() != count || b1.len() != count {
+        return Err(OtError::InvalidMessage("AND batch length mismatch"));
+    }
+    let three_d0 = gf2_64_mul(3, key.delta0);
+    let three_d1 = gf2_64_mul(3, key.delta1);
+    let zero = [0u8; 8];
+    let mut val_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(2 * count);
+    let mut val_choices: Vec<bool> = Vec::with_capacity(2 * count);
+    let mut mac0_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(3 * count);
+    let mut mac0_choices: Vec<bool> = Vec::with_capacity(3 * count);
+    let mut mac1_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(3 * count);
+    let mut mac1_choices: Vec<bool> = Vec::with_capacity(3 * count);
+    for g in 0..count {
+        let (a0b, b0b, a1b, b1b) = (a0[g].bit, b0[g].bit, a1[g].bit, b1[g].bit);
+        // Value OTs (P0 sender, P1 receiver, choices a1 then b1).
+        val_pairs.push((vec![0u8], vec![u8::from(b0b)]));
+        val_pairs.push((vec![0u8], vec![u8::from(a0b)]));
+        val_choices.push(a1b);
+        val_choices.push(b1b);
+        // MAC OTs sent by P0 (Δ0 terms) with P1's choices.
+        mac0_pairs.push((zero.to_vec(), three_d0.to_le_bytes().to_vec())); // choice a1∧b1
+        mac0_choices.push(a1b & b1b);
+        mac0_pairs.push((
+            zero.to_vec(),
+            if a0b { three_d0 } else { 0 }.to_le_bytes().to_vec(),
+        )); // choice b1 -> 3Δ0 a0 b1
+        mac0_choices.push(b1b);
+        mac0_pairs.push((
+            zero.to_vec(),
+            if b0b { three_d0 } else { 0 }.to_le_bytes().to_vec(),
+        )); // choice a1 -> 3Δ0 a1 b0
+        mac0_choices.push(a1b);
+        // MAC OTs sent by P1 (Δ1 terms) with P0's choices.
+        mac1_pairs.push((zero.to_vec(), three_d1.to_le_bytes().to_vec())); // choice a0∧b0
+        mac1_choices.push(a0b & b0b);
+        mac1_pairs.push((
+            zero.to_vec(),
+            if b1b { three_d1 } else { 0 }.to_le_bytes().to_vec(),
+        )); // choice a0 -> 3Δ1 a0 b1
+        mac1_choices.push(a0b);
+        mac1_pairs.push((
+            zero.to_vec(),
+            if a1b { three_d1 } else { 0 }.to_le_bytes().to_vec(),
+        )); // choice b0 -> 3Δ1 a1 b0
+        mac1_choices.push(b0b);
+    }
+    let (_s_val, r_val) = extend_ot_with_choices(1, &val_pairs, val_choices)?;
+    let (_s_m0, r_m0) = extend_ot_with_choices(8, &mac0_pairs, mac0_choices)?;
+    let (_s_m1, r_m1) = extend_ot_with_choices(8, &mac1_pairs, mac1_choices)?;
+
+    let inv2 = gf2_64_inv(2);
+    let mut c0 = Vec::with_capacity(count);
+    let mut c1 = Vec::with_capacity(count);
+    for g in 0..count {
+        let a0b = a0[g].bit;
+        let b0b = b0[g].bit;
+        let a1b = a1[g].bit;
+        let b1b = b1[g].bit;
+        let bit = |msg: &Vec<u8>| msg.first().copied().unwrap_or(0) & 1 == 1;
+        let c0_bit = a0b & b0b;
+        let c1_bit = (a1b & b1b)
+            ^ bit(&r_val.messages[2 * g])     // a1 ∧ b0
+            ^ bit(&r_val.messages[2 * g + 1]); // a0 ∧ b1
+        // P0 terms: 3Δ0 a0b0, and P0's received 3Δ1 terms.
+        let t_direct = if c0_bit { three_d0 } else { 0 };
+        let t6 = u64_from_msg(&r_m1.messages[3 * g])?;
+        let t7 = u64_from_msg(&r_m1.messages[3 * g + 1])?;
+        let t8 = u64_from_msg(&r_m1.messages[3 * g + 2])?;
+        let m0 = gf2_64_mul(inv2, t_direct ^ t6 ^ t7 ^ t8);
+        // P1 terms: 3Δ1 a1b1, and P1's received 3Δ0 terms.
+        let t_direct1 = if a1b & b1b { three_d1 } else { 0 };
+        let t3 = u64_from_msg(&r_m0.messages[3 * g])?;
+        let t4 = u64_from_msg(&r_m0.messages[3 * g + 1])?;
+        let t5 = u64_from_msg(&r_m0.messages[3 * g + 2])?;
+        let m1 = t_direct1 ^ t3 ^ t4 ^ t5;
+        c0.push(AuthBitShare {
+            bit: c0_bit,
+            mac: m0,
+        });
+        c1.push(AuthBitShare {
+            bit: c1_bit,
+            mac: m1,
+        });
+    }
+    let _ = (r_m0.choices.len(), r_val.choices.len(), r_m1.choices.len());
+    Ok((c0, c1))
+}
+
+/// One party's share of a two-party authenticated Boolean Beaver triple.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AuthTripleShare {
+    /// Authenticated share of `a`.
+    pub a: AuthBitShare,
+    /// Authenticated share of `b`.
+    pub b: AuthBitShare,
+    /// Authenticated share of `c = a ∧ b`.
+    pub c: AuthBitShare,
+}
+
+/// Generate `count` two-party authenticated Boolean triples (values + MACs
+/// under one fresh [`AuthKey`]) from OT.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the COT/IKNP rounds.
+pub fn authenticated_triples_two_party(
+    count: usize,
+) -> Result<(Vec<AuthTripleShare>, Vec<AuthTripleShare>, AuthKey)> {
+    let key = AuthKey::random()?;
+    let bits = authenticated_bits_two_party_with_key(2 * count, &key)?;
+    let (a0, b0) = bits.party0.split_at(count);
+    let (a1, b1) = bits.party1.split_at(count);
+    let (c0, c1) = authenticated_and_two_party(&key, a0, a1, b0, b1)?;
+    let mut p0 = Vec::with_capacity(count);
+    let mut p1 = Vec::with_capacity(count);
+    for i in 0..count {
+        p0.push(AuthTripleShare {
+            a: a0[i],
+            b: b0[i],
+            c: c0[i],
+        });
+        p1.push(AuthTripleShare {
+            a: a1[i],
+            b: b1[i],
+            c: c1[i],
+        });
+    }
+    Ok((p0, p1, key))
+}
+
+/// Pack `triple_words` 64-lane authenticated Boolean triples into the
+/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout,
+/// together with the matching degree-1 alpha shares.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the triple generation.
+pub fn lane_triples_two_party(
+    triple_words: usize,
+) -> Result<([Vec<AuthLaneBeaverShare>; 2], [u64; 2])> {
+    let lanes = triple_words * 64;
+    let (t0, t1, key) = authenticated_triples_two_party(lanes)?;
+    let pack_lane = |bits: &[AuthBitShare]| -> AuthLane {
+        let mut val = 0u64;
+        let mut macs = [0u64; 64];
+        for (lane, share) in bits.iter().enumerate() {
+            if share.bit {
+                val |= 1u64 << lane;
+            }
+            macs[lane] = share.mac;
+        }
+        AuthLane { val, macs }
+    };
+    let pack_party = |triples: &[AuthTripleShare]| -> Vec<AuthLaneBeaverShare> {
+        (0..triple_words)
+            .map(|w| {
+                let slice = &triples[w * 64..(w + 1) * 64];
+                let a: Vec<AuthBitShare> = slice.iter().map(|t| t.a).collect();
+                let b: Vec<AuthBitShare> = slice.iter().map(|t| t.b).collect();
+                let c: Vec<AuthBitShare> = slice.iter().map(|t| t.c).collect();
+                AuthLaneBeaverShare {
+                    a: pack_lane(&a),
+                    b: pack_lane(&b),
+                    c: pack_lane(&c),
+                }
+            })
+            .collect()
+    };
+    Ok(([pack_party(&t0), pack_party(&t1)], key.alpha_shares()))
 }
 
 fn sub_mod(a: u32, b: u32, modulus: u32) -> u32 {
@@ -1025,5 +1322,55 @@ mod tests {
             ones > 0 && ones < count,
             "authenticated bits must be random"
         );
+    }
+
+    #[test]
+    fn authenticated_and_from_cot_matches_the_inputs_and_mac_invariant() {
+        use crate::boolean_mpc::spdz::gf2_64_mul;
+        let key = AuthKey::random().expect("key");
+        let bits_a = authenticated_bits_two_party_with_key(32, &key).expect("a bits");
+        let bits_b = authenticated_bits_two_party_with_key(32, &key).expect("b bits");
+        let (c0, c1) = authenticated_and_two_party(
+            &key,
+            &bits_a.party0,
+            &bits_a.party1,
+            &bits_b.party0,
+            &bits_b.party1,
+        )
+        .expect("and");
+        let alpha = key.alpha();
+        for g in 0..32 {
+            let a = bits_a.party0[g].bit ^ bits_a.party1[g].bit;
+            let b = bits_b.party0[g].bit ^ bits_b.party1[g].bit;
+            let c = c0[g].bit ^ c1[g].bit;
+            assert_eq!(c, a & b, "AND value {g}");
+            let lhs = gf2_64_mul(2, c0[g].mac) ^ c1[g].mac;
+            let rhs = if c { gf2_64_mul(3, alpha) } else { 0 };
+            assert_eq!(lhs, rhs, "AND MAC invariant {g}");
+        }
+        // The alpha shares reproduce the key.
+        let shares = key.alpha_shares();
+        let reconstructed = gf2_64_mul(gf2_64_mul(2, gf2_64_inv(3)), shares[0])
+            ^ gf2_64_mul(gf2_64_inv(3), shares[1]);
+        assert_eq!(reconstructed, alpha);
+    }
+
+    #[test]
+    fn lane_triples_feed_an_authenticated_spdz_context() {
+        use crate::boolean_mpc::spdz::SpdzContext;
+        let (party_triples, alpha_shares) = lane_triples_two_party(1).expect("lane triples");
+        let mut ctx =
+            SpdzContext::from_preprocessed_two_party(alpha_shares, party_triples).expect("context");
+        // Use the distributed triple in a real online authenticated AND gate.
+        let xs = [0x1234_5678_9abc_def0u64];
+        let ys = [0x0fed_cba9_8765_4321u64];
+        let xa = ctx.authenticate_lanes(&xs).expect("auth x");
+        let ya = ctx.authenticate_lanes(&ys).expect("auth y");
+        let za = ctx.and_auth_lanes(&xa, &ya).expect("and");
+        let shares: Vec<AuthLane> = za.iter().map(|party| party[0]).collect();
+        let opened = ctx.open_and_record(&shares);
+        ctx.verify_mac_batch()
+            .expect("MAC check with distributed triple");
+        assert_eq!(opened, xs[0] & ys[0]);
     }
 }
