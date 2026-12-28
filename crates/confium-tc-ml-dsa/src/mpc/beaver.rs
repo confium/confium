@@ -29,6 +29,15 @@ impl From<confium_tc::boolean_mpc::BooleanMpcError> for Error {
                 Error::RosterConfig("party count mismatch")
             }
             confium_tc::boolean_mpc::BooleanMpcError::Randomness(msg) => Error::Randomness(msg),
+            confium_tc::boolean_mpc::BooleanMpcError::TooFewParties { .. } => {
+                Error::RosterConfig("at least two parties are required")
+            }
+            confium_tc::boolean_mpc::BooleanMpcError::InsufficientTriples { .. } => {
+                Error::MalformedShare("insufficient authenticated Beaver triples")
+            }
+            confium_tc::boolean_mpc::BooleanMpcError::MacCheckFailed => {
+                Error::MalformedShare("SPDZ GF(2^64) MAC check failed: active corruption detected")
+            }
         }
     }
 }
