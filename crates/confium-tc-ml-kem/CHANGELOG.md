@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Active-security full-MPC ML-DSA over SPDZ GF(2^64) lanes by @[object]
+
+### Other
+
+- Share the SPDZ Keccak-f[1600] permutation by @[object]
+- Extract the shared SPDZ GF(2^64) MAC layer by @[object]
+- Extract the shared 64-lane Boolean-MPC triple pool by @[object]
+
 ### Other
 
 - Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
