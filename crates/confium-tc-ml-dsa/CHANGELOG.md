@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.25 by @[object]
+- Extract the shared SPDZ GF(2^64) MAC layer by @[object]
+- Extract the shared 64-lane Boolean-MPC triple pool by @[object]
+
+### Added
+
+- Active-security full-MPC ML-DSA over SPDZ GF(2^64) lanes by @[object]
+
+### Other
+
 - Extract the shared SPDZ GF(2^64) MAC layer by @[object]
 - Extract the shared 64-lane Boolean-MPC triple pool by @[object]
 

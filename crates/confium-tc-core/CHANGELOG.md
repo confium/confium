@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.25 by @[object]
+- Share the SPDZ Keccak-f[1600] permutation by @[object]
+- Extract the shared SPDZ GF(2^64) MAC layer by @[object]
+- Extract the shared 64-lane Boolean-MPC triple pool by @[object]
+
+### Added
+
+- SPDZ-authenticated top XMSS tree layer ([#664](https://github.com/confium/confium/pull/664)) by @[object]
+- Active-security full-MPC ML-DSA over SPDZ GF(2^64) lanes by @[object]
+
+### Fixed
+
+- Keep the SPDZ batch MAC check branch-free and table-free by @[object]
+
+### Other
+
 - Share the SPDZ Keccak-f[1600] permutation by @[object]
 - Extract the shared SPDZ GF(2^64) MAC layer by @[object]
 - Extract the shared 64-lane Boolean-MPC triple pool by @[object]
