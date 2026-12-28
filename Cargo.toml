@@ -325,6 +325,9 @@ thiserror = "2"
 [profile.dev.package.slh-dsa]
 opt-level = 3
 
+[profile.dev.package.confium-tc-core]
+opt-level = 3
+
 [profile.dev.package.sha2]
 opt-level = 3
 

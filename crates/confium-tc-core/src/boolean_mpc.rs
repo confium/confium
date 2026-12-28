@@ -49,15 +49,9 @@ pub enum BooleanMpcError {
         /// Party count supplied.
         got: usize,
     },
-    /// The authenticated preprocessed triple pool ran out.
-    #[error("insufficient authenticated Beaver triples: need {need}, have {have}")]
-    InsufficientTriples {
-        /// Triples the gate evaluation requires.
-        need: usize,
-        /// Triples still available.
-        have: usize,
-    },
-    /// The SPDZ `GF(2^64)` batch MAC check failed: active corruption detected.
+    /// The SPDZ `GF(2^64)` batch MAC check failed: active corruption
+    /// detected (abort). Party identification on abort requires redundant
+    /// MACs / pairwise MACs and is not provided by this single-key layer.
     #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
     MacCheckFailed,
 }

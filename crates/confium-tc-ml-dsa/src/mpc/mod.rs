@@ -12,18 +12,23 @@
 //!
 //! - `beaver` — OS-seeded preprocessing material (64-lane Boolean Beaver
 //!   triples and `Z_q` daBits) modelling the offline phase.
-//! - `circuit` — bit-sliced gates over `u64` lanes.
+//! - `backend` — share-type abstraction: semi-honest `u64` XOR shares
+//!   (`LaneBeaverPool`) and SPDZ/TinyOT `GF(2^64)` authenticated lanes
+//!   (`SpdzContext`) drive the same circuits.
+//! - `circuit` — bit-sliced gates over 64-lane share words.
 //! - `decompose` — `A2B`, `Decompose`, `MakeHint` and infinity-norm circuits
 //!   over `Z_q = 8380417`.
 //! - `signer` — the full-MPC signing driver.
 //!
-//! [`sign`] is the entry point; the trust model, the cost model and the
+//! [`sign`] (semi-honest) and [`sign_authenticated`] (active security with
+//! abort) are the entry points; the trust model, the cost model and the
 //! gap to a distributed actively-secure protocol are documented in
 //! `docs/FULL-MPC-RESEARCH.md` and `SECURITY.md`.
 
+mod backend;
 mod beaver;
 mod circuit;
 mod decompose;
 mod signer;
 
-pub use signer::{MpcKeyShare, MpcSignature, sign};
+pub use signer::{MpcKeyShare, MpcSignature, sign, sign_authenticated};

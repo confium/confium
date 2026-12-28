@@ -171,16 +171,29 @@ of `s1`, `s2`, `t0` are never combined in the clear:
 - **Trust model of the prototype.** It is an **in-process simulator**:
   all parties' shares live in one process, `daBits` and 64-lane Beaver
   triples are generated from the OS RNG (the simulator plays the trusted
-  preprocessor), the share representation is XOR/additive **without
-  MACs (semi-honest only)**, and "opening" is an XOR-sum rather than a
-  network exchange. It is not distributed, not actively secure, not
-  constant-time, and has no formal proof or audit.
+  preprocessor), and "opening" is an XOR-sum rather than a network
+  exchange. It is not distributed, not constant-time, and has no formal
+  proof or audit.
+- **Semi-honest vs. actively secure entry points.** `mpc::sign` is the
+  semi-honest XOR-sharing reference path. `mpc::sign_authenticated` runs
+  the identical circuits on the shared SPDZ/TinyOT `GF(2^64)` layer
+  (`confium_tc_core::boolean_mpc::spdz`): every Boolean gate and opening
+  is MAC-authenticated under a secret-shared key `[alpha]`, each opening
+  phase is followed by a Fiat-Shamir batch MAC check, and any active
+  tampering aborts with `Error::MacCheckFailed` (soundness 2^-64).
+  The check aborts without identifying the cheating party — cheater
+  identification needs redundant-MAC codes and is not implemented. Two
+  semi-honest boundaries remain in `sign_authenticated`: the `Z_q`
+  additive shares (mask shares and the local linear `z`/`r`/`u` share
+  arithmetic) carry no MACs, and preprocessing is still OS-random.
 - **What a deployed protocol still needs.** A networked round-by-round
-  engine on the session registry, SPDZ-style MACs for active security,
-  OT-based distributed preprocessing, full-MPC DKG, constant-time
-  hardening and external review; the staged plan is in
+  engine on the session registry, an authenticated arithmetic layer for
+  the `Z_q` additive shares (plus identifiable abort), OT-based
+  distributed preprocessing, full-MPC DKG, constant-time hardening and
+  external review; the staged plan is in
   `docs/FULL-MPC-RESEARCH.md` §7.
-- **Status.** Research prototype for #628. The registered
+- **Status.** Research prototype for #628; active security for the
+  Boolean layer (`sign_authenticated`) for #663. The registered
   `Threshold-ML-DSA-44/65/87` schemes are still the masked-aggregation
   protocol described above, and production claims remain out of scope.
 
@@ -279,6 +292,12 @@ share representation rather than from branch-free scalar code:
   hint, `z`, the acceptance bit). Nothing else is reconstructed.
 - Party-local NTT and matrix products run on shares with public
   twiddles; they call the branch-free scalar helpers documented above.
+
+On the authenticated backend (`sign_authenticated`) the MAC shares and
+the batch MAC check are branch-free over the transcript, which is a
+public function of the circuit shape; a corrupt opening changes only
+whether the check aborts with `MacCheckFailed`, and abort is the
+protocol's public failure signal anyway.
 
 Remaining gaps (tracked in #667): the simulator holds all shares in one
 process, so no cross-process timing boundary has been exercised; there

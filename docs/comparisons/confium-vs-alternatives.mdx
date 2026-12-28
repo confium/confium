@@ -76,7 +76,7 @@ unmodified standard verifier (FIPS 204/203/205, RFC 8032, FIPS 186-5).
 | Scheme family | Standard | Online rounds | Trust grade |
 |---|---|---:|---|
 | TALUS threshold ML-DSA-44 / 65 / 87 | FIPS 204 | 1 | dealer-less DKG + computation (one-round online) |
-| Full-MPC threshold ML-DSA (research) | FIPS 204 | ~28k–51k unbatched AND rounds per attempt | computation (in-process simulator, semi-honest) |
+| Full-MPC threshold ML-DSA (research) | FIPS 204 | ~28k–51k unbatched AND rounds per attempt + 1 batch MAC-check round per opening phase | computation (in-process simulator; `sign` semi-honest, `sign_authenticated` SPDZ GF(2^64) active security with abort) |
 | MPC-over-FO threshold ML-KEM-512 / 768 / 1024 | FIPS 203 | 24 | dealer-less DKG + computation |
 | SLH-DSA-SHAKE-128f MPC-PRF_msg | FIPS 205 | 24 | computation (PRAWNS/Aker Boolean-MPC PRF) |
 | Threshold MAYO-1 | NIST Round 3 | 4 | computation (GF(16) Beaver solve) |

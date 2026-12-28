@@ -43,7 +43,11 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
   in-process signing call (preparation of the daBits/triples from the OS
   RNG plus every rejection attempt), not only a single online exchange, and
   it evaluates FIPS 204 rejection sampling without exposing `y`, `w`,
-  `c·s2`, `c·t0` or `r0` to any participant.
+  `c·s2`, `c·t0` or `r0` to any participant. `mpc::sign_authenticated`
+  runs the same circuit on SPDZ/TinyOT `GF(2^64)` authenticated lanes
+  (same gate counts, one extra batch MAC-check round per opening phase,
+  abort on tampering); the latency column is the semi-honest reference
+  path.
 - **Artifact** — the size of the standard wire artifact produced: the
   signature, the ML-KEM shared secret, the SPDZ digest, or the PRF
   output.

@@ -38,7 +38,8 @@
 //!   [`threshold_sign`](inprocess::threshold_sign) convenience drivers.
 //! - [`lagrange`] — Lagrange interpolation and Shamir helpers over Z_q.
 //! - [`mpc`] — full-MPC signing: secret-shared masks, `Decompose`, hint and
-//!   rejection predicates evaluated under Boolean MPC (`#628` research prototype).
+//!   rejection predicates evaluated under Boolean MPC (`#628` research
+//!   prototype; `mpc::sign_authenticated` adds SPDZ `GF(2^64)` MACs).
 //!
 //! # Example
 //!

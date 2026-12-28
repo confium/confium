@@ -28,10 +28,12 @@ complete.
 `confium_tc_ml_dsa::mpc` evaluates FIPS 204 signing under Boolean MPC so
 that no participant ever sees `y`, `w`, `c·s2`, `c·t0`, `r0` or `Σ y_i`;
 only the public signature fields (`w1`, `h`, `z`) and one acceptance bit
-per attempt are opened. It is an in-process simulator (OS-seeded
-preprocessing, semi-honest shares) — see `docs/FULL-MPC-RESEARCH.md` for
-the protocol, cost model and staged plan, and `SECURITY.md` for the
-trust model.
+per attempt are opened. `mpc::sign` is the semi-honest XOR-sharing
+reference path; `mpc::sign_authenticated` runs the same circuits on the
+shared SPDZ/TinyOT `GF(2^64)` MAC layer and aborts on active tampering.
+Both are in-process simulators with OS-seeded preprocessing — see
+`docs/FULL-MPC-RESEARCH.md` for the protocol, cost model and staged
+plan, and `SECURITY.md` for the trust model.
 
 ## Verify without Confium
 

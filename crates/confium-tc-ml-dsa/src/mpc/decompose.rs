@@ -10,30 +10,48 @@
 //! The circuits are exact: differential tests against the plaintext
 //! implementations in [`crate::poly`] cover both parameter-set moduli
 //! (`2γ₂ = (q−1)/44` for ML-DSA-44 and `(q−1)/16` for ML-DSA-65/87),
-//! including the `q − 1` edge case.
+//! including the `q − 1` edge case. They are generic over the
+//! [`BooleanBackend`] (semi-honest XOR sharing or SPDZ-authenticated lanes).
 
 use crate::error::{Error, Result};
-use crate::mpc::beaver::LaneBeaverPool;
+use crate::mpc::backend::{BoolShare, BooleanBackend};
 use crate::mpc::circuit::{
     Q_BITS, SlicedBits, const_sliced, mpc_add, mpc_add_const, mpc_eq_const, mpc_lt, mpc_mux,
-    mpc_or_reduce, mpc_sub_const, open_lanes, open_planes, unpack_values, xor_const, zero_sliced,
+    mpc_or_reduce, mpc_sub_const, not, open_lanes, open_planes, unpack_values, xor_const,
+    zero_sliced,
 };
 use crate::params::Params;
 use crate::poly::{N, Poly, Q, bit_len};
 
+/// `(r1, r0)` high/low output of the bit-sliced `Decompose` circuit.
+pub(crate) type DecomposeBits<W> = (SlicedBits<W>, SlicedBits<W>);
+
 /// Number of 64-coefficient lanes in one polynomial.
 pub(crate) const CHUNKS_PER_POLY: usize = N / 64;
 
-/// Pack 64 additive-share coefficients (one party's) into a `SlicedBits`.
-fn pack_party(values: &[u32], party: usize, n: usize) -> SlicedBits {
-    let mut s = zero_sliced(Q_BITS, n);
-    for (lane, &v) in values.iter().enumerate() {
-        let v = u64::from(v);
-        for (bit, plane) in s.iter_mut().enumerate() {
-            plane[party] |= ((v >> bit) & 1) << lane;
+/// Pack 64 additive-share coefficients (one party's) into a `SlicedBits`
+/// whose owning party is `owner`.
+///
+/// # Errors
+///
+/// Propagates preprocessing randomness failures from the backend.
+fn pack_party<B: BooleanBackend>(
+    values: &[u32],
+    owner: usize,
+    be: &B,
+) -> Result<SlicedBits<B::Word>> {
+    let n = be.party_count();
+    let mut s: SlicedBits<B::Word> = zero_sliced(Q_BITS, n);
+    for (bit, plane) in s.iter_mut().enumerate() {
+        let word = values.iter().enumerate().fold(0u64, |acc, (lane, &v)| {
+            acc | (((u64::from(v) >> bit) & 1) << lane)
+        });
+        let shares = be.owner_share(owner, word)?;
+        for (p, slot) in plane.iter_mut().enumerate() {
+            *slot = shares[p].clone();
         }
     }
-    s
+    Ok(s)
 }
 
 /// Convert 64 additive shares modulo `q` into 23-bit Boolean shares of
@@ -42,9 +60,12 @@ fn pack_party(values: &[u32], party: usize, n: usize) -> SlicedBits {
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] on a party-count mismatch or propagates
-/// Beaver pool errors.
-pub(crate) fn a2b_64(shares: &[&[u32]], pool: &mut LaneBeaverPool) -> Result<SlicedBits> {
-    let n = pool.party_count();
+/// backend gate errors.
+pub(crate) fn a2b_64<B: BooleanBackend>(
+    shares: &[&[u32]],
+    be: &mut B,
+) -> Result<SlicedBits<B::Word>> {
+    let n = be.party_count();
     if shares.len() != n {
         return Err(Error::RosterConfig("party count mismatch"));
     }
@@ -52,13 +73,13 @@ pub(crate) fn a2b_64(shares: &[&[u32]], pool: &mut LaneBeaverPool) -> Result<Sli
         return Err(Error::MalformedShare("a2b batch must hold 64 lanes"));
     }
 
-    let mut acc = pack_party(shares[0], 0, n);
+    let mut acc = pack_party(shares[0], 0, be)?;
     for (p, vals) in shares.iter().enumerate().skip(1) {
-        let rhs = pack_party(vals, p, n);
+        let rhs = pack_party(vals, p, be)?;
         // Two values in `[0, q)` sum to `< 2q < 2^24`: a 24-bit adder suffices.
-        let sum = mpc_add(&acc, &rhs, pool)?;
-        let (diff, borrow) = mpc_sub_const(&sum, u64::from(Q), pool)?;
-        acc = mpc_mux(&borrow, &sum[..Q_BITS], &diff[..Q_BITS], pool)?;
+        let sum = mpc_add(&acc, &rhs, be)?;
+        let (diff, borrow) = mpc_sub_const(&sum, u64::from(Q), be)?;
+        acc = mpc_mux(&borrow, &sum[..Q_BITS], &diff[..Q_BITS], be)?;
     }
     Ok(acc)
 }
@@ -71,12 +92,12 @@ pub(crate) fn a2b_64(shares: &[&[u32]], pool: &mut LaneBeaverPool) -> Result<Sli
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] on a party-count mismatch or propagates
-/// Beaver pool errors.
-pub(crate) fn a2b_polys(
+/// backend gate errors.
+pub(crate) fn a2b_polys<B: BooleanBackend>(
     shares: &[Vec<Poly>],
-    pool: &mut LaneBeaverPool,
-) -> Result<Vec<SlicedBits>> {
-    let n = pool.party_count();
+    be: &mut B,
+) -> Result<Vec<SlicedBits<B::Word>>> {
+    let n = be.party_count();
     if shares.len() != n {
         return Err(Error::RosterConfig("party count mismatch"));
     }
@@ -89,7 +110,7 @@ pub(crate) fn a2b_polys(
                 .iter()
                 .map(|party| &party[poly_idx][base..base + 64])
                 .collect();
-            out.push(a2b_64(&slices, pool)?);
+            out.push(a2b_64(&slices, be)?);
         }
     }
     Ok(out)
@@ -103,13 +124,13 @@ pub(crate) fn a2b_polys(
 /// # Errors
 ///
 /// Returns [`Error::MalformedShare`] on a wrong operand width or propagates
-/// Beaver pool errors.
-pub(crate) fn decompose_64(
-    x: &SlicedBits,
+/// backend gate errors.
+pub(crate) fn decompose_64<B: BooleanBackend>(
+    x: &SlicedBits<B::Word>,
     params: &Params,
-    pool: &mut LaneBeaverPool,
-) -> Result<(SlicedBits, SlicedBits)> {
-    let n = pool.party_count();
+    be: &mut B,
+) -> Result<DecomposeBits<B::Word>> {
+    let n = be.party_count();
     if x.len() != Q_BITS {
         return Err(Error::MalformedShare("decompose operand must be 23 bits"));
     }
@@ -121,43 +142,43 @@ pub(crate) fn decompose_64(
 
     // Restoring long division x = m * quotient + remainder.
     let mut rem = x.clone();
-    let mut quotient = vec![vec![0u64; n]; j_max + 1];
+    let mut quotient: Vec<Vec<B::Word>> = vec![vec![B::Word::default(); n]; j_max + 1];
     for j in (0..=j_max).rev() {
-        let (diff, mut borrow) = mpc_sub_const(&rem, m << j, pool)?;
-        borrow[0] ^= u64::MAX; // `ge = !borrow`: rem >= m * 2^j
-        rem = mpc_mux(&borrow, &diff, &rem, pool)?;
-        quotient[j] = borrow;
+        let (diff, borrow) = mpc_sub_const(&rem, m << j, be)?;
+        let ge = not(&borrow, be); // rem >= m * 2^j
+        rem = mpc_mux(&ge, &diff, &rem, be)?;
+        quotient[j] = ge;
     }
 
     // `raw = rem` in `[0, m)`; `too_high = raw >= m/2 + 1`.
-    let (_, mut borrow) = mpc_sub_const(&rem, m / 2 + 1, pool)?;
-    borrow[0] ^= u64::MAX;
-    let too_high = borrow;
+    let (_, borrow) = mpc_sub_const(&rem, m / 2 + 1, be)?;
+    let too_high = not(&borrow, be);
 
     // `r0 = too_high ? raw + (q − m) : raw`, both field reps in `[0, q)`.
-    let neg = mpc_add_const(&rem, q - m, pool)?;
-    let r0 = mpc_mux(&too_high, &neg[..Q_BITS], &rem, pool)?;
+    let neg = mpc_add_const(&rem, q - m, be)?;
+    let r0 = mpc_mux(&too_high, &neg[..Q_BITS], &rem, be)?;
 
     // `r1_pre = quotient + too_high`; the `q − 1` edge case is
     // `m * r1_pre == q − 1`, i.e. `r1_pre == (q − 1)/m`.
-    let mut q_ext = zero_sliced(r1_width, n);
+    let mut q_ext: SlicedBits<B::Word> = zero_sliced(r1_width, n);
     for (j, bit) in quotient.iter().enumerate() {
         q_ext[j] = bit.clone();
     }
-    let mut th = zero_sliced(r1_width, n);
+    let mut th: SlicedBits<B::Word> = zero_sliced(r1_width, n);
     th[0] = too_high;
-    let r1_sum = mpc_add(&q_ext, &th, pool)?;
-    let r1_pre = r1_sum[..r1_width].to_vec();
-    let edge = mpc_eq_const(&r1_pre, big_m, pool)?;
+    let r1_sum = mpc_add(&q_ext, &th, be)?;
+    let r1_pre: SlicedBits<B::Word> = r1_sum[..r1_width].to_vec();
+    let edge = mpc_eq_const(&r1_pre, big_m, be)?;
 
-    let r1_full = mpc_mux(&edge, &zero_sliced(r1_width, n), &r1_pre, pool)?;
+    let zero_r1: SlicedBits<B::Word> = zero_sliced(r1_width, n);
+    let r1_full = mpc_mux(&edge, &zero_r1, &r1_pre, be)?;
     let r1 = r1_full[..params.w1_bits].to_vec();
 
     // `r0' = edge ? (r0 − 1 mod q) : r0`.
-    let (dec, borrow) = mpc_sub_const(&r0, 1, pool)?;
-    let qm1 = const_sliced(q - 1, Q_BITS, n);
-    let r0_dec = mpc_mux(&borrow, &qm1, &dec, pool)?;
-    let r0 = mpc_mux(&edge, &r0_dec, &r0, pool)?;
+    let (dec, borrow) = mpc_sub_const(&r0, 1, be)?;
+    let qm1 = const_sliced(q - 1, Q_BITS, be);
+    let r0_dec = mpc_mux(&borrow, &qm1, &dec, be)?;
+    let r0 = mpc_mux(&edge, &r0_dec, &r0, be)?;
 
     Ok((r1, r0))
 }
@@ -168,22 +189,22 @@ pub(crate) fn decompose_64(
 /// # Errors
 ///
 /// Returns [`Error::MalformedShare`] on operand-width mismatch or propagates
-/// Beaver pool errors.
-pub(crate) fn hint_64(
-    r1_a: &SlicedBits,
-    r1_b: &SlicedBits,
-    pool: &mut LaneBeaverPool,
-) -> Result<Vec<u64>> {
-    let n = pool.party_count();
+/// backend gate errors.
+pub(crate) fn hint_64<B: BooleanBackend>(
+    r1_a: &SlicedBits<B::Word>,
+    r1_b: &SlicedBits<B::Word>,
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
+    let n = be.party_count();
     if r1_a.len() != r1_b.len() {
         return Err(Error::MalformedShare("hint operand width mismatch"));
     }
-    let planes: Vec<Vec<u64>> = r1_a
+    let planes: Vec<Vec<B::Word>> = r1_a
         .iter()
         .zip(r1_b)
-        .map(|(pa, pb)| (0..n).map(|p| pa[p] ^ pb[p]).collect())
+        .map(|(pa, pb)| (0..n).map(|p| pa[p].share_xor(&pb[p])).collect())
         .collect();
-    mpc_or_reduce(&planes, pool)
+    mpc_or_reduce(&planes, be)
 }
 
 /// `1` (lane-wise) iff the centered absolute value of the shared field
@@ -192,32 +213,37 @@ pub(crate) fn hint_64(
 /// # Errors
 ///
 /// Returns [`Error::MalformedShare`] on a wrong operand width or propagates
-/// Beaver pool errors.
-pub(crate) fn norm_bound_64(
-    x: &SlicedBits,
+/// backend gate errors.
+pub(crate) fn norm_bound_64<B: BooleanBackend>(
+    x: &SlicedBits<B::Word>,
     bound: u32,
-    pool: &mut LaneBeaverPool,
-) -> Result<Vec<u64>> {
+    be: &mut B,
+) -> Result<Vec<B::Word>> {
     if x.len() != Q_BITS {
         return Err(Error::MalformedShare("norm operand must be 23 bits"));
     }
     // `neg = q − x` as a 23-bit value: `(~x) + (q + 1)` mod 2^23.
-    let not_x = xor_const(x, u64::MAX);
-    let neg_all = mpc_add_const(&not_x, u64::from(Q) + 1, pool)?;
+    let not_x = xor_const(x, u64::MAX, be);
+    let neg_all = mpc_add_const(&not_x, u64::from(Q) + 1, be)?;
     let neg = neg_all[..Q_BITS].to_vec();
     // `abs = min(x, q − x)`.
-    let lt = mpc_lt(&neg, x, pool)?;
-    let abs = mpc_mux(&lt, &neg, x, pool)?;
-    let (_, borrow) = mpc_sub_const(&abs, u64::from(bound), pool)?;
+    let lt = mpc_lt(&neg, x, be)?;
+    let abs = mpc_mux(&lt, &neg, x, be)?;
+    let (_, borrow) = mpc_sub_const(&abs, u64::from(bound), be)?;
     Ok(borrow)
 }
 
 /// Open bit-sliced chunks into public polynomials (`polys` polynomials,
 /// 4 chunks each, `width`-bit values).
-pub(crate) fn open_polys(chunks: &[SlicedBits], width: usize, polys: usize) -> Vec<Poly> {
+pub(crate) fn open_polys<B: BooleanBackend>(
+    chunks: &[SlicedBits<B::Word>],
+    width: usize,
+    polys: usize,
+    be: &mut B,
+) -> Vec<Poly> {
     let mut out = vec![[0u32; N]; polys];
     for (idx, chunk) in chunks.iter().enumerate() {
-        let opened = open_planes(chunk);
+        let opened = open_planes(chunk, be);
         let values = unpack_values(&opened, 64, width);
         let poly = idx / CHUNKS_PER_POLY;
         let base = (idx % CHUNKS_PER_POLY) * 64;
@@ -227,10 +253,14 @@ pub(crate) fn open_polys(chunks: &[SlicedBits], width: usize, polys: usize) -> V
 }
 
 /// Open 1-bit lane chunks into public hint polynomials.
-pub(crate) fn open_hint(chunks: &[Vec<u64>], polys: usize) -> Vec<Vec<bool>> {
+pub(crate) fn open_hint<B: BooleanBackend>(
+    chunks: &[Vec<B::Word>],
+    polys: usize,
+    be: &mut B,
+) -> Vec<Vec<bool>> {
     let mut out = vec![vec![false; N]; polys];
     for (idx, chunk) in chunks.iter().enumerate() {
-        let word = open_lanes(chunk);
+        let word = open_lanes(chunk, be);
         let poly = idx / CHUNKS_PER_POLY;
         let base = (idx % CHUNKS_PER_POLY) * 64;
         for lane in 0..64 {
@@ -243,6 +273,7 @@ pub(crate) fn open_hint(chunks: &[Vec<u64>], polys: usize) -> Vec<Vec<bool>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mpc::beaver::LaneBeaverPool;
     use crate::mpc::circuit::open_planes;
     use crate::poly::{centered_abs, decompose_m, make_hint_m};
     use ml_dsa::{MlDsa44, MlDsa65};
@@ -325,8 +356,8 @@ mod tests {
                 let slices: Vec<&[u32]> = shares.iter().map(|s| s.as_slice()).collect();
                 let x = a2b_64(&slices, &mut pool).expect("a2b");
                 let (r1, r0) = decompose_64(&x, &params, &mut pool).expect("decompose");
-                let r1_open = open_planes(&r1);
-                let r0_open = open_planes(&r0);
+                let r1_open = open_planes(&r1, &mut pool);
+                let r0_open = open_planes(&r0, &mut pool);
                 let r1_vals = unpack_values(&r1_open, 64, params.w1_bits);
                 let r0_vals = unpack_values(&r0_open, 64, Q_BITS);
                 for (i, &v) in values.iter().enumerate() {
@@ -366,7 +397,7 @@ mod tests {
             let mut pool = LaneBeaverPool::generate(n, 4096).expect("pool");
             let x = a2b_64(&slices, &mut pool).expect("a2b");
             let ok = norm_bound_64(&x, bound, &mut pool).expect("norm");
-            let ok_word = open_planes(&[ok])[0];
+            let ok_word = open_planes(&[ok], &mut pool)[0];
             for (i, &v) in values.iter().enumerate() {
                 let want = centered_abs(v) < bound;
                 assert_eq!(
@@ -386,7 +417,7 @@ mod tests {
             let x2 = a2b_64(&slices2, &mut pool).expect("a2b");
             let (r1_b, _) = decompose_64(&x2, &params, &mut pool).expect("decompose");
             let h = hint_64(&r1, &r1_b, &mut pool).expect("hint");
-            let h_word = open_planes(&[h])[0];
+            let h_word = open_planes(&[h], &mut pool)[0];
             for (i, &v) in values.iter().enumerate() {
                 let want = make_hint_m(12_345, v, params.two_gamma2);
                 assert_eq!(
