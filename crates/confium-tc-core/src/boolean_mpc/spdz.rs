@@ -30,49 +30,28 @@ use super::BooleanMpcError;
 
 /// Multiplication in `GF(2^64) = GF(2)[X] / (X^64 + X^4 + X^3 + X + 1)`.
 ///
-/// 4-bit window on `b`: 16 precomputed multiples of `a` as `u128` carryless
-/// products, 16 nibble XORs, then the two-step reduction of the 128-bit
-/// product.
+/// Branch-free and table-free: the carryless product accumulates 64 masked
+/// shifted copies of `a` as a `(lo, hi)` 128-bit pair, then the high 64 bits
+/// are folded twice (`x^64 = x^4 + x^3 + x + 1`). No secret-dependent
+/// branches or memory accesses, so the batch MAC check keeps the module's
+/// constant-time posture.
 #[must_use]
 pub const fn gf2_64_mul(a: u64, b: u64) -> u64 {
-    let a128 = a as u128;
-    let t1 = a128;
-    let t2 = a128 << 1;
-    let t3 = t1 ^ t2;
-    let t4 = a128 << 2;
-    let t5 = t4 ^ t1;
-    let t6 = t4 ^ t2;
-    let t7 = t4 ^ t3;
-    let t8 = a128 << 3;
-    let t = [
-        0u128,
-        t1,
-        t2,
-        t3,
-        t4,
-        t5,
-        t6,
-        t7,
-        t8,
-        t8 ^ t1,
-        t8 ^ t2,
-        t8 ^ t3,
-        t8 ^ t4,
-        t8 ^ t5,
-        t8 ^ t6,
-        t8 ^ t7,
-    ];
-    let mut acc = 0u128;
+    let mut lo = 0u64;
+    let mut hi = 0u64;
+    let mut p_lo = a;
+    let mut p_hi = 0u64;
     let mut i = 0;
-    while i < 16 {
-        let nib = ((b >> (4 * i)) & 0xf) as usize;
-        acc ^= t[nib] << (4 * i);
+    while i < 64 {
+        let mask = 0u64.wrapping_sub((b >> i) & 1);
+        lo ^= p_lo & mask;
+        hi ^= p_hi & mask;
+        p_hi = (p_hi << 1) | (p_lo >> 63);
+        p_lo <<= 1;
         i += 1;
     }
     // Fold the high 64 bits: x^64 = x^4 + x^3 + x + 1, then fold the
     // (at most 4-bit) carry of the first fold the same way.
-    let lo = acc as u64;
-    let hi = (acc >> 64) as u64;
     let hi128 = hi as u128;
     let folded = (lo as u128) ^ hi128 ^ (hi128 << 1) ^ (hi128 << 3) ^ (hi128 << 4);
     let top = (folded >> 64) as u64;
@@ -583,7 +562,8 @@ impl SpdzContext {
     }
 
     /// Execute the 1-round SPDZ/TinyOT batch MAC check over every opened bit
-    /// in the transcript using a Fiat-Shamir `GF(2^64)` challenge `chi`.
+    /// in the transcript with independent Fiat-Shamir `GF(2^64)` coefficients
+    /// expanded from a SHAKE256 transcript hash.
     ///
     /// # Errors
     ///
@@ -591,34 +571,40 @@ impl SpdzContext {
     /// MAC verification (active malicious tampering detected with
     /// `>= 1 - 2^{-64}` probability).
     pub fn verify_mac_batch(&mut self) -> Result<(), BooleanMpcError> {
-        // Derive Fiat-Shamir challenge chi ∈ GF(2^64) \ {0} over all opened words.
+        use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
         let n = self.opened.n_parties;
         let mut h = Sha3_256::new();
-        sha3::Digest::update(&mut h, b"confium-spdz-gf2-64-mac-check-v1");
+        sha3::Digest::update(&mut h, b"confium-spdz-gf2-64-mac-check-v2");
         for v in &self.opened.vals {
             sha3::Digest::update(&mut h, v.to_le_bytes());
         }
-        let digest = h.finalize();
-        let mut chi = u64::from_le_bytes(digest[..8].try_into().expect("8B"));
-        if chi == 0 {
-            chi = 1;
-        }
+        let seed = h.finalize();
+        let mut xof = shake::Shake256::default();
+        xof.update(&seed);
+        let mut reader = xof.finalize_xof();
+        let mut coef_bytes = vec![0u8; 64 * 8];
+        let mut coefs = [0u64; 64];
 
-        // Accumulate V = XOR_k chi^k * v_k and per-party M_p = XOR_k chi^k * m_{k, p}.
+        // Accumulate V = XOR_b r_b * v_b and per-party M_p = XOR_b r_b * m_{b, p}
+        // with independent random coefficients r_b from the Fiat-Shamir stream.
         let mut v_acc = 0u64;
         let mut m_acc = vec![0u64; n];
-        let mut weight = 1u64;
 
         for (idx, &v) in self.opened.vals.iter().enumerate() {
             let macs = &self.opened.macs[idx * n..(idx + 1) * n];
+            reader.read(&mut coef_bytes);
+            for (dst, chunk) in coefs.iter_mut().zip(coef_bytes.as_chunks::<8>().0) {
+                *dst = u64::from_le_bytes(*chunk);
+            }
             for bit in 0..64 {
-                v_acc ^= weight & 0u64.wrapping_sub((v >> bit) & 1);
+                let r = coefs[bit];
+                v_acc ^= r & 0u64.wrapping_sub((v >> bit) & 1);
                 for (dst, mac) in m_acc.iter_mut().zip(macs.iter()) {
-                    *dst ^= gf2_64_mul(weight, mac[bit]);
+                    *dst ^= gf2_64_mul(r, mac[bit]);
                 }
-                weight = gf2_64_mul(weight, chi);
             }
         }
+        coef_bytes.zeroize();
 
         // Each party computes sigma_p = M_p ^ (alpha_p * V); the batch check
         // passes iff the XOR of all sigma_p is zero.
