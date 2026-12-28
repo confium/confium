@@ -457,12 +457,19 @@ mod tests {
             for i in 0..params.l {
                 for j in 0..N {
                     let mut v = 0u32;
-                    let mut m = 0u32;
                     for p in 0..n {
                         v = add(v, y.val[p][i][j]);
-                        m = add(m, y.mac[p][i][j]);
                     }
-                    assert_eq!(m, zq.alpha_times(v), "MAC invariant on y");
+                    // Degree-1 MAC polynomial: interpolate at 0 from parties
+                    // 0 and 1 (2·m_0 − m_1) and check every share lies on it.
+                    let m0 = y.mac[0][i][j];
+                    let m1 = y.mac[1][i][j];
+                    assert_eq!(sub(mul(2, m0), m1), zq.alpha_times(v), "MAC invariant on y");
+                    let slope = sub(m1, m0);
+                    for (p, &m) in y.mac.iter().map(|party| &party[i][j]).enumerate() {
+                        let want = add(zq.alpha_times(v), mul(slope, (p + 1) as u32));
+                        assert_eq!(m, want, "MAC shares must lie on the degree-1 polynomial");
+                    }
                     let centered = if v > Q / 2 {
                         i64::from(v) - i64::from(Q)
                     } else {
@@ -513,7 +520,7 @@ mod tests {
                 .collect();
             lanes2[0][5].val = add(lanes2[0][5].val, 1);
             let res = a2b_64_auth(&lanes2, &mut ctx_b2, &mut zq2, &mut dabits);
-            assert!(matches!(res, Err(Error::MacCheckFailed)));
+            assert!(matches!(res, Err(Error::MacCheckFailed { .. })));
         }
     }
 }

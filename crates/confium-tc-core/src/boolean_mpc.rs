@@ -52,15 +52,23 @@ pub enum BooleanMpcError {
         /// Party count supplied.
         got: usize,
     },
-    /// The SPDZ `GF(2^64)` batch MAC check failed: active corruption
-    /// detected (abort). Party identification on abort requires redundant
-    /// MACs / pairwise MACs and is not provided by this single-key layer.
-    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
-    MacCheckFailed,
-    /// The SPDZ `Z_q` arithmetic MAC check failed: active corruption
-    /// detected in an authenticated additive share modulo `q`.
-    #[error("SPDZ Z_q MAC check failed: active corruption detected")]
-    ZqMacCheckFailed,
+    /// The SPDZ `GF(2^64)` batch MAC check failed. `parties` lists the
+    /// party indices located as corrupt by the degree-1 Shamir/RS MAC
+    /// consistency check; it is empty when the fault cannot be attributed
+    /// (a corrupted opened value, `n = 2`, or more than one corrupt share).
+    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected (parties {parties:?})")]
+    MacCheckFailed {
+        /// Offending party indices, ascending.
+        parties: Vec<usize>,
+    },
+    /// The SPDZ `Z_q` arithmetic MAC check failed. `parties` lists the party
+    /// indices located as corrupt by the degree-1 Shamir/RS code over `Z_q`
+    /// (empty when the fault cannot be attributed).
+    #[error("SPDZ Z_q MAC check failed: active corruption detected (parties {parties:?})")]
+    ZqMacCheckFailed {
+        /// Offending party indices, ascending.
+        parties: Vec<usize>,
+    },
 }
 
 pub mod spdz;

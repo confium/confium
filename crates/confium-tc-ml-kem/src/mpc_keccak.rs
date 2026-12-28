@@ -58,11 +58,9 @@ impl From<confium_tc::boolean_mpc::BooleanMpcError> for Error {
             confium_tc::boolean_mpc::BooleanMpcError::TooFewParties { .. } => {
                 Error::RosterConfig("at least two parties are required")
             }
-            confium_tc::boolean_mpc::BooleanMpcError::MacCheckFailed => {
-                Error::MalformedShare("SPDZ GF(2^64) MAC check failed: active corruption detected")
-            }
-            confium_tc::boolean_mpc::BooleanMpcError::ZqMacCheckFailed => {
-                Error::MalformedShare("SPDZ Z_q MAC check failed: active corruption detected")
+            confium_tc::boolean_mpc::BooleanMpcError::MacCheckFailed { parties }
+            | confium_tc::boolean_mpc::BooleanMpcError::ZqMacCheckFailed { parties } => {
+                Error::MacCheckFailed { parties }
             }
         }
     }

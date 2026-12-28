@@ -32,8 +32,10 @@ impl From<confium_tc::boolean_mpc::BooleanMpcError> for Error {
             confium_tc::boolean_mpc::BooleanMpcError::TooFewParties { .. } => {
                 Error::RosterConfig("at least two parties are required")
             }
-            confium_tc::boolean_mpc::BooleanMpcError::MacCheckFailed
-            | confium_tc::boolean_mpc::BooleanMpcError::ZqMacCheckFailed => Error::MacCheckFailed,
+            confium_tc::boolean_mpc::BooleanMpcError::MacCheckFailed { parties }
+            | confium_tc::boolean_mpc::BooleanMpcError::ZqMacCheckFailed { parties } => {
+                Error::MacCheckFailed { parties }
+            }
         }
     }
 }

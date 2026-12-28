@@ -59,9 +59,8 @@ impl From<BooleanMpcError> for Error {
                 Error::RosterConfig("at least two parties are required")
             }
             BooleanMpcError::Randomness(msg) => Error::Randomness(msg),
-            BooleanMpcError::MacCheckFailed | BooleanMpcError::ZqMacCheckFailed => {
-                Error::MacCheckFailed
-            }
+            BooleanMpcError::MacCheckFailed { parties }
+            | BooleanMpcError::ZqMacCheckFailed { parties } => Error::MacCheckFailed { parties },
         }
     }
 }
@@ -779,12 +778,13 @@ mod tests {
         ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
             target_gate: Some(TRIPLES_PER_PERMUTATION),
             flip_mask: 1 << 13,
+            corrupt_party_mac: None,
         });
         let sk = spdz_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("first perm honest");
         let err = spdz_f_chain(pk_seed, &hash_adrs, 0, 1, sk, &mut ctx)
             .expect_err("tampered permutation must abort");
         assert!(
-            matches!(err, Error::MacCheckFailed),
+            matches!(err, Error::MacCheckFailed { .. }),
             "expected MacCheckFailed, got {err:?}"
         );
     }
@@ -872,11 +872,12 @@ mod tests {
         ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
             target_gate: Some(TRIPLES_PER_PERMUTATION + 5),
             flip_mask: 1 << 3,
+            corrupt_party_mac: None,
         });
         let long_msg = vec![0x42u8; 250];
         let err = spdz_prf_msg(&xor.sk_prf, pk_seed, &long_msg, &mut ctx)
             .expect_err("tampered second block must abort");
-        assert!(matches!(err, Error::MacCheckFailed), "got {err:?}");
+        assert!(matches!(err, Error::MacCheckFailed { .. }), "got {err:?}");
     }
 
     #[test]
@@ -930,6 +931,7 @@ mod tests {
         ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
             target_gate: Some(3 * TRIPLES_PER_PERMUTATION + 7),
             flip_mask: 1,
+            corrupt_party_mac: None,
         });
         let res = spdz_fors_tree(
             &tree_ctx,
@@ -940,7 +942,7 @@ mod tests {
             &mut ctx,
         );
         assert!(
-            matches!(res, Err(Error::MacCheckFailed)),
+            matches!(res, Err(Error::MacCheckFailed { .. })),
             "tampered FORS tree must abort with MacCheckFailed"
         );
     }

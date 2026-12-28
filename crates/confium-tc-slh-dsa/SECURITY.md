@@ -102,7 +102,9 @@ the shared authenticated `Keccak-f[1600]` permutation
 - **Remaining boundaries.** Preprocessing (MAC key and authenticated
   triples) is OS-random — the simulator is the trusted preprocessor;
   `SK.seed` enters through the zero-round `GF(2^8)` Lagrange conversion of
-  the Dealer shares; abort is detection-only (no cheater identification);
+  the Dealer shares; a failed MAC check identifies a single corrupt MAC
+  share for `n >= 3` (`Error::MacCheckFailed { parties }`, degree-1
+  Shamir/RS MAC sharing) and aborts with an empty party list otherwise;
   there is no network round engine yet; SHA2 parameter sets are not
   covered; not constant-time.
 

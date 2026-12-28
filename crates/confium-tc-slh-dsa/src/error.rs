@@ -182,11 +182,15 @@ pub enum Error {
     #[error("internal error: {0}")]
     Internal(&'static str),
 
-    /// The SPDZ/TinyOT `GF(2^64)` batch MAC check failed: active corruption
-    /// was detected in the authenticated Boolean-MPC layer (protocol aborts;
-    /// cheater identification needs the redundant-MAC layer).
-    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
-    MacCheckFailed,
+    /// The SPDZ/TinyOT batch MAC check failed: active corruption was
+    /// detected in the authenticated Boolean or `Z_q` layer. `parties` lists
+    /// the party indices located as corrupt by the degree-1 Shamir/RS MAC
+    /// consistency check (empty when the fault cannot be attributed).
+    #[error("SPDZ MAC check failed: active corruption detected (parties {parties:?})")]
+    MacCheckFailed {
+        /// Offending party indices, ascending.
+        parties: Vec<usize>,
+    },
 
     /// A framework-level (session driver) error surfaced through the
     /// scheme boundary; the numeric code identifies the cause.
@@ -283,7 +287,7 @@ impl Error {
             Self::InvalidSignatureEncoding => c(code::INVALID_SIGNATURE_ENCODING),
             Self::InvalidSignatureLength { .. } => c(code::INVALID_SIGNATURE_LENGTH),
             Self::SignatureVerificationFailed => c(code::SIGNATURE_VERIFICATION_FAILED),
-            Self::MacCheckFailed => c(code::MAC_CHECK_FAILED),
+            Self::MacCheckFailed { .. } => c(code::MAC_CHECK_FAILED),
             Self::Randomness(_) => c(code::RANDOMNESS),
             Self::UnsupportedParameterSet(_) => c(code::UNSUPPORTED_PARAMETER_SET),
             Self::Internal(_) => c(code::INTERNAL),

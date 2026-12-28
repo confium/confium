@@ -163,6 +163,16 @@ pub enum Error {
     #[error("internal error: {0}")]
     Internal(&'static str),
 
+    /// The SPDZ batch MAC check failed: active corruption was detected in
+    /// the authenticated Boolean or `Z_q` layer. `parties` lists the party
+    /// indices located as corrupt by the degree-1 Shamir/RS MAC check (empty
+    /// when the fault cannot be attributed to a single MAC share).
+    #[error("SPDZ MAC check failed: active corruption detected (parties {parties:?})")]
+    MacCheckFailed {
+        /// Offending party indices, ascending.
+        parties: Vec<usize>,
+    },
+
     /// A framework-level (session driver) error surfaced through the
     /// scheme boundary; the numeric code identifies the cause.
     #[error("framework error code {code}")]
@@ -221,6 +231,8 @@ pub mod code {
     pub const INTERNAL: u32 = 0x16;
     /// Framework error pass-through.
     pub const FRAMEWORK: u32 = 0x17;
+    /// SPDZ MAC check failure (active corruption).
+    pub const MAC_CHECK_FAILED: u32 = 0x18;
 }
 
 impl Error {
@@ -253,6 +265,7 @@ impl Error {
             Self::Randomness(_) => c(code::RANDOMNESS),
             Self::UnsupportedParameterSet(_) => c(code::UNSUPPORTED_PARAMETER_SET),
             Self::Internal(_) => c(code::INTERNAL),
+            Self::MacCheckFailed { .. } => c(code::MAC_CHECK_FAILED),
             Self::Framework { .. } => c(code::FRAMEWORK),
         }
     }
@@ -322,6 +335,7 @@ mod tests {
             Error::Randomness("x".to_string()),
             Error::UnsupportedParameterSet(256),
             Error::Internal("x"),
+            Error::MacCheckFailed { parties: vec![1] },
             Error::Framework { code: 0x1041 },
         ];
         let mut codes: Vec<u32> = errors.iter().map(Error::code).collect();
