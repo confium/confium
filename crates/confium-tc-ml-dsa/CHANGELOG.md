@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.24 by @[object]
+- Constant-time posture of the full-MPC prototype ([#667](https://github.com/confium/confium/pull/667)) by @[object]
+
+### Added
+
+- Kani proofs for FIPS 204 Decomposition, mod± and the hint lemma ([#666](https://github.com/confium/confium/pull/666)) by @[object]
+
+### Other
+
 - Constant-time posture of the full-MPC prototype ([#667](https://github.com/confium/confium/pull/667)) by @[object]
 
 ### Added
