@@ -382,7 +382,7 @@ jobs:
           tool: cbindgen
 
       - name: Install cmake
-        uses: lukka/get-cmake@v4.5.1
+        uses: lukka/get-cmake@v4.5.2
 
       - name: Install boost
         uses: MarkusJx/install-boost@v2.6.0
