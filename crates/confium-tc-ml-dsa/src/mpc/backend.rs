@@ -14,7 +14,7 @@
 //! interaction; AND gates and openings go through the backend.
 
 use confium_tc::boolean_mpc::LaneBeaverPool;
-use confium_tc::boolean_mpc::spdz::{ActiveFaultInjection, AuthLane, SpdzContext};
+use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
 
 use crate::error::Result;
 
@@ -128,10 +128,6 @@ pub(crate) trait BooleanBackend {
 
     /// Number of 64-lane triples consumed so far.
     fn consumed(&self) -> usize;
-
-    /// Install a fault-injection hook for active-security tests (no-op on
-    /// the semi-honest backend).
-    fn inject_fault(&mut self, _fault: ActiveFaultInjection) {}
 }
 
 impl BooleanBackend for LaneBeaverPool {
@@ -228,10 +224,6 @@ impl BooleanBackend for SpdzContext {
 
     fn consumed(&self) -> usize {
         self.triples_consumed()
-    }
-
-    fn inject_fault(&mut self, fault: ActiveFaultInjection) {
-        self.set_fault_injection(fault);
     }
 }
 

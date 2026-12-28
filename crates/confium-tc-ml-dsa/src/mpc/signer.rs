@@ -32,13 +32,15 @@
 //! This is an **in-process simulator**: all parties' shares live in this
 //! process, and `daBits` plus Beaver triples come from the OS RNG (the
 //! simulator is the trusted preprocessor). [`sign`] uses plain XOR/additive
-//! shares without MACs (semi-honest reference path); [`sign_authenticated`]
-//! upgrades every Boolean gate and opening to SPDZ/TinyOT `GF(2^64)`
-//! authenticated lanes and aborts with [`crate::Error::MacCheckFailed`] on
-//! active tampering. The `Z_q` additive shares stay semi-honest in both. See
-//! `SECURITY.md` and `docs/FULL-MPC-RESEARCH.md`.
+//! shares without MACs (semi-honest reference path);
+//! [`sign_authenticated`] upgrades every Boolean gate and opening to
+//! SPDZ/TinyOT `GF(2^64)` authenticated lanes, authenticates the `Z_q`
+//! additive shares with SPDZ `Z_q` MACs, and links the two domains with
+//! authenticated daBits; it aborts with [`crate::Error::MacCheckFailed`] on
+//! active tampering. See `SECURITY.md` and `docs/FULL-MPC-RESEARCH.md`.
 
-use confium_tc::boolean_mpc::spdz::SpdzContext;
+use confium_tc::boolean_mpc::spdz::{ActiveFaultInjection, SpdzContext};
+use confium_tc::boolean_mpc::zq_spdz::{ZqContext, ZqFaultInjection};
 use ml_dsa::{MlDsaParams, Signature, VerifyingKey};
 use zeroize::Zeroize;
 
@@ -47,6 +49,9 @@ use crate::encode::{encode_signature, encode_w1};
 use crate::error::{Error, Result};
 use crate::hash::{shake256, shake256_64};
 use crate::lagrange::lagrange_coefficients;
+use crate::mpc::arith::{
+    a2b_polys_auth, authenticate_key_polyvec, open_auth_polyvec, sample_mask_shares_auth,
+};
 use crate::mpc::backend::BooleanBackend;
 use crate::mpc::beaver::{DaBitPool, LaneBeaverPool};
 use crate::mpc::circuit::{mpc_and_all_lanes, mpc_sum_lanes_le, open_lanes};
@@ -54,7 +59,7 @@ use crate::mpc::decompose::{
     a2b_polys, decompose_64, hint_64, norm_bound_64, open_hint, open_polys,
 };
 use crate::params::Params;
-use crate::poly::{N, Poly, add, mul, neg, ntt, poly_add, poly_mul_scalar, poly_sub, sub};
+use crate::poly::{N, Poly, Q, add, mul, neg, ntt, poly_add, poly_mul_scalar, poly_sub, sub};
 use crate::sampling::{expand_a, mul_by_ntt_challenge, sample_in_ball};
 use crate::talus::{compute_mu, mul_matrix_vec};
 
@@ -243,20 +248,25 @@ pub fn sign<P: MlDsaParams>(
     message: &[u8],
     ctx: &[u8],
 ) -> Result<MpcSignature> {
-    sign_with::<P, LaneBeaverPool>(keys, message, ctx, None)
+    sign_with::<P, LaneBeaverPool>(keys, message, ctx)
 }
 
 /// Run full-MPC threshold ML-DSA signing with SPDZ/TinyOT `GF(2^64)` MAC
-/// authentication (active security with abort).
+/// authentication on the Boolean layer and SPDZ `Z_q` MAC authentication on
+/// the additive-share layer (active security with abort).
 ///
 /// Same protocol and standard FIPS 204 output as [`sign`], but every
 /// Boolean-MPC AND gate and every opening runs on [`SpdzContext`]
-/// authenticated lanes. Any active corruption of an opened Beaver value or
-/// opened share makes the batch MAC check fail and abort with
-/// [`Error::MacCheckFailed`]. Two semi-honest boundaries remain: the `Z_q`
-/// additive shares (mask shares and the local linear `z`/`r`/`u` arithmetic)
-/// carry no MACs, and preprocessing still comes from the OS RNG (trusted
-/// preprocessor) — see `docs/FULL-MPC-RESEARCH.md` §7.
+/// authenticated lanes, and the `Z_q` additive shares (mask shares, key
+/// shares, `w = A·y`, the linear `z`/`r`/`u` arithmetic and the final `z`
+/// opening) are authenticated against active corruption with the additive
+/// `Z_q` MAC layer (`confium_tc::boolean_mpc::zq_spdz`). Authenticated
+/// daBits link the arithmetic and Boolean domains for every `A2B` conversion.
+/// Any active corruption of an opened Boolean value, an arithmetic share or
+/// an authenticated daBit makes the corresponding batch MAC check fail and
+/// abort with [`Error::MacCheckFailed`]. Preprocessing (Beaver triples,
+/// daBits, MAC keys) still comes from the OS RNG (trusted preprocessor) —
+/// see `docs/FULL-MPC-RESEARCH.md` §7.
 ///
 /// # Errors
 ///
@@ -267,26 +277,15 @@ pub fn sign_authenticated<P: MlDsaParams>(
     message: &[u8],
     ctx: &[u8],
 ) -> Result<MpcSignature> {
-    sign_with::<P, SpdzContext>(keys, message, ctx, None)
+    sign_authenticated_with_faults::<P>(keys, message, ctx, None, None)
 }
 
-fn sign_with<P: MlDsaParams, B: BooleanBackend>(
-    keys: &[MpcKeyShare],
-    message: &[u8],
-    ctx: &[u8],
-    fault: Option<confium_tc::boolean_mpc::spdz::ActiveFaultInjection>,
-) -> Result<MpcSignature> {
-    let params = Params::of::<P>();
-    if ctx.len() > 255 {
-        return Err(Error::MalformedMessage(
-            "FIPS 204 context exceeds 255 bytes",
-        ));
-    }
+fn validate_signing_keys<'a>(keys: &'a [MpcKeyShare], params: &Params) -> Result<&'a MpcKeyShare> {
     let first = keys
         .first()
         .ok_or(Error::RosterConfig("at least one participant is required"))?;
     for k in keys {
-        if k.params != params {
+        if k.params != *params {
             return Err(Error::ShareParameterMismatch {
                 found: k.params.tag,
                 expected: params.tag,
@@ -305,6 +304,21 @@ fn sign_with<P: MlDsaParams, B: BooleanBackend>(
             }
         }
     }
+    Ok(first)
+}
+
+fn sign_with<P: MlDsaParams, B: BooleanBackend>(
+    keys: &[MpcKeyShare],
+    message: &[u8],
+    ctx: &[u8],
+) -> Result<MpcSignature> {
+    let params = Params::of::<P>();
+    if ctx.len() > 255 {
+        return Err(Error::MalformedMessage(
+            "FIPS 204 context exceeds 255 bytes",
+        ));
+    }
+    let first = validate_signing_keys(keys, &params)?;
 
     let n = keys.len();
     let a_hat = expand_a(&first.public_key[..32], params.k, params.l);
@@ -321,9 +335,6 @@ fn sign_with<P: MlDsaParams, B: BooleanBackend>(
             });
         }
         let mut pool = B::fresh(n)?;
-        if let Some(fault) = fault {
-            pool.inject_fault(fault);
-        }
         let (y_shares, da_used) = sample_mask_shares(&params, n)?;
         dabits += da_used;
         let w_shares: Vec<Vec<Poly>> = y_shares.iter().map(|y| mul_matrix_vec(&a_hat, y)).collect();
@@ -401,6 +412,137 @@ fn sign_with<P: MlDsaParams, B: BooleanBackend>(
 
         // Accepted: open z and h, assemble and self-verify the signature.
         let z = reconstruct_polyvec(&z_shares);
+        let h = open_hint(&hint_planes, params.k, &mut pool);
+        pool.verify_opens()?;
+        let signature = encode_signature(&params, &c_tilde, &z, &h);
+        verify_signature::<P>(&first.public_key, message, ctx, &signature)?;
+        return Ok(MpcSignature {
+            signature,
+            attempts,
+            parties: n,
+            triples,
+            dabits,
+        });
+    }
+}
+
+fn sign_authenticated_with_faults<P: MlDsaParams>(
+    keys: &[MpcKeyShare],
+    message: &[u8],
+    ctx: &[u8],
+    bool_fault: Option<ActiveFaultInjection>,
+    zq_fault: Option<ZqFaultInjection>,
+) -> Result<MpcSignature> {
+    let params = Params::of::<P>();
+    if ctx.len() > 255 {
+        return Err(Error::MalformedMessage(
+            "FIPS 204 context exceeds 255 bytes",
+        ));
+    }
+    let first = validate_signing_keys(keys, &params)?;
+
+    let n = keys.len();
+    let a_hat = expand_a(&first.public_key[..32], params.k, params.l);
+    let mu = compute_mu(&first.tr, message, ctx);
+
+    let mut attempts = 0u32;
+    let mut triples = 0usize;
+    let mut dabits = 0usize;
+    loop {
+        attempts += 1;
+        if attempts > MAX_SIGN_ATTEMPTS {
+            return Err(Error::RejectionBudgetExhausted {
+                attempts: MAX_SIGN_ATTEMPTS,
+            });
+        }
+        let mut pool = SpdzContext::fresh(n)?;
+        if let Some(fault) = bool_fault {
+            pool.set_fault_injection(fault);
+        }
+        let mut zq = ZqContext::generate(n, Q)?;
+        if let Some(fault) = zq_fault {
+            zq.inject_fault(fault);
+        }
+
+        // Authenticate the participants' additive key shares over Z_q.
+        let s1_polys: Vec<&[Poly]> = keys.iter().map(|k| k.s1.as_slice()).collect();
+        let s2_polys: Vec<&[Poly]> = keys.iter().map(|k| k.s2.as_slice()).collect();
+        let t0_polys: Vec<&[Poly]> = keys.iter().map(|k| k.t0.as_slice()).collect();
+        let s1_auth = authenticate_key_polyvec(&zq, &s1_polys)?;
+        let s2_auth = authenticate_key_polyvec(&zq, &s2_polys)?;
+        let t0_auth = authenticate_key_polyvec(&zq, &t0_polys)?;
+
+        // Distributed exact mask, authenticated over Z_q.
+        let y_auth = sample_mask_shares_auth(&params, &pool, &zq, &mut dabits)?;
+
+        // w = A·y (Z_q-linear map on the shares and the MAC shares).
+        let w_auth = y_auth.map_polyvec(|polys| mul_matrix_vec(&a_hat, polys));
+
+        // w1 = HighBits(w), opened; the LowBits(w) shares are discarded.
+        let w_chunks = a2b_polys_auth(&w_auth, &mut pool, &mut zq, &mut dabits)?;
+        let mut w1_chunks = Vec::with_capacity(w_chunks.len());
+        for chunk in &w_chunks {
+            let (r1, _r0) = decompose_64(chunk, &params, &mut pool)?;
+            w1_chunks.push(r1);
+        }
+        drop(w_chunks);
+        let w1 = open_polys(&w1_chunks, params.w1_bits, params.k, &mut pool);
+        pool.verify_opens()?;
+        drop(w1_chunks);
+
+        let w1_encoded = encode_w1(&params, &w1);
+        let mut c_tilde = vec![0u8; params.c_tilde_bytes];
+        shake256(&[&mu, &w1_encoded], &mut c_tilde);
+        let c_hat = ntt(&sample_in_ball(&c_tilde, params.tau));
+
+        // Linear, authenticated share arithmetic: z = y + c·s1,
+        // r = w − c·s2, u = r + c·t0.
+        let z_auth = y_auth.add(&s1_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
+        let r_auth = w_auth.sub(&s2_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
+        let u_auth = r_auth.add(&t0_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
+
+        // r0 norm check and hint bits in MPC.
+        let r_chunks = a2b_polys_auth(&r_auth, &mut pool, &mut zq, &mut dabits)?;
+        let u_chunks = a2b_polys_auth(&u_auth, &mut pool, &mut zq, &mut dabits)?;
+        let mut r0_ok = Vec::with_capacity(r_chunks.len());
+        let mut hint_planes = Vec::with_capacity(r_chunks.len());
+        for (rc, uc) in r_chunks.iter().zip(&u_chunks) {
+            let (r1_r, r0) = decompose_64(rc, &params, &mut pool)?;
+            let (r1_u, _u0) = decompose_64(uc, &params, &mut pool)?;
+            r0_ok.push(norm_bound_64(&r0, params.gamma2_minus_beta, &mut pool)?);
+            hint_planes.push(hint_64(&r1_r, &r1_u, &mut pool)?);
+        }
+        drop(r_chunks);
+        drop(u_chunks);
+
+        // z norm check in MPC.
+        let z_chunks = a2b_polys_auth(&z_auth, &mut pool, &mut zq, &mut dabits)?;
+        let mut z_ok = Vec::with_capacity(z_chunks.len());
+        for zc in &z_chunks {
+            z_ok.push(norm_bound_64(zc, params.gamma1_minus_beta, &mut pool)?);
+        }
+        drop(z_chunks);
+
+        // Acceptance predicate: ‖r0‖∞ < γ2 − β ∧ ‖z‖∞ < γ1 − β ∧ wt(h) ≤ ω.
+        let r0_all = mpc_and_all_lanes(&r0_ok, &mut pool)?;
+        let z_all = mpc_and_all_lanes(&z_ok, &mut pool)?;
+        let weight_ok = mpc_sum_lanes_le(
+            &hint_planes,
+            u64::try_from(params.omega).expect("omega fits u64"),
+            &mut pool,
+        )?;
+        let norms = pool.and_one(&r0_all, &z_all)?;
+        let pass = pool.and_one(&norms, &weight_ok)?;
+        triples += pool.consumed();
+        let accept = open_lanes(&pass, &mut pool);
+        pool.verify_opens()?;
+        if accept & 1 == 0 {
+            continue;
+        }
+
+        // Accepted: open z (Z_q MAC-checked) and h (Boolean SPDZ checked),
+        // assemble and self-verify the signature.
+        let z = open_auth_polyvec(&z_auth, &mut zq)?;
         let h = open_hint(&hint_planes, params.k, &mut pool);
         pool.verify_opens()?;
         let signature = encode_signature(&params, &c_tilde, &z, &h);
@@ -561,20 +703,40 @@ mod tests {
                 target_gate: Some(gate),
                 flip_mask: mask,
             };
-            let err = sign_with::<MlDsa44, SpdzContext>(&keys, b"tamper", &[], Some(fault))
-                .expect_err("a tampered opened value must abort the MAC check");
+            let err =
+                sign_authenticated_with_faults::<MlDsa44>(&keys, b"tamper", &[], Some(fault), None)
+                    .expect_err("a tampered opened value must abort the MAC check");
             assert!(
                 matches!(err, Error::MacCheckFailed),
                 "gate {gate}: expected MacCheckFailed, got {err:?}"
             );
         }
-        // The semi-honest backend has no MACs, so the hook is inert there.
-        let fault = ActiveFaultInjection {
-            target_gate: Some(0),
-            flip_mask: 1,
-        };
-        sign_with::<MlDsa44, LaneBeaverPool>(&keys, b"tamper", &[], Some(fault))
-            .expect("semi-honest backend ignores the fault hook");
+        // The semi-honest reference path has no MACs and still signs.
+        sign::<MlDsa44>(&keys, b"tamper", &[]).expect("semi-honest path signs");
+    }
+
+    #[test]
+    fn authenticated_signing_aborts_on_tampered_zq_share() {
+        use confium_tc::boolean_mpc::zq_spdz::ZqFaultInjection;
+        let out = inprocess::dealer_keygen::<MlDsa44>(&expanded(7), 2, 3).expect("dealer");
+        let blobs: Vec<&[u8]> = out.shares[..2].iter().map(Vec::as_slice).collect();
+        let keys = MpcKeyShare::from_share_blobs::<MlDsa44>(&blobs).expect("shares");
+        // Corrupt an arithmetic share at the first, middle and last openings
+        // of the first A2B batch (w1 decomposition: 16 chunks x 64 lanes).
+        for (open_idx, party, delta) in [(0usize, 0usize, 1u32), (63, 1, 17), (1023, 1, 12_345)] {
+            let fault = ZqFaultInjection {
+                target_open: Some(open_idx),
+                party,
+                delta,
+            };
+            let err =
+                sign_authenticated_with_faults::<MlDsa44>(&keys, b"tamper", &[], None, Some(fault))
+                    .expect_err("a tampered Z_q share must abort the arithmetic MAC check");
+            assert!(
+                matches!(err, Error::MacCheckFailed),
+                "open {open_idx}: expected MacCheckFailed, got {err:?}"
+            );
+        }
     }
 
     #[test]

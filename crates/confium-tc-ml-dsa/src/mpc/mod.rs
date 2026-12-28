@@ -12,6 +12,9 @@
 //!
 //! - `beaver` — OS-seeded preprocessing material (64-lane Boolean Beaver
 //!   triples and `Z_q` daBits) modelling the offline phase.
+//! - `arith` — authenticated `Z_q` additive-share layer (SPDZ `Z_q` MACs,
+//!   daBit-based A2B into the Boolean SPDZ layer) used by
+//!   [`sign_authenticated`].
 //! - `backend` — share-type abstraction: semi-honest `u64` XOR shares
 //!   (`LaneBeaverPool`) and SPDZ/TinyOT `GF(2^64)` authenticated lanes
 //!   (`SpdzContext`) drive the same circuits.
@@ -25,6 +28,7 @@
 //! gap to a distributed actively-secure protocol are documented in
 //! `docs/FULL-MPC-RESEARCH.md` and `SECURITY.md`.
 
+mod arith;
 mod backend;
 mod beaver;
 mod circuit;
