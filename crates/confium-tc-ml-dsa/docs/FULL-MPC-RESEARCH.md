@@ -230,9 +230,14 @@ Not implemented (deliberately out of scope for the research prototype):
 3. **Distributed preprocessing.** `daBits` and triples are OS-random in
    the simulator; a deployed protocol needs OT-extension-based generation
    and a correlated-randomness check.
-4. **Distributed key generation.** Key material still comes from the
-   trusted dealer (`dealer_keygen` / `dkg_dealerless`). Full-MPC DKG would
-   run the same circuits for `A·s1 + s2` and the commitments.
+4. **Distributed key generation (core derivation done).** Key material still
+   comes from the trusted dealer (`dealer_keygen` / `dkg_dealerless`), but
+   `mpc::dkg::derive_t_from_s1_s2` now evaluates `t = A·s1 + s2` inside the
+   full-MPC pipeline: authenticated `Z_q` shares → `A2B` → bit-sliced FIPS 204
+   `Power2Round` → opens **only** `t1` (matches the public key) and returns
+   additive shares of `t0` via the authenticated daBit B2A conversion.
+   Remaining: wire the dealer-less VSS shares (without per-party `t_i`
+   commitments) into this derivation, and the SLH-DSA `PK.root` analogue.
 5. **Formal proof and constant time.** No UC/simulation proof; the
    circuits branch on public lengths only, but the simulator is not
    constant-time or hardened.

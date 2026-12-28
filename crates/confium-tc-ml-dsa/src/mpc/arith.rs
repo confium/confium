@@ -28,6 +28,7 @@ use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
 use confium_tc::boolean_mpc::zq_spdz::{ZqAuth, ZqContext};
 
 use crate::error::{Error, Result};
+use crate::mpc::backend::BooleanBackend;
 use crate::mpc::circuit::{Q_BITS, SlicedBits, mpc_add, mpc_mux, mpc_sub_const, zero_sliced};
 use crate::mpc::decompose::CHUNKS_PER_POLY;
 use crate::params::Params;
@@ -435,6 +436,92 @@ pub(crate) fn open_auth_polyvec(x: &AuthPolyVec, zq: &mut ZqContext) -> Result<V
     Ok(out)
 }
 
+/// Convert a 23-bit bit-sliced authenticated Boolean chunk (64 lanes) back
+/// into authenticated `Z_q` additive shares using authenticated daBits
+/// (B2A): for each bit plane, open `e = b ⊕ d` against a fresh daBit plane
+/// and take `[b]_A = e ? 1 − [d]_A : [d]_A (mod q)`; the planes are summed as
+/// `Σ_j 2^j [b_j]_A`, a linear operation so the `Z_q` MACs carry through.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] / [`Error::MalformedShare`] on shape
+/// mismatch, or propagates backend errors.
+pub(crate) fn b2a_64_auth(
+    bits: &SlicedBits<AuthLane>,
+    ctx_b: &mut SpdzContext,
+    zq: &mut ZqContext,
+    dabits: &mut usize,
+) -> Result<Vec<Vec<ZqAuth>>> {
+    let n = ctx_b.party_count();
+    if zq.party_count() != n {
+        return Err(Error::RosterConfig("party count mismatch"));
+    }
+    if bits.len() != Q_BITS || bits.iter().any(|plane| plane.len() != n) {
+        return Err(Error::MalformedShare("b2a input must be 23 bits"));
+    }
+    let mut acc: Vec<Vec<ZqAuth>> = vec![vec![ZqAuth::default(); 64]; n];
+    let mut pow2 = 1u32;
+    for plane in bits.iter() {
+        let dab = fresh_auth_dabits(1, ctx_b, zq)?;
+        *dabits += 64;
+        let e_shares: Vec<AuthLane> = (0..n).map(|p| plane[p].xor(&dab.planes[0][p])).collect();
+        let e_word = BooleanBackend::open_lane(ctx_b, &e_shares);
+        for lane in 0..64 {
+            let e_bit = (e_word >> lane) & 1 == 1;
+            let d_lane: Vec<ZqAuth> = (0..n).map(|p| dab.arith[p][lane]).collect();
+            let b_lane: Vec<ZqAuth> = if e_bit {
+                let neg = zq.scale(&d_lane, Q - 1);
+                zq.add_const(&neg, 1)
+            } else {
+                d_lane
+            };
+            let scaled_all = zq.scale(&b_lane, pow2);
+            for (acc_party, scaled) in acc.iter_mut().zip(scaled_all.iter()) {
+                let updated = zq.add(&acc_party[lane..lane + 1], std::slice::from_ref(scaled));
+                acc_party[lane] = updated[0];
+            }
+        }
+        pow2 = ((u64::from(pow2) * 2) % u64::from(Q)) as u32;
+    }
+    BooleanBackend::verify_opens(ctx_b)?;
+    Ok(acc)
+}
+
+/// Convert bit-sliced authenticated Boolean chunks (one `SlicedBits` per
+/// 64-coefficient chunk) into an authenticated additive polynomial-vector
+/// sharing ([`AuthPolyVec`]) using [`b2a_64_auth`].
+///
+/// # Errors
+///
+/// Propagates [`b2a_64_auth`] errors.
+pub(crate) fn b2a_polys_auth(
+    chunks: &[SlicedBits<AuthLane>],
+    polys: usize,
+    ctx_b: &mut SpdzContext,
+    zq: &mut ZqContext,
+    dabits: &mut usize,
+) -> Result<AuthPolyVec> {
+    let n = ctx_b.party_count();
+    if chunks.len() != polys * CHUNKS_PER_POLY {
+        return Err(Error::MalformedShare("b2a chunk count mismatch"));
+    }
+    let mut out = AuthPolyVec::zeros(n, polys);
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let lanes = b2a_64_auth(chunk, ctx_b, zq, dabits)?;
+        let poly_idx = idx / CHUNKS_PER_POLY;
+        let base = (idx % CHUNKS_PER_POLY) * 64;
+        for ((val_party, mac_party), lane_shares) in
+            out.val.iter_mut().zip(out.mac.iter_mut()).zip(lanes.iter())
+        {
+            for (lane, share) in lane_shares.iter().enumerate() {
+                val_party[poly_idx][base + lane] = share.val;
+                mac_party[poly_idx][base + lane] = share.mac;
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,6 +608,27 @@ mod tests {
             lanes2[0][5].val = add(lanes2[0][5].val, 1);
             let res = a2b_64_auth(&lanes2, &mut ctx_b2, &mut zq2, &mut dabits);
             assert!(matches!(res, Err(Error::MacCheckFailed { .. })));
+        }
+    }
+
+    #[test]
+    fn b2a_auth_round_trips_a2b_values() {
+        for n in [2usize, 3] {
+            let mut ctx_b = SpdzContext::generate(n, 0).expect("bool ctx");
+            let mut zq = ZqContext::generate(n, Q).expect("zq ctx");
+            let mut dabits = 0usize;
+            let vals: Vec<u32> = (0..64).map(|i| ((i as u32 * 100_003) + 7) % Q).collect();
+            let shares = zq.authenticate_random_many(&vals).expect("auth");
+            let lanes: Vec<Vec<ZqAuth>> = (0..n)
+                .map(|p| (0..64).map(|l| shares[p][l]).collect())
+                .collect();
+            let bits = a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits).expect("a2b");
+            let back = b2a_64_auth(&bits, &mut ctx_b, &mut zq, &mut dabits).expect("b2a");
+            for (lane, &want) in vals.iter().enumerate() {
+                let per_party: Vec<ZqAuth> = (0..n).map(|p| back[p][lane]).collect();
+                assert_eq!(zq.open_and_record(&per_party), want, "b2a lane {lane}");
+            }
+            zq.verify_mac_batch().expect("b2a MAC check");
         }
     }
 }

@@ -22,6 +22,8 @@
 //! - `decompose` — `A2B`, `Decompose`, `MakeHint` and infinity-norm circuits
 //!   over `Z_q = 8380417`.
 //! - `signer` — the full-MPC signing driver.
+//! - `dkg` — full-MPC key derivation: `t = A·s1 + s2` in the MPC layer,
+//!   `Power2Round` circuit, `t1` opened and `t0` shares via authenticated B2A.
 //!
 //! [`sign`] (semi-honest) and [`sign_authenticated`] (active security with
 //! abort) are the entry points; the trust model, the cost model and the
@@ -33,6 +35,8 @@ mod backend;
 mod beaver;
 mod circuit;
 mod decompose;
+mod dkg;
 mod signer;
 
+pub use dkg::{FullMpcKeyDerivation, derive_t_from_s1_s2};
 pub use signer::{MpcKeyShare, MpcSignature, sign, sign_authenticated};
