@@ -77,9 +77,11 @@ the challenge, the decomposition, the hint and the rejection predicates
   existing trusted dealer). Any qualifying subset converts its shares
   locally to additive shares by scaling with the Lagrange coefficients at
   zero (standard, non-interactive).
-- **Semi-honest** participants: they follow the protocol but try to learn
-  from what they see. Active security (MACs, abort identification) is
-  future work.
+- Participants may be **malicious** (active corruption): the authenticated
+  entry point (`mpc::sign_authenticated`) MAC-authenticates both the
+  Boolean and the `Z_q` layers and aborts on tampering (identifying a
+  single corrupt party for `n >= 3`); the semi-honest reference path
+  (`mpc::sign`) remains for cost comparison.
 - **Trusted preprocessing:** the simulator generates `daBits` and 64-lane
   Beaver triples from the OS RNG. In a deployed protocol these are
   produced by an OT-based preprocessing phase that no single party
@@ -213,11 +215,14 @@ Not implemented (deliberately out of scope for the research prototype):
    (`confium_tc_core::boolean_mpc::spdz`): every gate and opening is
    MAC-authenticated under a secret-shared key, each opening phase ends
    with a Fiat-Shamir batch MAC check, and tampering aborts with
-   `Error::MacCheckFailed` (soundness 2^-64) without identifying
-   the cheater (identification needs redundant-MAC codes). The `Z_q`
+   `Error::MacCheckFailed { parties }` (soundness 2^-64). MAC shares are
+   degree-1 Shamir/Reed-Solomon evaluations, so a single corrupt MAC share
+   is identified for `n >= 3`; a corrupted opened value or `n = 2` aborts
+   with an empty party list. The `Z_q`
    additive shares (key shares, mask shares, `w = A·y`, linear `z`/`r`/`u`
    arithmetic, the final `z` opening) are authenticated with the SPDZ
-   `Z_q` MAC layer (`confium_tc_core::boolean_mpc::zq_spdz`), and every
+   `Z_q` MAC layer (`confium_tc_core::boolean_mpc::zq_spdz`) with the same
+   degree-1 RS MAC sharing, and every
    `A2B` conversion is daBit-based with authenticated daBits (22-bit
    Boolean mask `r`, MAC-checked `c = x − r`, authenticated adder) linking
    the arithmetic and Boolean domains. Preprocessing is still OS-random
@@ -252,8 +257,9 @@ Not implemented (deliberately out of scope for the research prototype):
 3. **Active security** — SPDZ MAC shares over `GF(2^64)` for the Boolean
    layer and SPDZ `Z_q` MACs for the additive shares: **done in-process**
    as `mpc::sign_authenticated` (#663) with authenticated daBits linking
-   the two domains, a batch MAC check after every opening phase and abort
-   on tampering. Remaining: identifiable abort (redundant-MAC codes).
+   the two domains, a batch MAC check after every opening phase, abort on
+   tampering and degree-1 Shamir/RS cheater identification (`n >= 3`) —
+   **done**.
 4. **Distributed preprocessing** — OT-extension-based triple/daBit
    generation; offline phase can be shared with TALUS presignature
    generation.

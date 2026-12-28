@@ -188,16 +188,18 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   uses authenticated daBits (random 22-bit Boolean mask `r`, opened and
   Z_q-MAC-checked `c = x − r`, then an authenticated bit-sliced adder) so
   the Boolean and arithmetic readings of every converted value are
-  consistent. The checks abort without identifying the cheating party —
-  cheater identification needs redundant-MAC codes and is not
-  implemented. The remaining trust boundary is preprocessing: MAC keys,
+  consistent. Both MAC layers share MACs as degree-1 Shamir/Reed-Solomon
+  evaluations at public points (`x_p = p + 1`), so a failed batch check
+  identifies a single corrupt MAC share for `n >= 3` and reports the
+  offending party indices in `Error::MacCheckFailed { parties }` (an empty
+  list when the fault cannot be attributed, e.g. a corrupted opened value
+  or `n = 2`). The remaining trust boundary is preprocessing: MAC keys,
   Beaver triples and daBits still come from the OS RNG (trusted
   preprocessor).
 - **What a deployed protocol still needs.** A networked round-by-round
-  engine on the session registry, identifiable abort (redundant-MAC
-  codes), OT-based distributed preprocessing, full-MPC DKG, constant-time
-  hardening and external review; the staged plan is in
-  `docs/FULL-MPC-RESEARCH.md` §7.
+  engine on the session registry, OT-based distributed preprocessing,
+  full-MPC DKG, constant-time hardening and external review; the staged
+  plan is in `docs/FULL-MPC-RESEARCH.md` §7.
 - **Status.** Research prototype for #628; active security for the Boolean
   and `Z_q` layers (`sign_authenticated`) for #663. The registered
   `Threshold-ML-DSA-44/65/87` schemes are still the masked-aggregation

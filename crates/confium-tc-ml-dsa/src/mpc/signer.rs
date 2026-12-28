@@ -702,13 +702,14 @@ mod tests {
             let fault = ActiveFaultInjection {
                 target_gate: Some(gate),
                 flip_mask: mask,
+                corrupt_party_mac: None,
             };
             let err =
                 sign_authenticated_with_faults::<MlDsa44>(&keys, b"tamper", &[], Some(fault), None)
                     .expect_err("a tampered opened value must abort the MAC check");
             assert!(
-                matches!(err, Error::MacCheckFailed),
-                "gate {gate}: expected MacCheckFailed, got {err:?}"
+                matches!(&err, Error::MacCheckFailed { parties } if parties.is_empty()),
+                "gate {gate}: expected unattributed MacCheckFailed, got {err:?}"
             );
         }
         // The semi-honest reference path has no MACs and still signs.
@@ -728,14 +729,66 @@ mod tests {
                 target_open: Some(open_idx),
                 party,
                 delta,
+                corrupt_mac: false,
             };
             let err =
                 sign_authenticated_with_faults::<MlDsa44>(&keys, b"tamper", &[], None, Some(fault))
                     .expect_err("a tampered Z_q share must abort the arithmetic MAC check");
             assert!(
-                matches!(err, Error::MacCheckFailed),
-                "open {open_idx}: expected MacCheckFailed, got {err:?}"
+                matches!(&err, Error::MacCheckFailed { parties } if parties.is_empty()),
+                "open {open_idx}: expected unattributed MacCheckFailed, got {err:?}"
             );
+        }
+    }
+
+    #[test]
+    fn authenticated_signing_identifies_the_cheating_party() {
+        use confium_tc::boolean_mpc::spdz::ActiveFaultInjection;
+        use confium_tc::boolean_mpc::zq_spdz::ZqFaultInjection;
+        let out = inprocess::dealer_keygen::<MlDsa44>(&expanded(7), 2, 3).expect("dealer");
+        // All three shares participate (n = 3: single-cheater identification
+        // is possible for 3 or more parties).
+        let blobs: Vec<&[u8]> = out.shares.iter().map(Vec::as_slice).collect();
+        let keys = MpcKeyShare::from_share_blobs::<MlDsa44>(&blobs).expect("shares");
+        for cheater in 0..3usize {
+            // A cheating party submitting an inconsistent Boolean MAC share.
+            let bool_fault = ActiveFaultInjection {
+                target_gate: Some(0),
+                flip_mask: 1,
+                corrupt_party_mac: Some(cheater),
+            };
+            let err = sign_authenticated_with_faults::<MlDsa44>(
+                &keys,
+                b"tamper",
+                &[],
+                Some(bool_fault),
+                None,
+            )
+            .expect_err("corrupted Boolean MAC share must abort");
+            match err {
+                Error::MacCheckFailed { parties } => assert_eq!(parties, vec![cheater]),
+                other => panic!("expected MacCheckFailed, got {other:?}"),
+            }
+
+            // A cheating party submitting an inconsistent Z_q MAC share.
+            let zq_fault = ZqFaultInjection {
+                target_open: Some(0),
+                party: cheater,
+                delta: 5,
+                corrupt_mac: true,
+            };
+            let err = sign_authenticated_with_faults::<MlDsa44>(
+                &keys,
+                b"tamper",
+                &[],
+                None,
+                Some(zq_fault),
+            )
+            .expect_err("corrupted Z_q MAC share must abort");
+            match err {
+                Error::MacCheckFailed { parties } => assert_eq!(parties, vec![cheater]),
+                other => panic!("expected MacCheckFailed, got {other:?}"),
+            }
         }
     }
 

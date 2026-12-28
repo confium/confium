@@ -155,11 +155,16 @@ pub enum Error {
     #[error("unsupported parameter set tag {0}")]
     UnsupportedParameterSet(u8),
 
-    /// The SPDZ/TinyOT `GF(2^64)` batch MAC check failed: active corruption
-    /// was detected in the Boolean-MPC layer (protocol aborts; cheater
-    /// identification needs the redundant-MAC layer).
-    #[error("SPDZ GF(2^64) MAC check failed: active corruption detected")]
-    MacCheckFailed,
+    /// The SPDZ/TinyOT batch MAC check failed: active corruption was
+    /// detected in the authenticated Boolean or `Z_q` arithmetic layer.
+    /// `parties` lists the party indices located as corrupt by the degree-1
+    /// Shamir/RS MAC consistency check (empty when the fault cannot be
+    /// attributed to a single MAC share).
+    #[error("SPDZ MAC check failed: active corruption detected (parties {parties:?})")]
+    MacCheckFailed {
+        /// Offending party indices, ascending.
+        parties: Vec<usize>,
+    },
 
     /// A framework-level (session driver) error surfaced through the
     /// scheme boundary; the numeric code identifies the cause.
@@ -245,7 +250,7 @@ impl Error {
             Self::AggregateVerificationFailed => c(code::AGGREGATE_VERIFY_FAILED),
             Self::MissingKeyMaterial => c(code::MISSING_KEY_MATERIAL),
             Self::InvalidKeyLength { .. } => c(code::INVALID_KEY_LENGTH),
-            Self::MacCheckFailed => c(code::MAC_CHECK_FAILED),
+            Self::MacCheckFailed { .. } => c(code::MAC_CHECK_FAILED),
             Self::Randomness(_) => c(code::RANDOMNESS),
             Self::UnsupportedParameterSet(_) => c(code::UNSUPPORTED_PARAMETER_SET),
             Self::Framework { .. } => c(code::FRAMEWORK),

@@ -58,8 +58,9 @@ layer described below for the SHAKE parameter sets:
 
 Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor), the network round engine (24 online rounds per
-permutation), SHA2 parameter sets, cheater identification on abort, and
-distributed keygen.
+permutation), SHA2 parameter sets, and distributed keygen. Cheater
+identification on abort is available for `n >= 3` (degree-1 Shamir/RS
+MAC sharing; `MacCheckFailed { parties }`).
 
 ## Gap to fully distributed signing
 
@@ -114,8 +115,8 @@ batched AND-gate openings per Keccak round.
   semi-honest preprocessing + active online MACs) over the existing
   SPDZ `GF(2^64)` share representation. — implemented in-process by
   `mpc_spdz_prf` for a top XMSS tree and for the full signature
-  (`spdz_sign_shake`); abort is detection-only (single-key SPDZ has no
-  cheater identification).
+  (`spdz_sign_shake`); a single corrupt MAC share is identified for
+  `n >= 3` via the degree-1 Shamir/RS MAC sharing.
 - **Offline:** distributed OT-based Beaver AND triples for the top XMSS
   tree's Keccak calls (`~8 × 525` F-hashes plus tree hashing), consumed
   streaming. — the current simulator seeds the triples from the OS RNG
@@ -123,8 +124,8 @@ batched AND-gate openings per Keccak round.
 - **Online:** one AND-sharing round per Keccak round; each AND gate opens one
   bit; batch MAC check per permutation; abort with identifiable
   corruptor when a MAC check fails. — the batch MAC check per permutation
-  is implemented; the network round engine and identifiable abort remain
-  open.
+  and single-cheater identification (`n >= 3`) are implemented; the
+  network round engine remains open.
 - **Output:** the same public leaf/chain digests and final standard
   SLH-DSA signature as `mpc_prf`, so unmodified FIPS 205 verifiers
   accept it. — byte-identical output verified against the semi-honest

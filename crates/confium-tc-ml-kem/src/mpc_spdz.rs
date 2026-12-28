@@ -122,12 +122,13 @@ mod tests {
         ctx.set_fault_injection(ActiveFaultInjection {
             target_gate: Some(317),
             flip_mask: 1u64 << 41,
+            corrupt_party_mac: None,
         });
         let err = mpc_spdz_sha3_512_verified(&input, &mut ctx)
             .expect_err("single-bit active fault MUST abort SPDZ MAC check");
         assert!(
-            matches!(err, Error::MalformedShare(_)),
-            "expected MalformedShare MAC abort, got {err:?}"
+            matches!(err, Error::MacCheckFailed { .. }),
+            "expected MacCheckFailed MAC abort, got {err:?}"
         );
     }
 }

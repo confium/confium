@@ -6,16 +6,20 @@
 //! the map `w = A·y`). This module authenticates those shares against active
 //! corruption with the additive SPDZ MAC over `Z_q`:
 //!
-//! - A global MAC key `alpha ∈ Z_q` is additively shared: `alpha = Σ_p alpha_p`.
+//! - A global MAC key `alpha ∈ Z_q` is shared as the values at `x_p = p + 1`
+//!   of a random degree-1 polynomial with constant term `alpha`.
 //! - Every value `x` is shared as per-party pairs `(val_p, mac_p)` with
-//!   `Σ_p val_p = x (mod q)` and `Σ_p mac_p = alpha · x (mod q)`.
+//!   `Σ_p val_p = x (mod q)` and `mac_p = alpha · x + b · x_p` for one random
+//!   slope `b` (a degree-1 Shamir/Reed-Solomon sharing of the MAC).
 //! - Addition, subtraction, multiplication by public scalars and addition of
 //!   public constants are local linear operations that preserve the invariant.
 //! - Opening records the opened value and the per-party MAC shares. A batch
 //!   check combines all records with independent Fiat-Shamir coefficients
-//!   `r_k ∈ Z_q` and verifies
-//!   `Σ_p (M_p − alpha_p · V) = 0 (mod q)`; any active corruption of a value
-//!   share fails with probability `>= 1 − 1/q`.
+//!   `r_k ∈ Z_q` and verifies that the degree-1 MAC polynomial through the
+//!   per-party evaluations has constant term `alpha · V`; any active
+//!   corruption of a value share fails with probability `>= 1 − 1/q`. On
+//!   failure the single corrupt MAC share is located for `n >= 3` (requires
+//!   prime `q`) and reported in `ZqMacCheckFailed { parties }`.
 //!
 //! Like the rest of `boolean_mpc`, preprocessing (the MAC key and the random
 //! shares produced by [`ZqContext::authenticate_random`]) comes from the OS
@@ -47,10 +51,13 @@ impl Zeroize for ZqAuth {
 pub struct ZqFaultInjection {
     /// Zero-based index of the opening at which a share is corrupted.
     pub target_open: Option<usize>,
-    /// Party whose value share is corrupted at that opening.
+    /// Party whose share is corrupted at that opening.
     pub party: usize,
-    /// Additive delta applied to that party's value share (mod `q`).
+    /// Additive delta applied to that party's value (or MAC) share (mod `q`).
     pub delta: u32,
+    /// When true, corrupt `party`'s MAC share of the opened record instead of
+    /// the opened value (models a cheating party; identified for `n >= 3`).
+    pub corrupt_mac: bool,
 }
 
 fn fill_random_bytes(bytes: &mut [u8]) -> Result<(), BooleanMpcError> {
@@ -105,6 +112,31 @@ pub fn mul_mod(a: u32, b: u32, q: u32) -> u32 {
     ((u64::from(a) * u64::from(b)) % u64::from(q)) as u32
 }
 
+/// Modular exponentiation `base^exp mod q` (public exponent).
+fn pow_mod(mut base: u32, mut exp: u32, q: u32) -> u32 {
+    let mut res = 1u32;
+    while exp > 0 {
+        if exp & 1 == 1 {
+            res = mul_mod(res, base, q);
+        }
+        base = mul_mod(base, base, q);
+        exp >>= 1;
+    }
+    res
+}
+
+/// Multiplicative inverse modulo the prime `q` (`a^(q-2) mod q`).
+fn inv_mod(a: u32, q: u32) -> u32 {
+    pow_mod(a, q - 2, q)
+}
+
+/// Public evaluation point `x_p = p + 1` of party `p` for the degree-1
+/// Shamir/Reed-Solomon MAC sharing.
+#[inline]
+fn q_point(p: usize) -> u32 {
+    p as u32 + 1
+}
+
 /// SPDZ/TinyOT additive MAC context over `Z_q`.
 pub struct ZqContext {
     n_parties: usize,
@@ -144,10 +176,11 @@ impl ZqContext {
         if modulus == 0 {
             return Err(BooleanMpcError::PartyCountZero);
         }
-        let mut alpha_shares = Vec::with_capacity(n_parties);
-        for _ in 0..n_parties {
-            alpha_shares.push(random_u32_mod(modulus)?);
-        }
+        let alpha = random_u32_mod(modulus)?;
+        let alpha_slope = random_u32_mod(modulus)?;
+        let alpha_shares: Vec<u32> = (0..n_parties)
+            .map(|p| add_mod(alpha, mul_mod(alpha_slope, q_point(p), modulus), modulus))
+            .collect();
         Ok(Self {
             n_parties,
             modulus,
@@ -189,9 +222,10 @@ impl ZqContext {
     }
 
     fn alpha_total(&self) -> u32 {
-        self.alpha_shares
-            .iter()
-            .fold(0u32, |acc, &a| add_mod(acc, a, self.modulus))
+        // Evaluate the degree-1 key polynomial at 0 from parties 0 and 1
+        // (x_0 = 1, x_1 = 2): λ_0 = 2, λ_1 = −1, so alpha = 2·a_0 − a_1.
+        let q = self.modulus;
+        sub_mod(mul_mod(2, self.alpha_shares[0], q), self.alpha_shares[1], q)
     }
 
     /// Global `alpha * c (mod q)` contribution of the scalar `c`.
@@ -260,19 +294,15 @@ impl ZqContext {
         let q = self.modulus;
         let m = values.len();
         let alpha = self.alpha_total();
-        let rands = random_vec_mod((n - 1) * m, q)?;
+        let slopes = random_vec_mod(m, q)?;
         let mut out: Vec<Vec<ZqAuth>> = (0..n).map(|_| vec![ZqAuth::default(); m]).collect();
         for (i, &value) in values.iter().enumerate() {
             let v = value % q;
             out[owner][i].val = v;
             let target_mac = mul_mod(alpha, v, q);
-            let mut mac_sum = 0u32;
-            for (p, party_out) in out.iter_mut().enumerate().take(n - 1) {
-                let mrand = rands[p * m + i];
-                party_out[i].mac = mrand;
-                mac_sum = add_mod(mac_sum, mrand, q);
+            for (p, party_out) in out.iter_mut().enumerate() {
+                party_out[i].mac = add_mod(target_mac, mul_mod(slopes[i], q_point(p), q), q);
             }
-            out[n - 1][i].mac = sub_mod(target_mac, mac_sum, q);
         }
         Ok(out)
     }
@@ -301,8 +331,8 @@ impl ZqContext {
         let q = self.modulus;
         let m = values.len();
         let alpha = self.alpha_total();
-        let rands = random_vec_mod(2 * (n - 1) * m, q)?;
-        let mac_rands = &rands[(n - 1) * m..];
+        let rands = random_vec_mod((n - 1) * m, q)?;
+        let slopes = random_vec_mod(m, q)?;
         let mut out: Vec<Vec<ZqAuth>> = (0..n).map(|_| vec![ZqAuth::default(); m]).collect();
         for (i, &value) in values.iter().enumerate() {
             let v = value % q;
@@ -314,13 +344,9 @@ impl ZqContext {
             }
             out[n - 1][i].val = sub_mod(v, val_sum, q);
             let target_mac = mul_mod(alpha, v, q);
-            let mut mac_sum = 0u32;
-            for (p, party_out) in out.iter_mut().enumerate().take(n - 1) {
-                let s = mac_rands[p * m + i];
-                party_out[i].mac = s;
-                mac_sum = add_mod(mac_sum, s, q);
+            for (p, party_out) in out.iter_mut().enumerate() {
+                party_out[i].mac = add_mod(target_mac, mul_mod(slopes[i], q_point(p), q), q);
             }
-            out[n - 1][i].mac = sub_mod(target_mac, mac_sum, q);
         }
         Ok(out)
     }
@@ -388,13 +414,18 @@ impl ZqContext {
         for sh in shares {
             val = add_mod(val, sh.val, q);
         }
-        if self.fault.target_open == Some(self.opens) && self.fault.party < shares.len() {
+        let faulted = self.fault.target_open == Some(self.opens) && self.fault.party < shares.len();
+        if faulted && !self.fault.corrupt_mac {
             val = add_mod(val, self.fault.delta % q, q);
         }
         self.opens += 1;
         self.opened_vals.push(val);
-        for sh in shares {
-            self.opened_macs.push(sh.mac);
+        for (p, sh) in shares.iter().enumerate() {
+            let mut mac = sh.mac;
+            if faulted && self.fault.corrupt_mac && p == self.fault.party {
+                mac = add_mod(mac, self.fault.delta % q, q);
+            }
+            self.opened_macs.push(mac);
         }
         val
     }
@@ -402,6 +433,13 @@ impl ZqContext {
     /// Execute the batch MAC check over every opened value since the last
     /// check with independent Fiat-Shamir coefficients `r_k ∈ Z_q` expanded
     /// from a SHAKE256 transcript hash.
+    ///
+    /// The batch MAC evaluations must lie on a degree-1 polynomial in `x_p`
+    /// whose constant term is `alpha · V`. On failure the single corrupt MAC
+    /// share is located for `n >= 3` and reported in
+    /// [`BooleanMpcError::ZqMacCheckFailed`] (empty `parties` when a
+    /// corrupted opened value, `n = 2`, or multiple corrupt shares make the
+    /// fault unattributable).
     ///
     /// # Errors
     ///
@@ -416,7 +454,7 @@ impl ZqContext {
             return Ok(());
         }
         let mut h = Sha3_256::new();
-        sha3::Digest::update(&mut h, b"confium-spdz-zq-mac-check-v1");
+        sha3::Digest::update(&mut h, b"confium-spdz-zq-mac-check-v2");
         for v in &self.opened_vals {
             sha3::Digest::update(&mut h, v.to_le_bytes());
         }
@@ -436,20 +474,53 @@ impl ZqContext {
                 *acc = add_mod(*acc, mul_mod(r, self.opened_macs[k * n + p], q), q);
             }
         }
-
-        let mut sigma = 0u32;
-        for (p, &m_p) in m_acc.iter().enumerate() {
-            let term = sub_mod(m_p, mul_mod(self.alpha_shares[p], v_acc, q), q);
-            sigma = add_mod(sigma, term, q);
-        }
+        let target = mul_mod(self.alpha_total(), v_acc, q);
+        let offenders = locate_zq_fault(&m_acc, target, q);
         self.opened_vals.clear();
         self.opened_macs.clear();
 
-        if sigma != 0 {
-            return Err(BooleanMpcError::ZqMacCheckFailed);
+        match offenders {
+            None => Ok(()),
+            Some(parties) => Err(BooleanMpcError::ZqMacCheckFailed { parties }),
         }
-        Ok(())
     }
+}
+
+/// Check the degree-1 MAC polynomial `M_p = target + slope * x_p` against
+/// the per-party batch MAC evaluations `m_acc` modulo a prime `q`. Returns
+/// `None` when consistent; otherwise `Some(parties)` with the located
+/// offender indices (empty when unattributable).
+fn locate_zq_fault(m_acc: &[u32], target: u32, q: u32) -> Option<Vec<usize>> {
+    let n = m_acc.len();
+    if n < 2 {
+        return Some(Vec::new());
+    }
+    let on_line =
+        |slope: u32, p: usize| m_acc[p] == add_mod(target, mul_mod(slope, q_point(p), q), q);
+    // Points x_0 = 1, x_1 = 2: M_1 - M_0 = slope.
+    let slope01 = sub_mod(m_acc[1], m_acc[0], q);
+    if (0..n).all(|p| on_line(slope01, p)) {
+        return None;
+    }
+    if n >= 3 {
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let dx = sub_mod(q_point(i), q_point(j), q);
+                let slope = mul_mod(sub_mod(m_acc[i], m_acc[j], q), inv_mod(dx, q), q);
+                let constant = sub_mod(m_acc[i], mul_mod(slope, q_point(i), q), q);
+                if constant != target {
+                    continue;
+                }
+                let valid =
+                    |p: usize| m_acc[p] == add_mod(target, mul_mod(slope, q_point(p), q), q);
+                let offenders: Vec<usize> = (0..n).filter(|&p| !valid(p)).collect();
+                if offenders.len() <= 1 {
+                    return Some(offenders);
+                }
+            }
+        }
+    }
+    Some(Vec::new())
 }
 
 #[cfg(test)]
@@ -462,8 +533,22 @@ mod tests {
         shares.iter().fold(0u32, |acc, s| add_mod(acc, s.val, q))
     }
 
-    fn sum_mac(shares: &[ZqAuth], q: u32) -> u32 {
-        shares.iter().fold(0u32, |acc, s| add_mod(acc, s.mac, q))
+    /// Evaluate the degree-1 MAC polynomial at 0 from parties 0 and 1
+    /// (x_0 = 1, x_1 = 2): 2·m_0 − m_1 mod q.
+    fn interp0(macs: &[u32], q: u32) -> u32 {
+        sub_mod(mul_mod(2, macs[0], q), macs[1], q)
+    }
+
+    fn check_mac_invariant(ctx: &ZqContext, shares: &[ZqAuth]) {
+        let q = ctx.modulus();
+        let macs: Vec<u32> = shares.iter().map(|s| s.mac).collect();
+        let target = interp0(&macs, q);
+        assert_eq!(target, ctx.alpha_times(sum_val(shares, q)));
+        // Every share must lie on the same degree-1 polynomial.
+        let slope = sub_mod(macs[1], macs[0], q);
+        for (p, &m) in macs.iter().enumerate() {
+            assert_eq!(m, add_mod(target, mul_mod(slope, q_point(p), q), q));
+        }
     }
 
     #[test]
@@ -485,11 +570,9 @@ mod tests {
             assert_eq!(sum_val(&y, Q), 7_654_321);
             let want = ((7_654_321u64 * u64::from(c) + 99 + 5) % u64::from(Q)) as u32;
             assert_eq!(sum_val(&combined, Q), want);
-            // MAC invariant: Σ macs == alpha * value.
-            assert_eq!(
-                sum_mac(&combined, Q),
-                ctx.alpha_times(sum_val(&combined, Q))
-            );
+            // MAC invariant: the degree-1 MAC polynomial has constant term
+            // alpha * value and every share lies on it.
+            check_mac_invariant(&ctx, &combined);
 
             let opened = ctx.open_and_record(&combined);
             assert_eq!(opened, sum_val(&combined, Q));
@@ -512,12 +595,13 @@ mod tests {
                 target_open: Some(1),
                 party: 1,
                 delta: 7,
+                corrupt_mac: false,
             });
             let opened = ctx.open_and_record(&b);
             assert_eq!(opened, 2007);
             assert!(matches!(
                 ctx.verify_mac_batch(),
-                Err(BooleanMpcError::ZqMacCheckFailed)
+                Err(BooleanMpcError::ZqMacCheckFailed { .. })
             ));
 
             // After a clean abort the transcript is reset.
@@ -543,6 +627,7 @@ mod tests {
             target_open: Some(7),
             party: 2,
             delta: Q - 1,
+            corrupt_mac: false,
         });
         for i in 0..8u32 {
             let v = ctx.authenticate_random(i * 7 + 1).expect("random");
@@ -550,7 +635,64 @@ mod tests {
         }
         assert!(matches!(
             ctx.verify_mac_batch(),
-            Err(BooleanMpcError::ZqMacCheckFailed)
+            Err(BooleanMpcError::ZqMacCheckFailed { .. })
         ));
+    }
+
+    #[test]
+    fn corrupted_zq_mac_share_is_identified_for_three_or_more_parties() {
+        for n in 3usize..=5 {
+            for cheater in 0..n {
+                let mut ctx = ZqContext::generate(n, Q).expect("ctx");
+                ctx.inject_fault(ZqFaultInjection {
+                    target_open: Some(0),
+                    party: cheater,
+                    delta: 7,
+                    corrupt_mac: true,
+                });
+                let v = ctx.authenticate_random(1234).expect("random");
+                assert_eq!(ctx.open_and_record(&v), 1234);
+                match ctx.verify_mac_batch() {
+                    Err(BooleanMpcError::ZqMacCheckFailed { parties }) => {
+                        assert_eq!(parties, vec![cheater], "n={n}");
+                    }
+                    other => panic!("expected ZqMacCheckFailed, got {other:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn corrupted_opened_value_and_two_party_are_not_attributed() {
+        // Two parties cannot identify one of two (information-theoretic).
+        let mut ctx = ZqContext::generate(2, Q).expect("ctx");
+        ctx.inject_fault(ZqFaultInjection {
+            target_open: Some(0),
+            party: 0,
+            delta: 1,
+            corrupt_mac: true,
+        });
+        let v = ctx.authenticate_random(55).expect("random");
+        ctx.open_and_record(&v);
+        match ctx.verify_mac_batch() {
+            Err(BooleanMpcError::ZqMacCheckFailed { parties }) => assert!(parties.is_empty()),
+            other => panic!("expected ZqMacCheckFailed, got {other:?}"),
+        }
+
+        // A corrupted opened value (no MAC-share outlier) is unattributed
+        // even for n >= 3.
+        let mut ctx = ZqContext::generate(4, Q).expect("ctx");
+        ctx.inject_fault(ZqFaultInjection {
+            target_open: Some(0),
+            party: 1,
+            delta: 9,
+            corrupt_mac: false,
+        });
+        let v = ctx.authenticate_random(55).expect("random");
+        ctx.open_and_record(&v);
+        match ctx.verify_mac_batch() {
+            Err(BooleanMpcError::ZqMacCheckFailed { parties }) => assert!(parties.is_empty()),
+            other => panic!("expected ZqMacCheckFailed, got {other:?}"),
+        }
     }
 }
