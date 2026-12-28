@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- OT-generated authenticated 2-party triples and SpdzContext::from_preprocessed_two_party by @[object]
+- COT-based two-party authenticated bits matching the SpdzContext MAC invariant by @[object]
+- OT stack — base OT, IKNP extension, COT and OT-based preprocessed randomness ([#663](https://github.com/confium/confium/pull/663)) by @[object]
+- Identifiable abort via degree-1 Shamir/RS MAC sharing ([#663](https://github.com/confium/confium/pull/663)) by @[object]
+- Authenticated Z_q arithmetic MAC layer for full-MPC signing ([#663](https://github.com/confium/confium/pull/663)) by @[object]
+
+### Added
+
 - SPDZ-authenticated top XMSS tree layer ([#664](https://github.com/confium/confium/pull/664)) by @[object]
 - Active-security full-MPC ML-DSA over SPDZ GF(2^64) lanes by @[object]
 
