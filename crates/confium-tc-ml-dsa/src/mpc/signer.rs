@@ -213,6 +213,22 @@ impl MpcKeyShare {
     pub fn params(&self) -> Params {
         self.params
     }
+
+    /// Additive shares of `s1` (used by the full-MPC key derivation).
+    pub(crate) fn s1_additive(&self) -> &[Poly] {
+        &self.s1
+    }
+
+    /// Additive shares of `s2` (used by the full-MPC key derivation).
+    pub(crate) fn s2_additive(&self) -> &[Poly] {
+        &self.s2
+    }
+
+    /// Additive shares of `t0` (test observability for the DKG derivation).
+    #[cfg(test)]
+    pub(crate) fn t0_additive(&self) -> &[Poly] {
+        &self.t0
+    }
 }
 
 /// Output of a full-MPC signing ceremony.
