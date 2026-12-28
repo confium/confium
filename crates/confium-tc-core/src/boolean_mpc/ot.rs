@@ -16,7 +16,10 @@
 //! 3. **Correlated / random OT** — [`cot_pair`] and [`rot_pair`] wrappers.
 //! 4. **Two-party randomness** — semi-honest 64-lane Boolean Beaver triples
 //!    ([`beaver_triples_two_party`]) and daBits
-//!    ([`dabits_two_party`]) generated from the extended OTs.
+//!    ([`dabits_two_party`]) generated from the extended OTs, plus
+//!    COT-based random authenticated bits
+//!    ([`authenticated_bits_two_party`]) carrying the `SpdzContext`
+//!    `GF(2^64)` degree-1 Shamir MAC invariant (`2m_0 ⊕ m_1 = 3·α·x`).
 //!
 //! The IKNP extension implemented here is secure against a semi-honest
 //! receiver (the malicious-receiver consistency check of IKNP is not yet
@@ -786,6 +789,102 @@ pub fn dabits_two_party(count: usize, modulus: u32) -> Result<(Vec<DaBitShare>, 
     Ok((p0, p1))
 }
 
+/// One party's share of a 2-party random authenticated bit under the
+/// [`super::spdz::SpdzContext`] `GF(2^64)` degree-1 Shamir MAC layout:
+/// value share `bit` (XOR share) and MAC share `mac`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AuthBitShare {
+    /// XOR share of the bit.
+    pub bit: bool,
+    /// Degree-1 MAC share at `x_p = p + 1`.
+    pub mac: u64,
+}
+
+/// Output of two-party authenticated-bit generation from bidirectional COT.
+pub struct AuthBitsOutput {
+    /// The degree-1 shares of the global `GF(2^64)` MAC key `α`.
+    pub alpha_shares: [u64; 2],
+    /// Party 0's authenticated bit shares.
+    pub party0: Vec<AuthBitShare>,
+    /// Party 1's authenticated bit shares.
+    pub party1: Vec<AuthBitShare>,
+}
+
+/// Generate `count` two-party random authenticated bits from bidirectional
+/// correlated OT.
+///
+/// Two COT passes with independent correlations `Δ0` (party 0 sender) and
+/// `Δ1` (party 1 sender) give `a ⊕ c = r·Δ0` and `b ⊕ d = s·Δ1`; the bit
+/// shares are `x0 = s`, `x1 = r` and the MAC shares
+/// `m0 = (3/2)(Δ0·x0 ⊕ a ⊕ d)`, `m1 = 3(Δ1·x1 ⊕ c ⊕ b)`, with key shares
+/// `α0 = (3/2)Δ0`, `α1 = 3Δ1`. They satisfy `2m0 ⊕ m1 = 3·α·x` and
+/// `α = (2/3)α0 ⊕ (1/3)α1`, i.e. the exact `SpdzContext` MAC invariant
+/// (`x_p = p + 1`); the key `α = Δ0 ⊕ Δ1` stays secret from each party.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the COT rounds.
+pub fn authenticated_bits_two_party(count: usize) -> Result<AuthBitsOutput> {
+    use super::spdz::{gf2_64_inv, gf2_64_mul};
+    let (cot1_sender, cot1_receiver) = cot_pair(count)?;
+    let (cot2_sender, cot2_receiver) = cot_pair(count)?;
+
+    let delta0 = u64::from_le_bytes(
+        cot1_sender.delta[..8]
+            .try_into()
+            .map_err(|_| OtError::InvalidMessage("bad COT delta"))?,
+    );
+    let delta1 = u64::from_le_bytes(
+        cot2_sender.delta[..8]
+            .try_into()
+            .map_err(|_| OtError::InvalidMessage("bad COT delta"))?,
+    );
+    let three_halves = gf2_64_mul(3, gf2_64_inv(2));
+    let alpha_shares = [gf2_64_mul(three_halves, delta0), gf2_64_mul(3, delta1)];
+
+    let mut party0 = Vec::with_capacity(count);
+    let mut party1 = Vec::with_capacity(count);
+    for j in 0..count {
+        let a = u64::from_le_bytes(
+            cot1_sender.messages[j][..8]
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad COT message"))?,
+        );
+        let c = u64::from_le_bytes(
+            cot1_receiver.messages[j][..8]
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad COT message"))?,
+        );
+        let b = u64::from_le_bytes(
+            cot2_sender.messages[j][..8]
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad COT message"))?,
+        );
+        let d = u64::from_le_bytes(
+            cot2_receiver.messages[j][..8]
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad COT message"))?,
+        );
+        let x0 = cot2_receiver.choices[j]; // s
+        let x1 = cot1_receiver.choices[j]; // r
+        let t0 = (if x0 { delta0 } else { 0 }) ^ a ^ d;
+        let t1 = (if x1 { delta1 } else { 0 }) ^ c ^ b;
+        party0.push(AuthBitShare {
+            bit: x0,
+            mac: gf2_64_mul(three_halves, t0),
+        });
+        party1.push(AuthBitShare {
+            bit: x1,
+            mac: gf2_64_mul(3, t1),
+        });
+    }
+    Ok(AuthBitsOutput {
+        alpha_shares,
+        party0,
+        party1,
+    })
+}
+
 fn sub_mod(a: u32, b: u32, modulus: u32) -> u32 {
     let v = (u64::from(a) + u64::from(modulus) - u64::from(b) % u64::from(modulus))
         % u64::from(modulus);
@@ -895,5 +994,36 @@ mod tests {
             }
         }
         assert!(ones > 0 && ones < count, "daBits must be random bits");
+    }
+
+    #[test]
+    fn authenticated_bits_from_cot_satisfy_the_spdz_mac_invariant() {
+        use crate::boolean_mpc::spdz::{gf2_64_inv, gf2_64_mul};
+        let count = 64usize;
+        let out = authenticated_bits_two_party(count).expect("auth bits");
+        let alpha = gf2_64_mul(gf2_64_mul(2, gf2_64_inv(3)), out.alpha_shares[0])
+            ^ gf2_64_mul(gf2_64_inv(3), out.alpha_shares[1]);
+        let mut ones = 0usize;
+        for j in 0..count {
+            let x = out.party0[j].bit ^ out.party1[j].bit;
+            let m0 = out.party0[j].mac;
+            let m1 = out.party1[j].mac;
+            let lhs = gf2_64_mul(2, m0) ^ m1;
+            let rhs = gf2_64_mul(3, if x { alpha } else { 0 });
+            assert_eq!(lhs, rhs, "MAC invariant on bit {j}");
+            // Both parties' shares lie on the degree-1 polynomial with
+            // constant term alpha * x.
+            let slope = gf2_64_mul(2, m0) ^ m1; // 3 * alpha * x
+            let inv3 = gf2_64_inv(3);
+            let constant = gf2_64_mul(slope, inv3);
+            assert_eq!(constant, if x { alpha } else { 0 });
+            if x {
+                ones += 1;
+            }
+        }
+        assert!(
+            ones > 0 && ones < count,
+            "authenticated bits must be random"
+        );
     }
 }
