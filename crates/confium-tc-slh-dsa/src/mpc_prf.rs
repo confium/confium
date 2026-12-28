@@ -675,7 +675,7 @@ pub(crate) fn adrs_hash_tree(layer: u32, tree: u64, height: u32, index: u32) -> 
     a
 }
 
-fn adrs_fors_tree(tree: u64, key_pair: u32, height: u32, index: u32) -> [u8; 32] {
+pub(crate) fn adrs_fors_tree(tree: u64, key_pair: u32, height: u32, index: u32) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[8..16].copy_from_slice(&tree.to_be_bytes());
     a[16..20].copy_from_slice(&3u32.to_be_bytes());
@@ -685,7 +685,7 @@ fn adrs_fors_tree(tree: u64, key_pair: u32, height: u32, index: u32) -> [u8; 32]
     a
 }
 
-fn adrs_fors_roots(tree: u64, key_pair: u32) -> [u8; 32] {
+pub(crate) fn adrs_fors_roots(tree: u64, key_pair: u32) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[8..16].copy_from_slice(&tree.to_be_bytes());
     a[16..20].copy_from_slice(&4u32.to_be_bytes());
@@ -703,7 +703,7 @@ pub(crate) fn adrs_wots_prf(layer: u32, tree: u64, key_pair: u32, chain: u32) ->
     a
 }
 
-fn adrs_fors_prf(tree: u64, key_pair: u32, index: u32) -> [u8; 32] {
+pub(crate) fn adrs_fors_prf(tree: u64, key_pair: u32, index: u32) -> [u8; 32] {
     let mut a = [0u8; 32];
     a[8..16].copy_from_slice(&tree.to_be_bytes());
     a[16..20].copy_from_slice(&6u32.to_be_bytes());
@@ -722,7 +722,25 @@ pub(crate) fn shake256_pub(parts: &[&[u8]], out_len: usize) -> Vec<u8> {
     out
 }
 
-fn base_2b(x: &[u8], b: usize, out_len: usize) -> Vec<u16> {
+/// Decode `(idx_tree, idx_leaf)` from the `m`-byte `H_msg` digest for `dims`.
+pub(crate) fn h_msg_indices(dims: ShakeDims, digest: &[u8]) -> (u64, u32) {
+    let idx_tree_size = (dims.h - dims.h_prime).div_ceil(8);
+    let idx_leaf_size = dims.h_prime.div_ceil(8);
+    let mut tree_buf = [0u8; 8];
+    let mut leaf_buf = [0u8; 4];
+    tree_buf[8 - idx_tree_size..].copy_from_slice(&digest[dims.md..dims.md + idx_tree_size]);
+    leaf_buf[4 - idx_leaf_size..]
+        .copy_from_slice(&digest[dims.md + idx_tree_size..dims.md + idx_tree_size + idx_leaf_size]);
+    let tree_mask = 1u64
+        .checked_shl((dims.h - dims.h_prime) as u32)
+        .unwrap_or(0)
+        .wrapping_sub(1);
+    let idx_tree = u64::from_be_bytes(tree_buf) & tree_mask;
+    let idx_leaf = u32::from_be_bytes(leaf_buf) & ((1u32 << dims.h_prime) - 1);
+    (idx_tree, idx_leaf)
+}
+
+pub(crate) fn base_2b(x: &[u8], b: usize, out_len: usize) -> Vec<u16> {
     let mut out = Vec::with_capacity(out_len);
     let mut bits = 0usize;
     let mut i = 0usize;
@@ -774,15 +792,15 @@ pub(crate) struct MpcTreeCtx<'a> {
     pub(crate) sk_seed_shares: &'a [Vec<u8>],
 }
 
-struct ForsTreeResult {
-    selected_sk: Vec<u8>,
-    auth: Vec<Vec<u8>>,
-    root: Vec<u8>,
+pub(crate) struct ForsTreeResult {
+    pub(crate) selected_sk: Vec<u8>,
+    pub(crate) auth: Vec<Vec<u8>>,
+    pub(crate) root: Vec<u8>,
 }
 
 /// Build a full FORS binary tree bottom-up (evaluating every leaf once in MPC)
 /// and extract `(selected_sk, auth_path, tree_root)` for tree `tree_idx`.
-fn mpc_fors_tree(
+pub(crate) fn mpc_fors_tree(
     ctx: &MpcTreeCtx<'_>,
     idx_tree: u64,
     idx_leaf: u32,
@@ -971,19 +989,7 @@ fn mpc_sign_shake_internal_impl(
     // Step 2: Public digest H_msg(R, PK.seed, PK.root, msg) -> (md, idx_tree, idx_leaf).
     let digest = shake256_pub(&[&randomizer, pk_seed, pk_root, msg], dims.m);
     let md = &digest[..dims.md];
-    let idx_tree_size = (dims.h - dims.h_prime).div_ceil(8);
-    let idx_leaf_size = dims.h_prime.div_ceil(8);
-    let mut tree_buf = [0u8; 8];
-    let mut leaf_buf = [0u8; 4];
-    tree_buf[8 - idx_tree_size..].copy_from_slice(&digest[dims.md..dims.md + idx_tree_size]);
-    leaf_buf[4 - idx_leaf_size..]
-        .copy_from_slice(&digest[dims.md + idx_tree_size..dims.md + idx_tree_size + idx_leaf_size]);
-    let tree_mask = 1u64
-        .checked_shl((dims.h - dims.h_prime) as u32)
-        .unwrap_or(0)
-        .wrapping_sub(1);
-    let mut idx_tree = u64::from_be_bytes(tree_buf) & tree_mask;
-    let mut idx_leaf = u32::from_be_bytes(leaf_buf) & ((1u32 << dims.h_prime) - 1);
+    let (mut idx_tree, mut idx_leaf) = h_msg_indices(dims, &digest);
 
     let tree_ctx = MpcTreeCtx {
         dims,

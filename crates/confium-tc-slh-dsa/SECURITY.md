@@ -89,18 +89,22 @@ the shared authenticated `Keccak-f[1600]` permutation
   after its MAC check. Sibling WOTS+ secrets never leave MPC.
 - **Byte-identical output.** `mpc_spdz_prf::spdz_xmss_layer` produces the
   same WOTS+ signature, authentication path and XMSS root as the
-  semi-honest `mpc_prf::mpc_xmss_layer`;
-  `mpc_prf::mpc_sign_shake_top_layer_spdz` runs the full FIPS 205
-  signature with the top tree under SPDZ (lower layers semi-honest) and
-  verifies with the unmodified `slh-dsa` verifier.
+  semi-honest `mpc_prf::mpc_xmss_layer`; `mpc_prf::mpc_sign_shake_top_layer_spdz`
+  runs the full FIPS 205 signature with the top tree under SPDZ (lower
+  layers semi-honest); `mpc_spdz_prf::spdz_sign_shake` runs the **entire**
+  signing computation (PRF_msg, all FORS trees, all hypertree layers)
+  under SPDZ. Both verify with the unmodified `slh-dsa` verifier.
+- **Cost.** 600 authenticated lane triples and one batch MAC check per
+  Keccak permutation: a `SLH-DSA-SHAKE-128f` top XMSS tree is ~4.1k
+  permutations (≈2.4M triples), a full 128f signature ~92k permutations
+  (≈55M triples; `SpdzContext` reclaims consumed triple storage so memory
+  stays bounded).
 - **Remaining boundaries.** Preprocessing (MAC key and authenticated
-  triples, 600 per permutation, ~4.2k permutations for a
-  `SLH-DSA-SHAKE-128f` top tree ≈ 2.5M triples) is OS-random — the
-  simulator is the trusted preprocessor; `SK.seed` enters through the
-  zero-round `GF(2^8)` Lagrange conversion of the Dealer shares; the
-  lower hypertree layers and FORS still use the semi-honest `mpc_prf`
-  simulator; abort is detection-only (no cheater identification); there
-  is no network round engine yet; not constant-time.
+  triples) is OS-random — the simulator is the trusted preprocessor;
+  `SK.seed` enters through the zero-round `GF(2^8)` Lagrange conversion of
+  the Dealer shares; abort is detection-only (no cheater identification);
+  there is no network round engine yet; SHA2 parameter sets are not
+  covered; not constant-time.
 
 ### The one-time-leak consideration
 

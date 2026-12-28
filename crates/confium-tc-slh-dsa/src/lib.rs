@@ -48,11 +48,12 @@
 //!   Beaver preprocessor (no SPDZ MACs), in-process (no network
 //!   transport), SHAKE parameter sets only (no SHA2), and not
 //!   constant-time.
-//! - **SPDZ-authenticated top XMSS tree ([`mpc_spdz_prf`], #664)**: one
-//!   XMSS tree (the top layer whose root is `PK.root`) evaluated on the
-//!   shared SPDZ/TinyOT `GF(2^64)` authenticated lanes with a batch MAC
-//!   check per Keccak permutation (abort on tamper); byte-identical to
-//!   the semi-honest layer. Still in-process with trusted preprocessing.
+//! - **SPDZ-authenticated signing layers ([`mpc_spdz_prf`], #664)**: one
+//!   XMSS tree, one FORS tree, `PRF_msg` and the complete FIPS 205 signing
+//!   computation evaluated on the shared SPDZ/TinyOT `GF(2^64)`
+//!   authenticated lanes with a batch MAC check per Keccak permutation
+//!   (abort on tamper); byte-identical to the semi-honest layer. Still
+//!   in-process with trusted preprocessing.
 //!
 //! [`crate::SECURITY`] is the authoritative statement of both layers'
 //! boundaries, trust assumptions, and measured costs.
@@ -76,8 +77,9 @@
 //! - [`mpc_prf`] — the computation-grade threshold-PRF layer
 //!   (PRAWNS/Aker-aligned Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
 //!   signing for the six `SLH-DSA-SHAKE-*` parameter sets).
-//! - [`mpc_spdz_prf`] — the SPDZ/TinyOT `GF(2^64)` authenticated top
-//!   XMSS tree layer (active security with abort; #664).
+//! - [`mpc_spdz_prf`] — the SPDZ/TinyOT `GF(2^64)` authenticated signing
+//!   layers (XMSS tree, FORS tree, `PRF_msg`, full signing; active
+//!   security with abort; #664).
 //! - [`scheme`] — the twenty-four `TcScheme` registrations (one signing
 //!   scheme and one dealer ceremony per set).
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),

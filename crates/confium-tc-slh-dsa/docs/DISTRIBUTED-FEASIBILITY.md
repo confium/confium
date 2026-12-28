@@ -47,11 +47,19 @@ layer described below for the SHAKE parameter sets:
   the full FIPS 205 signature with the top hypertree layer under SPDZ
   (lower layers semi-honest) and verifies with the unmodified `slh-dsa`
   verifier.
+- **Full SPDZ signing.** `spdz_sign_shake` / `spdz_sign_shake_internal`
+  evaluate the complete FIPS 205 signing computation — `PRF_msg`
+  (multi-block authenticated SHAKE256, `spdz_prf_msg`), every FORS tree
+  (`spdz_fors_tree`) and every XMSS hypertree layer
+  (`spdz_xmss_layer_with_ctx`) — on the SPDZ lanes with a batch MAC check
+  per permutation. Output is byte-identical to deterministic FIPS 205
+  signing; a `SLH-DSA-SHAKE-128f` signature is ~92k permutations
+  (≈55M triples).
 
 Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor), the network round engine (24 online rounds per
-permutation), the remaining hypertree/FORS layers under SPDZ, SHA2
-parameter sets, and distributed keygen.
+permutation), SHA2 parameter sets, cheater identification on abort, and
+distributed keygen.
 
 ## Gap to fully distributed signing
 
@@ -105,7 +113,8 @@ batched AND-gate openings per Keccak round.
 - **Security model:** 3-party honest-majority (or 2-party with
   semi-honest preprocessing + active online MACs) over the existing
   SPDZ `GF(2^64)` share representation. — implemented in-process by
-  `mpc_spdz_prf` (#664); abort is detection-only (single-key SPDZ has no
+  `mpc_spdz_prf` for a top XMSS tree and for the full signature
+  (`spdz_sign_shake`); abort is detection-only (single-key SPDZ has no
   cheater identification).
 - **Offline:** distributed OT-based Beaver AND triples for the top XMSS
   tree's Keccak calls (`~8 × 525` F-hashes plus tree hashing), consumed
