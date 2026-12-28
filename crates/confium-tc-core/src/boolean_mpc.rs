@@ -1,10 +1,12 @@
-//! Shared 64-lane Boolean-MPC preprocessing primitives.
+//! Shared 64-lane Boolean-MPC primitives.
 //!
-//! One implementation of the XOR-shared Beaver triple pool used by every
-//! Boolean-MPC layer in the workspace — the ML-KEM MPC-over-FO circuits
-//! (`confium-tc-ml-kem`), the full-MPC ML-DSA circuits (`confium-tc-ml-dsa`)
-//! and the SLH-DSA MPC-PRF layer (`confium-tc-slh-dsa`) — so the upcoming
-//! active-security (SPDZ MAC) and networked-round upgrades land in one place.
+//! One implementation of the XOR-shared Beaver triple pool
+//! ([`LaneBeaverPool`]), the SPDZ/TinyOT `GF(2^64)` authenticated-lane layer
+//! ([`spdz`]) and the authenticated Keccak-f[1600] permutation
+//! ([`spdz_keccak`]) used by every Boolean-MPC layer in the workspace — the
+//! ML-KEM MPC-over-FO circuits (`confium-tc-ml-kem`), the full-MPC ML-DSA
+//! circuits (`confium-tc-ml-dsa`) and the SLH-DSA MPC-PRF layer
+//! (`confium-tc-slh-dsa`).
 //!
 //! # Representation
 //!
@@ -57,6 +59,7 @@ pub enum BooleanMpcError {
 }
 
 pub mod spdz;
+pub mod spdz_keccak;
 
 /// One party's share of a 64-lane Boolean Beaver triple.
 #[derive(Debug, Clone, Copy, Default)]
