@@ -40,6 +40,7 @@
 // ffi and inprocess have tc-specific concerns (unsafe, different imports)
 // and remain as local modules.
 #![deny(unsafe_code)]
+pub use confium_tc_core::boolean_mpc;
 pub use confium_tc_core::error;
 pub use confium_tc_core::message;
 pub use confium_tc_core::party;
