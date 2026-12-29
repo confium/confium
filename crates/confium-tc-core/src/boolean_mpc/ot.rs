@@ -26,6 +26,13 @@
 //!    `Z_q` degree-1 MAC shares); `SpdzContext::from_preprocessed_two_party`
 //!    and [`super::zq_spdz::ZqContext::from_preprocessed_two_party`] consume
 //!    the result instead of the OS-RNG generators.
+//! 5. **Combined bundle** — [`preprocess_two_party`] generates the complete
+//!    two-party preprocessing material under one shared Boolean [`AuthKey`]
+//!    and `Z_q` key pair: `triple_words` 64-lane authenticated Beaver
+//!    triples, `dabit_count` authenticated daBits, and the matching
+//!    [`super::spdz::SpdzContext`] / [`super::zq_spdz::ZqContext`] alpha
+//!    shares ([`TwoPartyPreprocessing::spdz_context`] /
+//!    [`TwoPartyPreprocessing::zq_context`]).
 //!
 //! The IKNP extension carries the ALSZ15 malicious-receiver consistency
 //! check: after sending the `u` columns the receiver also sends, for every
@@ -1170,10 +1177,26 @@ pub fn authenticated_dabits_two_party(
     count: usize,
     modulus: u32,
 ) -> Result<(AuthDaBitKey, Vec<AuthDaBitShare>, Vec<AuthDaBitShare>)> {
+    let key = AuthDaBitKey::random(modulus)?;
+    let (party0, party1) = authenticated_dabits_two_party_with_key(count, modulus, &key)?;
+    Ok((key, party0, party1))
+}
+
+/// [`authenticated_dabits_two_party`] under a caller-held [`AuthDaBitKey`],
+/// so the daBits share the Boolean and `Z_q` MAC keys of the caller's
+/// authenticated triples and alpha shares.
+///
+/// # Errors
+///
+/// Returns [`OtError`] from the COT/IKNP rounds or for an invalid modulus.
+pub fn authenticated_dabits_two_party_with_key(
+    count: usize,
+    modulus: u32,
+    key: &AuthDaBitKey,
+) -> Result<(Vec<AuthDaBitShare>, Vec<AuthDaBitShare>)> {
     if modulus < 3 || modulus.is_multiple_of(2) {
         return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
     }
-    let key = AuthDaBitKey::random(modulus)?;
     let bits = authenticated_bits_two_party_with_key(count, &key.boolean)?;
     let inv2 = modulus.div_ceil(2);
 
@@ -1250,7 +1273,7 @@ pub fn authenticated_dabits_two_party(
             arith: ZqAuth { val: a1, mac: m1 },
         });
     }
-    Ok((key, party0, party1))
+    Ok((party0, party1))
 }
 
 fn u64_from_msg(msg: &[u8]) -> Result<u64> {
@@ -1387,10 +1410,25 @@ pub fn authenticated_triples_two_party(
     count: usize,
 ) -> Result<(Vec<AuthTripleShare>, Vec<AuthTripleShare>, AuthKey)> {
     let key = AuthKey::random()?;
-    let bits = authenticated_bits_two_party_with_key(2 * count, &key)?;
+    let (p0, p1) = authenticated_triples_two_party_with_key(count, &key)?;
+    Ok((p0, p1, key))
+}
+
+/// [`authenticated_triples_two_party`] under a caller-held [`AuthKey`], so
+/// the triples can be combined with other authenticated bits, daBits and
+/// triples under the same MAC key.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the COT/IKNP rounds.
+pub fn authenticated_triples_two_party_with_key(
+    count: usize,
+    key: &AuthKey,
+) -> Result<(Vec<AuthTripleShare>, Vec<AuthTripleShare>)> {
+    let bits = authenticated_bits_two_party_with_key(2 * count, key)?;
     let (a0, b0) = bits.party0.split_at(count);
     let (a1, b1) = bits.party1.split_at(count);
-    let (c0, c1) = authenticated_and_two_party(&key, a0, a1, b0, b1)?;
+    let (c0, c1) = authenticated_and_two_party(key, a0, a1, b0, b1)?;
     let mut p0 = Vec::with_capacity(count);
     let mut p1 = Vec::with_capacity(count);
     for i in 0..count {
@@ -1405,21 +1443,16 @@ pub fn authenticated_triples_two_party(
             c: c1[i],
         });
     }
-    Ok((p0, p1, key))
+    Ok((p0, p1))
 }
 
 /// Pack `triple_words` 64-lane authenticated Boolean triples into the
-/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout,
-/// together with the matching degree-1 alpha shares.
-///
-/// # Errors
-///
-/// Propagates [`OtError`] from the triple generation.
-pub fn lane_triples_two_party(
+/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout.
+fn pack_lane_triples(
     triple_words: usize,
-) -> Result<([Vec<AuthLaneBeaverShare>; 2], [u64; 2])> {
-    let lanes = triple_words * 64;
-    let (t0, t1, key) = authenticated_triples_two_party(lanes)?;
+    t0: &[AuthTripleShare],
+    t1: &[AuthTripleShare],
+) -> [Vec<AuthLaneBeaverShare>; 2] {
     let pack_lane = |bits: &[AuthBitShare]| -> AuthLane {
         let mut val = 0u64;
         let mut macs = [0u64; 64];
@@ -1446,7 +1479,171 @@ pub fn lane_triples_two_party(
             })
             .collect()
     };
-    Ok(([pack_party(&t0), pack_party(&t1)], key.alpha_shares()))
+    [pack_party(t0), pack_party(t1)]
+}
+
+/// Pack `triple_words` 64-lane authenticated Boolean triples into the
+/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout,
+/// together with the matching degree-1 alpha shares.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the triple generation.
+pub fn lane_triples_two_party(
+    triple_words: usize,
+) -> Result<([Vec<AuthLaneBeaverShare>; 2], [u64; 2])> {
+    let lanes = triple_words * 64;
+    let (t0, t1, key) = authenticated_triples_two_party(lanes)?;
+    Ok((
+        pack_lane_triples(triple_words, &t0, &t1),
+        key.alpha_shares(),
+    ))
+}
+
+/// [`lane_triples_two_party`] under a caller-held [`AuthKey`].
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the triple generation.
+pub fn lane_triples_two_party_with_key(
+    triple_words: usize,
+    key: &AuthKey,
+) -> Result<[Vec<AuthLaneBeaverShare>; 2]> {
+    let lanes = triple_words * 64;
+    let (t0, t1) = authenticated_triples_two_party_with_key(lanes, key)?;
+    Ok(pack_lane_triples(triple_words, &t0, &t1))
+}
+
+/// Complete two-party OT-preprocessing bundle under one shared pair of MAC
+/// keys: authenticated 64-lane Boolean Beaver triples, authenticated daBits
+/// in both MAC domains, and the degree-1 alpha shares for
+/// [`super::spdz::SpdzContext`] and [`super::zq_spdz::ZqContext`].
+///
+/// Productionised replacement for the OS-RNG trusted preprocessor: every
+/// piece is generated from base OT + IKNP extension + COT under one Boolean
+/// [`AuthKey`] (`alpha = Δ0 ⊕ Δ1`) and one `Z_q` key pair (`α_q = Δ0 + Δ1`),
+/// so all material is mutually consistent.
+pub struct TwoPartyPreprocessing {
+    /// Boolean `GF(2^64)` MAC key pair.
+    pub boolean_key: AuthKey,
+    /// Party 0's `Z_q` MAC key share.
+    pub zq_delta0: u32,
+    /// Party 1's `Z_q` MAC key share.
+    pub zq_delta1: u32,
+    /// Per-party 64-lane authenticated Beaver triples.
+    pub party_triples: [Vec<AuthLaneBeaverShare>; 2],
+    /// Per-party authenticated daBits (Boolean bit + `Z_q` value per entry).
+    pub party_dabits: [Vec<AuthDaBitShare>; 2],
+}
+
+impl Drop for TwoPartyPreprocessing {
+    fn drop(&mut self) {
+        self.boolean_key = AuthKey {
+            delta0: 0,
+            delta1: 0,
+        };
+        self.zq_delta0 = 0;
+        self.zq_delta1 = 0;
+        for party in &mut self.party_triples {
+            for t in party.iter_mut() {
+                t.zeroize();
+            }
+        }
+    }
+}
+
+impl TwoPartyPreprocessing {
+    /// Degree-1 Boolean alpha shares for
+    /// [`super::spdz::SpdzContext::from_preprocessed_two_party`].
+    #[must_use]
+    pub fn spdz_alpha_shares(&self) -> [u64; 2] {
+        self.boolean_key.alpha_shares()
+    }
+
+    /// Degree-1 `Z_q` alpha shares for
+    /// [`super::zq_spdz::ZqContext::from_preprocessed_two_party`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for a zero/even modulus.
+    pub fn zq_alpha_shares(&self, modulus: u32) -> Result<[u32; 2]> {
+        if modulus < 3 || modulus.is_multiple_of(2) {
+            return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+        }
+        let inv2 = modulus.div_ceil(2);
+        Ok([
+            zq_mul(inv2, self.zq_delta0, modulus),
+            sub_mod(0, self.zq_delta1, modulus),
+        ])
+    }
+
+    /// Build the two-party [`super::spdz::SpdzContext`] from this bundle's
+    /// triples and Boolean alpha shares.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`super::BooleanMpcError`] from
+    /// [`super::spdz::SpdzContext::from_preprocessed_two_party`].
+    pub fn spdz_context(
+        &self,
+    ) -> std::result::Result<super::spdz::SpdzContext, super::BooleanMpcError> {
+        super::spdz::SpdzContext::from_preprocessed_two_party(
+            self.spdz_alpha_shares(),
+            self.party_triples.clone(),
+        )
+    }
+
+    /// Build the two-party [`super::zq_spdz::ZqContext`] from this bundle's
+    /// `Z_q` alpha shares.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`super::BooleanMpcError::Ot`] for an invalid modulus or
+    /// propagates [`super::zq_spdz::ZqContext::from_preprocessed_two_party`].
+    pub fn zq_context(
+        &self,
+        modulus: u32,
+    ) -> std::result::Result<super::zq_spdz::ZqContext, super::BooleanMpcError> {
+        let shares = self
+            .zq_alpha_shares(modulus)
+            .map_err(|e| super::BooleanMpcError::Ot(e.to_string()))?;
+        super::zq_spdz::ZqContext::from_preprocessed_two_party(shares, modulus)
+    }
+}
+
+/// Generate a complete [`TwoPartyPreprocessing`] bundle from OT:
+/// `triple_words` 64-lane authenticated Boolean triples and `dabit_count`
+/// authenticated daBits modulo the odd `modulus`, under one shared Boolean
+/// [`AuthKey`] and `Z_q` key pair.
+///
+/// # Errors
+///
+/// Returns [`OtError`] from the OT rounds or for an invalid modulus.
+pub fn preprocess_two_party(
+    triple_words: usize,
+    dabit_count: usize,
+    modulus: u32,
+) -> Result<TwoPartyPreprocessing> {
+    if modulus < 3 || modulus.is_multiple_of(2) {
+        return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+    }
+    let boolean_key = AuthKey::random()?;
+    let zq_delta0 = random_mod(modulus)?;
+    let zq_delta1 = random_mod(modulus)?;
+    let party_triples = lane_triples_two_party_with_key(triple_words, &boolean_key)?;
+    let dabit_key = AuthDaBitKey {
+        boolean: boolean_key,
+        zq_delta0,
+        zq_delta1,
+    };
+    let (p0, p1) = authenticated_dabits_two_party_with_key(dabit_count, modulus, &dabit_key)?;
+    Ok(TwoPartyPreprocessing {
+        boolean_key,
+        zq_delta0,
+        zq_delta1,
+        party_triples,
+        party_dabits: [p0, p1],
+    })
 }
 
 fn sub_mod(a: u32, b: u32, modulus: u32) -> u32 {
@@ -1792,6 +1989,92 @@ mod tests {
             assert_eq!(opened, want, "Z_q open of daBit {j}");
         }
         zq.verify_mac_batch().expect("Z_q MAC check of daBits");
+    }
+
+    #[test]
+    fn preprocess_two_party_bundle_validates_in_both_mac_domains() {
+        use crate::boolean_mpc::spdz::gf2_64_mul;
+        let q = 8_380_417u32;
+        let count = 64usize;
+        let pp = preprocess_two_party(1, count, q).expect("bundle");
+        let alpha_b = pp.boolean_key.alpha();
+        assert_eq!(pp.spdz_alpha_shares(), pp.boolean_key.alpha_shares());
+
+        // Z_q alpha shares interpolate to delta0 + delta1.
+        let zq_shares = pp.zq_alpha_shares(q).expect("zq alpha");
+        let two_a0 = zq_add(zq_shares[0], zq_shares[0], q);
+        let alpha_q = sub_mod(two_a0, zq_shares[1], q);
+        assert_eq!(alpha_q, zq_add(pp.zq_delta0, pp.zq_delta1, q));
+
+        // Boolean domain: open the packed daBit word through the SpdzContext
+        // built from the bundle's triples and alpha shares.
+        let mut spdz = pp.spdz_context().expect("spdz ctx");
+        let pack = |party: &[AuthDaBitShare]| -> AuthLane {
+            let mut val = 0u64;
+            let mut macs = [0u64; 64];
+            for (lane, d) in party.iter().enumerate() {
+                if d.boolean.bit {
+                    val |= 1u64 << lane;
+                }
+                macs[lane] = d.boolean.mac;
+            }
+            AuthLane { val, macs }
+        };
+        let opened = spdz.open_and_record(&[pack(&pp.party_dabits[0]), pack(&pp.party_dabits[1])]);
+        spdz.verify_mac_batch()
+            .expect("Boolean MAC check of bundle daBits");
+        let mut expect_bool = 0u64;
+        for (lane, (a, b)) in pp.party_dabits[0]
+            .iter()
+            .zip(pp.party_dabits[1].iter())
+            .enumerate()
+        {
+            if a.boolean.bit ^ b.boolean.bit {
+                expect_bool |= 1u64 << lane;
+            }
+        }
+        assert_eq!(opened, expect_bool);
+
+        // Z_q domain: open each arithmetic daBit share through the ZqContext.
+        let mut zq = pp.zq_context(q).expect("zq ctx");
+        for (j, (a, b)) in pp.party_dabits[0]
+            .iter()
+            .zip(pp.party_dabits[1].iter())
+            .enumerate()
+        {
+            let value = zq.open_and_record(&[a.arith, b.arith]);
+            assert_eq!(value, u32::from(a.boolean.bit ^ b.boolean.bit));
+            let lhs = {
+                let two_m0 = zq_add(a.arith.mac, a.arith.mac, q);
+                sub_mod(two_m0, b.arith.mac, q)
+            };
+            assert_eq!(lhs, if value == 1 { alpha_q } else { 0 }, "Z_q daBit {j}");
+        }
+        zq.verify_mac_batch()
+            .expect("Z_q MAC check of bundle daBits");
+
+        // The triples share the same Boolean alpha: check the lane MAC
+        // invariant for every bit of the 64-lane word.
+        let t0 = &pp.party_triples[0][0];
+        let t1 = &pp.party_triples[1][0];
+        let av = t0.a.val ^ t1.a.val;
+        let bv = t0.b.val ^ t1.b.val;
+        let cv = t0.c.val ^ t1.c.val;
+        assert_eq!(cv, av & bv, "triple value shares");
+        for bit in 0..64 {
+            for (name, val, m0, m1) in [
+                ("a", av, t0.a.macs[bit], t1.a.macs[bit]),
+                ("b", bv, t0.b.macs[bit], t1.b.macs[bit]),
+                ("c", cv, t0.c.macs[bit], t1.c.macs[bit]),
+            ] {
+                let rhs = if (val >> bit) & 1 == 1 {
+                    gf2_64_mul(3, alpha_b)
+                } else {
+                    0
+                };
+                assert_eq!(gf2_64_mul(2, m0) ^ m1, rhs, "triple {name} MAC bit {bit}");
+            }
+        }
     }
 
     #[test]
