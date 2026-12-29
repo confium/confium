@@ -24,6 +24,7 @@
 //! - [`open_auth_polyvec`] opens the final `z` polynomial vector and MAC
 //!   checks it before the signature is assembled.
 
+use confium_tc::boolean_mpc::ot::AuthDaBitShare;
 use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
 use confium_tc::boolean_mpc::zq_spdz::{ZqAuth, ZqContext};
 
@@ -216,49 +217,164 @@ pub(crate) struct AuthDaBits {
     pub(crate) arith: Vec<Vec<ZqAuth>>,
 }
 
+/// Source of authenticated daBit batches for the arithmetic layer.
+///
+/// [`AuthDaBitSource::Trusted`] generates fresh daBits from the OS RNG (the
+/// simulator's trusted preprocessor). [`AuthDaBitSource::Ot`] consumes
+/// OT-generated two-party daBits (e.g. from
+/// `confium_tc::boolean_mpc::ot::preprocess_two_party`) in order: each
+/// `width`-plane batch takes the next `width * 64` daBits, packs the Boolean
+/// shares into [`AuthLane`] words, and combines the arithmetic shares into
+/// the 64-lane `Z_q` integer mask. The OT daBits must share the Boolean and
+/// `Z_q` MAC keys of the contexts built from the same preprocessing bundle.
+// The OT arm is exercised by the arith-layer OT tests; a networked signer
+// entry point wiring it end to end is still open (see FULL-MPC-RESEARCH §7).
+#[allow(dead_code)]
+pub(crate) enum AuthDaBitSource<'a> {
+    /// OS-random trusted preprocessing.
+    Trusted,
+    /// OT-generated two-party daBits with a consumption cursor.
+    Ot {
+        /// Party 0's authenticated daBits.
+        party0: &'a [AuthDaBitShare],
+        /// Party 1's authenticated daBits.
+        party1: &'a [AuthDaBitShare],
+        /// Index of the next unconsumed daBit.
+        cursor: usize,
+    },
+}
+
+#[allow(dead_code)]
+impl<'a> AuthDaBitSource<'a> {
+    /// Adopt two parties' OT-generated daBits (from the same
+    /// `TwoPartyPreprocessing` bundle that built the Boolean and `Z_q`
+    /// contexts).
+    #[must_use]
+    pub(crate) fn ot(party0: &'a [AuthDaBitShare], party1: &'a [AuthDaBitShare]) -> Self {
+        Self::Ot {
+            party0,
+            party1,
+            cursor: 0,
+        }
+    }
+
+    /// Number of OT daBits consumed so far (zero for [`Self::Trusted`]).
+    #[must_use]
+    pub(crate) fn consumed(&self) -> usize {
+        match self {
+            Self::Trusted => 0,
+            Self::Ot { cursor, .. } => *cursor,
+        }
+    }
+}
+
 /// Generate a fresh authenticated daBit batch (`width` bit planes × 64
-/// lanes) from OS randomness (trusted preprocessing).
+/// lanes), either from OS randomness (`source = Trusted`) or from
+/// OT-generated two-party daBits (`source = Ot`).
 ///
 /// # Errors
 ///
-/// Returns [`Error::RosterConfig`] on a party-count mismatch, or
-/// [`Error::Randomness`] on RNG failure.
+/// Returns [`Error::RosterConfig`] on a party-count mismatch (OT daBits are
+/// two-party only), [`Error::MalformedShare`] when the OT pool is exhausted
+/// or malformed, or [`Error::Randomness`] on RNG failure.
 pub(crate) fn fresh_auth_dabits(
     width: usize,
     ctx_b: &SpdzContext,
     zq: &ZqContext,
+    source: &mut AuthDaBitSource<'_>,
 ) -> Result<AuthDaBits> {
     let n = ctx_b.party_count();
     if zq.party_count() != n {
         return Err(Error::RosterConfig("party count mismatch"));
     }
-    let mut words = vec![0u64; width];
-    for word in &mut words {
-        let mut buf = [0u8; 8];
-        getrandom::fill(&mut buf).map_err(|e| Error::Randomness(e.to_string()))?;
-        *word = u64::from_le_bytes(buf);
-    }
-    // Boolean authenticated sharing of the 64-lane mask planes.
-    let bool_shares = ctx_b.authenticate_lanes(&words)?;
-    let mut planes: SlicedBits<AuthLane> = zero_sliced(width, n);
-    for (p, party_planes) in bool_shares.iter().enumerate() {
-        for (j, lane) in party_planes.iter().enumerate() {
-            planes[j][p] = *lane;
-        }
-    }
-    // Arithmetic authenticated sharing of the same 64-lane integers.
-    let mut lane_values = [0u32; 64];
-    for (lane, slot) in lane_values.iter_mut().enumerate() {
-        let mut v = 0u32;
-        for (j, &word) in words.iter().enumerate() {
-            if (word >> lane) & 1 == 1 {
-                v += 1u32 << j;
+    match source {
+        AuthDaBitSource::Trusted => {
+            let mut words = vec![0u64; width];
+            for word in &mut words {
+                let mut buf = [0u8; 8];
+                getrandom::fill(&mut buf).map_err(|e| Error::Randomness(e.to_string()))?;
+                *word = u64::from_le_bytes(buf);
             }
+            // Boolean authenticated sharing of the 64-lane mask planes.
+            let bool_shares = ctx_b.authenticate_lanes(&words)?;
+            let mut planes: SlicedBits<AuthLane> = zero_sliced(width, n);
+            for (p, party_planes) in bool_shares.iter().enumerate() {
+                for (j, lane) in party_planes.iter().enumerate() {
+                    planes[j][p] = *lane;
+                }
+            }
+            // Arithmetic authenticated sharing of the same 64-lane integers.
+            let mut lane_values = [0u32; 64];
+            for (lane, slot) in lane_values.iter_mut().enumerate() {
+                let mut v = 0u32;
+                for (j, &word) in words.iter().enumerate() {
+                    if (word >> lane) & 1 == 1 {
+                        v += 1u32 << j;
+                    }
+                }
+                *slot = v % Q;
+            }
+            let arith = zq.authenticate_random_many(&lane_values)?;
+            Ok(AuthDaBits { planes, arith })
         }
-        *slot = v % Q;
+        AuthDaBitSource::Ot {
+            party0,
+            party1,
+            cursor,
+        } => {
+            if n != 2 {
+                return Err(Error::RosterConfig("OT daBits are two-party only"));
+            }
+            if party0.len() != party1.len() {
+                return Err(Error::MalformedShare("OT daBit party lengths differ"));
+            }
+            if width > 32 {
+                return Err(Error::MalformedShare("OT daBit batch exceeds 32 planes"));
+            }
+            let start = *cursor;
+            let end = start + width * 64;
+            if end > party0.len() {
+                return Err(Error::MalformedShare("OT daBit pool exhausted"));
+            }
+            let mut planes: SlicedBits<AuthLane> = Vec::with_capacity(width);
+            let mut arith: Vec<Vec<ZqAuth>> = vec![vec![ZqAuth::default(); 64]; 2];
+            let mut weight = 1u32;
+            for plane in 0..width {
+                let mut vals = [0u64; 2];
+                let mut macs = [[0u64; 64]; 2];
+                for lane in 0..64 {
+                    let idx = start + plane * 64 + lane;
+                    let d0 = party0[idx];
+                    let d1 = party1[idx];
+                    if d0.boolean.bit {
+                        vals[0] |= 1u64 << lane;
+                    }
+                    if d1.boolean.bit {
+                        vals[1] |= 1u64 << lane;
+                    }
+                    macs[0][lane] = d0.boolean.mac;
+                    macs[1][lane] = d1.boolean.mac;
+                    for (p, d) in [d0, d1].into_iter().enumerate() {
+                        arith[p][lane].val = add(arith[p][lane].val, mul(weight, d.arith.val));
+                        arith[p][lane].mac = add(arith[p][lane].mac, mul(weight, d.arith.mac));
+                    }
+                }
+                planes.push(vec![
+                    AuthLane {
+                        val: vals[0],
+                        macs: macs[0],
+                    },
+                    AuthLane {
+                        val: vals[1],
+                        macs: macs[1],
+                    },
+                ]);
+                weight = weight.wrapping_mul(2);
+            }
+            *cursor = end;
+            Ok(AuthDaBits { planes, arith })
+        }
     }
-    let arith = zq.authenticate_random_many(&lane_values)?;
-    Ok(AuthDaBits { planes, arith })
 }
 
 /// Convert 64 authenticated additive shares (mod `q`, one per lane) into
@@ -275,6 +391,7 @@ pub(crate) fn a2b_64_auth(
     ctx_b: &mut SpdzContext,
     zq: &mut ZqContext,
     dabits: &mut usize,
+    source: &mut AuthDaBitSource<'_>,
 ) -> Result<SlicedBits<AuthLane>> {
     let n = ctx_b.party_count();
     if x.len() != n || zq.party_count() != n {
@@ -284,7 +401,7 @@ pub(crate) fn a2b_64_auth(
         return Err(Error::MalformedShare("a2b batch must hold 64 lanes"));
     }
 
-    let dab = fresh_auth_dabits(A2B_MASK_BITS, ctx_b, zq)?;
+    let dab = fresh_auth_dabits(A2B_MASK_BITS, ctx_b, zq, source)?;
     *dabits += A2B_MASK_BITS * 64;
 
     // c = x − r (masked difference over Z_q, MACs preserved).
@@ -340,6 +457,7 @@ pub(crate) fn a2b_polys_auth(
     ctx_b: &mut SpdzContext,
     zq: &mut ZqContext,
     dabits: &mut usize,
+    source: &mut AuthDaBitSource<'_>,
 ) -> Result<Vec<SlicedBits<AuthLane>>> {
     let n = x.party_count();
     if n != ctx_b.party_count() || n != zq.party_count() {
@@ -360,7 +478,7 @@ pub(crate) fn a2b_polys_auth(
                         .collect()
                 })
                 .collect();
-            out.push(a2b_64_auth(&lanes, ctx_b, zq, dabits)?);
+            out.push(a2b_64_auth(&lanes, ctx_b, zq, dabits, source)?);
         }
     }
     Ok(out)
@@ -382,6 +500,7 @@ pub(crate) fn sample_mask_shares_auth(
     ctx_b: &SpdzContext,
     zq: &ZqContext,
     dabits: &mut usize,
+    source: &mut AuthDaBitSource<'_>,
 ) -> Result<AuthPolyVec> {
     let n = ctx_b.party_count();
     if zq.party_count() != n {
@@ -391,7 +510,7 @@ pub(crate) fn sample_mask_shares_auth(
     for poly_idx in 0..params.l {
         for chunk in 0..CHUNKS_PER_POLY {
             let base = chunk * 64;
-            let dab = fresh_auth_dabits(params.z_bits, ctx_b, zq)?;
+            let dab = fresh_auth_dabits(params.z_bits, ctx_b, zq, source)?;
             *dabits += params.z_bits * 64;
             for p in 0..n {
                 for lane in 0..64 {
@@ -451,6 +570,7 @@ pub(crate) fn b2a_64_auth(
     ctx_b: &mut SpdzContext,
     zq: &mut ZqContext,
     dabits: &mut usize,
+    source: &mut AuthDaBitSource<'_>,
 ) -> Result<Vec<Vec<ZqAuth>>> {
     let n = ctx_b.party_count();
     if zq.party_count() != n {
@@ -462,7 +582,7 @@ pub(crate) fn b2a_64_auth(
     let mut acc: Vec<Vec<ZqAuth>> = vec![vec![ZqAuth::default(); 64]; n];
     let mut pow2 = 1u32;
     for plane in bits.iter() {
-        let dab = fresh_auth_dabits(1, ctx_b, zq)?;
+        let dab = fresh_auth_dabits(1, ctx_b, zq, source)?;
         *dabits += 64;
         let e_shares: Vec<AuthLane> = (0..n).map(|p| plane[p].xor(&dab.planes[0][p])).collect();
         let e_word = BooleanBackend::open_lane(ctx_b, &e_shares);
@@ -500,6 +620,7 @@ pub(crate) fn b2a_polys_auth(
     ctx_b: &mut SpdzContext,
     zq: &mut ZqContext,
     dabits: &mut usize,
+    source: &mut AuthDaBitSource<'_>,
 ) -> Result<AuthPolyVec> {
     let n = ctx_b.party_count();
     if chunks.len() != polys * CHUNKS_PER_POLY {
@@ -507,7 +628,7 @@ pub(crate) fn b2a_polys_auth(
     }
     let mut out = AuthPolyVec::zeros(n, polys);
     for (idx, chunk) in chunks.iter().enumerate() {
-        let lanes = b2a_64_auth(chunk, ctx_b, zq, dabits)?;
+        let lanes = b2a_64_auth(chunk, ctx_b, zq, dabits, source)?;
         let poly_idx = idx / CHUNKS_PER_POLY;
         let base = (idx % CHUNKS_PER_POLY) * 64;
         for ((val_party, mac_party), lane_shares) in
@@ -537,7 +658,9 @@ mod tests {
             let ctx_b = SpdzContext::generate(n, 0).expect("bool ctx");
             let zq = ZqContext::generate(n, Q).expect("zq ctx");
             let mut dabits = 0usize;
-            let y = sample_mask_shares_auth(&params, &ctx_b, &zq, &mut dabits).expect("mask");
+            let mut source = AuthDaBitSource::Trusted;
+            let y = sample_mask_shares_auth(&params, &ctx_b, &zq, &mut dabits, &mut source)
+                .expect("mask");
             assert_eq!(dabits, params.l * N * params.z_bits);
             let mut negatives = 0usize;
             let total = params.l * N;
@@ -589,7 +712,9 @@ mod tests {
                 .map(|p| (0..64).map(|l| shares[p][l]).collect())
                 .collect();
             let mut dabits = 0usize;
-            let bits = a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits).expect("a2b");
+            let mut source = AuthDaBitSource::Trusted;
+            let bits =
+                a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits, &mut source).expect("a2b");
             assert_eq!(dabits, A2B_MASK_BITS * 64);
             assert_eq!(bits.len(), Q_BITS);
 
@@ -606,7 +731,7 @@ mod tests {
                 .map(|p| (0..64).map(|l| shares2[p][l]).collect())
                 .collect();
             lanes2[0][5].val = add(lanes2[0][5].val, 1);
-            let res = a2b_64_auth(&lanes2, &mut ctx_b2, &mut zq2, &mut dabits);
+            let res = a2b_64_auth(&lanes2, &mut ctx_b2, &mut zq2, &mut dabits, &mut source);
             assert!(matches!(res, Err(Error::MacCheckFailed { .. })));
         }
     }
@@ -617,18 +742,63 @@ mod tests {
             let mut ctx_b = SpdzContext::generate(n, 0).expect("bool ctx");
             let mut zq = ZqContext::generate(n, Q).expect("zq ctx");
             let mut dabits = 0usize;
+            let mut source = AuthDaBitSource::Trusted;
             let vals: Vec<u32> = (0..64).map(|i| ((i as u32 * 100_003) + 7) % Q).collect();
             let shares = zq.authenticate_random_many(&vals).expect("auth");
             let lanes: Vec<Vec<ZqAuth>> = (0..n)
                 .map(|p| (0..64).map(|l| shares[p][l]).collect())
                 .collect();
-            let bits = a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits).expect("a2b");
-            let back = b2a_64_auth(&bits, &mut ctx_b, &mut zq, &mut dabits).expect("b2a");
+            let bits =
+                a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits, &mut source).expect("a2b");
+            let back =
+                b2a_64_auth(&bits, &mut ctx_b, &mut zq, &mut dabits, &mut source).expect("b2a");
             for (lane, &want) in vals.iter().enumerate() {
                 let per_party: Vec<ZqAuth> = (0..n).map(|p| back[p][lane]).collect();
                 assert_eq!(zq.open_and_record(&per_party), want, "b2a lane {lane}");
             }
             zq.verify_mac_batch().expect("b2a MAC check");
         }
+    }
+
+    #[test]
+    fn a2b_b2a_round_trip_consumes_ot_generated_dabits() {
+        use confium_tc::boolean_mpc::ot::preprocess_two_party;
+        // a2b needs A2B_MASK_BITS planes and b2a needs Q_BITS planes of
+        // 64-lane daBits; the Boolean triples cover the a2b adder/mux gates.
+        let triple_words = 96usize;
+        let dabit_count = (A2B_MASK_BITS + Q_BITS) * 64;
+        let pp = preprocess_two_party(triple_words, dabit_count, Q).expect("ot preprocessing");
+        let mut ctx_b = pp.spdz_context().expect("spdz ctx");
+        let mut zq = pp.zq_context(Q).expect("zq ctx");
+        let mut source = AuthDaBitSource::ot(&pp.party_dabits[0], &pp.party_dabits[1]);
+
+        let vals: Vec<u32> = (0..64).map(|i| ((i as u32 * 73_421) + 11) % Q).collect();
+        let shares = zq.authenticate_random_many(&vals).expect("auth x");
+        let lanes: Vec<Vec<ZqAuth>> = (0..2).map(|p| shares[p].clone()).collect();
+
+        let mut dabits = 0usize;
+        let bits = a2b_64_auth(&lanes, &mut ctx_b, &mut zq, &mut dabits, &mut source)
+            .expect("a2b with OT daBits");
+        assert_eq!(dabits, A2B_MASK_BITS * 64);
+        let back = b2a_64_auth(&bits, &mut ctx_b, &mut zq, &mut dabits, &mut source)
+            .expect("b2a with OT daBits");
+        assert_eq!(dabits, dabit_count);
+        assert_eq!(source.consumed(), dabit_count);
+        assert!(
+            ctx_b.triples_consumed() <= triple_words,
+            "a2b must run on the OT-preprocessed triples, not the trusted refill"
+        );
+        for (lane, &want) in vals.iter().enumerate() {
+            let per_party: Vec<ZqAuth> = (0..2).map(|p| back[p][lane]).collect();
+            assert_eq!(zq.open_and_record(&per_party), want, "b2a lane {lane}");
+        }
+        zq.verify_mac_batch()
+            .expect("Z_q MAC check of round-tripped shares");
+
+        // Exhausted pool is rejected instead of falling back to OS randomness.
+        let mut used = AuthDaBitSource::ot(&pp.party_dabits[0], &pp.party_dabits[1]);
+        let _ = fresh_auth_dabits(A2B_MASK_BITS, &ctx_b, &zq, &mut used).expect("first batch");
+        let _ = fresh_auth_dabits(Q_BITS, &ctx_b, &zq, &mut used).expect("second batch");
+        assert!(fresh_auth_dabits(1, &ctx_b, &zq, &mut used).is_err());
     }
 }
