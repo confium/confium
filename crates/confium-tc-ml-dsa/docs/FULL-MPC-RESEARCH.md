@@ -281,7 +281,9 @@ Not implemented (deliberately out of scope for the research prototype):
    `ZqContext::from_preprocessed_two_party` / `SpdzContext`, two parties).
    The IKNP exchange is also exposed as a registry-registered
    `SessionImpl` setup scheme (`OT-Preprocessing-2PC`, 5 framework rounds,
-   serde JSON payloads) in `confium-tc`.
+   serde JSON payloads) in `confium-tc`. `SpdzContext::generate_distributed_two_party`
+   is the distributed two-party constructor (the OS-RNG `generate` remains the
+   trusted mode for tests and multi-party runs).
    Remaining: n > 2 parties, the IKNP malicious-receiver consistency check,
    and replacing the default generator for all party counts.
 5. **DKG + audit** — run key generation and `t1 = A·s1 + s2` derivation in

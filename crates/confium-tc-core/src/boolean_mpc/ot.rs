@@ -1632,4 +1632,19 @@ mod tests {
         }
         zq.verify_mac_batch().expect("Z_q MAC check of daBits");
     }
+
+    #[test]
+    fn spdz_generate_distributed_two_party_runs_an_online_gate() {
+        use crate::boolean_mpc::spdz::SpdzContext;
+        let mut ctx = SpdzContext::generate_distributed_two_party(1).expect("distributed spdz ctx");
+        let xs = [0x0123_4567_89ab_cdefu64];
+        let ys = [0xf0f0_f0f0_f0f0_f0f0u64];
+        let xa = ctx.authenticate_lanes(&xs).expect("auth x");
+        let ya = ctx.authenticate_lanes(&ys).expect("auth y");
+        let za = ctx.and_auth_lanes(&xa, &ya).expect("and");
+        let shares: Vec<AuthLane> = (0..2).map(|p| za[p][0]).collect();
+        let opened = ctx.open_and_record(&shares);
+        ctx.verify_mac_batch().expect("MAC check with OT triples");
+        assert_eq!(opened, xs[0] & ys[0]);
+    }
 }

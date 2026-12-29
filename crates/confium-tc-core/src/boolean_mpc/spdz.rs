@@ -8,7 +8,10 @@
 //!   polynomial `X^64 + X^4 + X^3 + X + 1`, where `alpha` is the secret
 //!   global MAC key). MAC shares are degree-1 Shamir/Reed-Solomon evaluations
 //!   at public points `x_p = p + 1`, so a failed batch check can identify a
-//!   single corrupt party for `n >= 3` (`MacCheckFailed { parties }`).
+//!   single corrupt party for `n >= 3` (`MacCheckFailed { parties }`): the
+//!   known zero constant term of the sigma polynomial disambiguates the
+//!   degree-1 line at `n = 3`, while a generic `[n, 2]` RS code needs `n >= 4`
+//!   to correct one error (`n = 2` aborts without attribution).
 //! - Linear operations on lanes (`xor`, `xor_public`, `and_public`,
 //!   `rotate_left`) preserve the MAC invariant locally with zero interaction.
 //! - Every Beaver AND gate records its opened `(d_open, e_open)` values along
@@ -398,6 +401,26 @@ impl SpdzContext {
             gates_evaluated: 0,
             fault: ActiveFaultInjection::default(),
         })
+    }
+
+    /// Build a two-party context whose initial triples come from the OT
+    /// preprocessing stack ([`super::ot::lane_triples_two_party`]) instead of
+    /// the OS-RNG trusted-preprocessor generator [`Self::generate`].
+    ///
+    /// The supplied `triple_words` 64-lane triples are generated from base OT,
+    /// IKNP extension, COT and OT-based authenticated AND gates; the degree-1
+    /// MAC key shares come from the same OT run. If the circuit consumes more
+    /// than `triple_words` triples the pool falls back to the trusted
+    /// generator (with the distributed alpha), so callers wanting pure OT
+    /// preprocessing should size `triple_words` to the circuit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::Ot`] if the OT preprocessing fails.
+    pub fn generate_distributed_two_party(triple_words: usize) -> Result<Self, BooleanMpcError> {
+        let (party_triples, alpha_shares) = super::ot::lane_triples_two_party(triple_words)
+            .map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+        Self::from_preprocessed_two_party(alpha_shares, party_triples)
     }
 
     /// Build a two-party context from distributed preprocessing material

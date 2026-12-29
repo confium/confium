@@ -62,6 +62,9 @@ impl From<confium_tc::boolean_mpc::BooleanMpcError> for Error {
             | confium_tc::boolean_mpc::BooleanMpcError::ZqMacCheckFailed { parties } => {
                 Error::MacCheckFailed { parties }
             }
+            confium_tc::boolean_mpc::BooleanMpcError::Ot(_) => {
+                Error::MalformedShare("OT preprocessing failed")
+            }
         }
     }
 }
