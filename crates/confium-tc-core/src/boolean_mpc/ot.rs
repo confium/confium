@@ -27,11 +27,16 @@
 //!    and [`super::zq_spdz::ZqContext::from_preprocessed_two_party`] consume
 //!    the result instead of the OS-RNG generators.
 //!
-//! The IKNP extension implemented here is secure against a semi-honest
-//! receiver (the malicious-receiver consistency check of IKNP is not yet
-//! implemented); the generated randomness is therefore in the semi-honest
-//! model. Authenticated (MAC-carrying) distributed triple generation builds
-//! on the same COT primitive.
+//! The IKNP extension carries the ALSZ15 malicious-receiver consistency
+//! check: after sending the `u` columns the receiver also sends, for every
+//! column pair `(α, β)`, four hashes of the XORs of the corresponding PRG
+//! outputs (`t_α^a ⊕ t_β^b`); the sender verifies the entries indexed by its
+//! secret bits `(s_α, s_β)` / `(1−s_α, 1−s_β)` against its own `t` and `u`
+//! columns and rejects inconsistent `u` columns (with `u^α ≠ u^β`). Any
+//! inconsistency `r^α ≠ r^β` in the receiver's implicit choice vectors makes
+//! the checked hash equality fail; a receiver that forges the check hashes
+//! instead must guess the sender's secret bits. Authenticated (MAC-carrying)
+//! distributed triple generation builds on the same COT primitive.
 
 use serde::{Deserialize, Serialize};
 use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
@@ -52,6 +57,8 @@ pub const KAPPA: usize = 128;
 pub const SEED_BYTES: usize = KAPPA / 8;
 /// Compressed P-256 point size in bytes.
 const POINT_BYTES: usize = 33;
+/// Output size of the IKNP consistency-check hash (128 bits).
+pub const CHECK_HASH_BYTES: usize = 16;
 
 fn random_scalar() -> Scalar {
     Scalar::random(&mut UnwrapErr(getrandom::SysRng))
@@ -216,6 +223,19 @@ fn hash_h(j: usize, x: &[u8; SEED_BYTES], out_bytes: usize) -> Vec<u8> {
     out
 }
 
+/// Consistency-check hash over the column pair `(alpha, beta)` and the
+/// m-bit XOR vector `x` (ALSZ15 hash-based check).
+fn check_hash(alpha: usize, beta: usize, x: &[u8]) -> [u8; CHECK_HASH_BYTES] {
+    let mut xof = shake::Shake256::default();
+    xof.update(b"confium-iknp-check-v1");
+    xof.update(&(alpha as u64).to_le_bytes());
+    xof.update(&(beta as u64).to_le_bytes());
+    xof.update(x);
+    let mut out = [0u8; CHECK_HASH_BYTES];
+    xof.finalize_xof().read(&mut out);
+    out
+}
+
 /// IKNP round 1 (receiver → sender): κ base-OT commitments `A_i`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IkmpMsg1 {
@@ -230,14 +250,20 @@ pub struct IkmpMsg2 {
     pub b_pubs: Vec<Vec<u8>>,
 }
 
-/// IKNP round 3 (receiver → sender): base-OT seed ciphertexts and the `u`
-/// columns (`u^i = G(k_i^0) ⊕ G(k_i^1) ⊕ r`, `m` bits each).
+/// IKNP round 3 (receiver → sender): base-OT seed ciphertexts, the `u`
+/// columns (`u^i = G(k_i^0) ⊕ G(k_i^1) ⊕ r`, `m` bits each) and the
+/// malicious-receiver consistency check.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IkmpMsg3 {
     /// Per base OT: encryption of `(k_i^0, k_i^1)` (16 bytes each).
     pub seed_cts: Vec<(Vec<u8>, Vec<u8>)>,
     /// κ columns of `m` packed bits each.
     pub u_cols: Vec<Vec<u8>>,
+    /// ALSZ15 consistency check: for every column pair `(α, β)` (`α < β`,
+    /// lexicographic order) the four [`CHECK_HASH_BYTES`]-byte hashes
+    /// `Hc(t_α^a ⊕ t_β^b)` for `(a, b)` in `(0,0), (0,1), (1,0), (1,1)` order,
+    /// where `t_i^b = G(k_i^b)`.
+    pub consistency: Vec<u8>,
 }
 
 /// IKNP round 4 (sender → receiver): the `m` masked message pairs.
@@ -306,6 +332,7 @@ impl IkmpSender {
         }
         let row_bytes = packed_bytes(self.n_ots);
         let mut q_rows = Vec::with_capacity(KAPPA);
+        let mut t_cols = Vec::with_capacity(KAPPA);
         for i in 0..KAPPA {
             let (c0, c1) = &msg3.seed_cts[i];
             let seed = self.base_receivers[i].decrypt(c0, c1)?;
@@ -324,11 +351,53 @@ impl IkmpSender {
             let q = if bit_get(&self.s, i) {
                 t.iter().zip(u).map(|(a, b)| a ^ b).collect()
             } else {
-                t
+                t.clone()
             };
             q_rows.push(q);
+            t_cols.push(t);
         }
+        self.verify_consistency(&t_cols, msg3)?;
         self.q_rows = q_rows;
+        Ok(())
+    }
+
+    /// ALSZ15 consistency check: for every column pair `(α, β)` the receiver
+    /// must have committed to the four hashes `Hc(t_α^a ⊕ t_β^b)`; the
+    /// sender checks the two entries at its secret index pair
+    /// `(s_α, s_β)` and `(1−s_α, 1−s_β)`, plus `u^α ≠ u^β`. An honest
+    /// receiver passes because `G(k_i^{s_i}) ⊕ u^i = G(k_i^{1−s_i}) ⊕ r`;
+    /// any inconsistent implicit choice vector `r^α ≠ r^β` fails the second
+    /// equality, and a receiver that forges the check hashes must guess the
+    /// sender's secret bits.
+    fn verify_consistency(&self, t_cols: &[Vec<u8>], msg3: &IkmpMsg3) -> Result<()> {
+        let n_pairs = KAPPA * (KAPPA - 1) / 2;
+        if msg3.consistency.len() != n_pairs * 4 * CHECK_HASH_BYTES {
+            return Err(OtError::InvalidMessage("bad IKNP consistency-check length"));
+        }
+        let mut offset = 0usize;
+        for alpha in 0..KAPPA {
+            for beta in (alpha + 1)..KAPPA {
+                let entry = |idx: usize| -> &[u8] {
+                    let start = offset + idx * CHECK_HASH_BYTES;
+                    &msg3.consistency[start..start + CHECK_HASH_BYTES]
+                };
+                let s_a = usize::from(bit_get(&self.s, alpha));
+                let s_b = usize::from(bit_get(&self.s, beta));
+                let t_ab = xor_mask(&t_cols[alpha], &t_cols[beta]);
+                if entry(s_a * 2 + s_b) != check_hash(alpha, beta, &t_ab) {
+                    return Err(OtError::InvalidMessage("IKNP consistency check failed"));
+                }
+                let u_ab = xor_mask(&msg3.u_cols[alpha], &msg3.u_cols[beta]);
+                let t_u = xor_mask(&t_ab, &u_ab);
+                if entry((1 - s_a) * 2 + (1 - s_b)) != check_hash(alpha, beta, &t_u) {
+                    return Err(OtError::InvalidMessage("IKNP consistency check failed"));
+                }
+                if msg3.u_cols[alpha] == msg3.u_cols[beta] {
+                    return Err(OtError::InvalidMessage("IKNP consistency check failed"));
+                }
+                offset += 4 * CHECK_HASH_BYTES;
+            }
+        }
         Ok(())
     }
 
@@ -445,6 +514,7 @@ impl IkmpReceiver {
         let mut seed_cts = Vec::with_capacity(KAPPA);
         let mut u_cols = Vec::with_capacity(KAPPA);
         let mut t_rows = Vec::with_capacity(KAPPA);
+        let mut t1_rows = Vec::with_capacity(KAPPA);
         for i in 0..KAPPA {
             let mut k0 = [0u8; SEED_BYTES];
             let mut k1 = [0u8; SEED_BYTES];
@@ -462,11 +532,35 @@ impl IkmpReceiver {
                 .collect();
             u_cols.push(u);
             t_rows.push(t);
+            t1_rows.push(t_prime);
             k0.zeroize();
             k1.zeroize();
         }
+        // ALSZ15 consistency check: commit to all four hashes for every
+        // column pair before the sender reveals its messages.
+        let mut consistency = Vec::with_capacity(KAPPA * (KAPPA - 1) / 2 * 4 * CHECK_HASH_BYTES);
+        for alpha in 0..KAPPA {
+            for beta in (alpha + 1)..KAPPA {
+                for (ta, tb) in [
+                    (&t_rows[alpha], &t_rows[beta]),
+                    (&t_rows[alpha], &t1_rows[beta]),
+                    (&t1_rows[alpha], &t_rows[beta]),
+                    (&t1_rows[alpha], &t1_rows[beta]),
+                ] {
+                    let x = xor_mask(ta, tb);
+                    consistency.extend_from_slice(&check_hash(alpha, beta, &x));
+                }
+            }
+        }
+        for row in &mut t1_rows {
+            row.zeroize();
+        }
         self.t_rows = t_rows;
-        Ok(IkmpMsg3 { seed_cts, u_cols })
+        Ok(IkmpMsg3 {
+            seed_cts,
+            u_cols,
+            consistency,
+        })
     }
 
     /// The receiver's choice bits `r_j` (fixed at [`Self::start`]).
@@ -1402,6 +1496,73 @@ mod tests {
             };
             assert_eq!(&receiver.messages[j], want, "OT {j}");
         }
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_tampered_u_columns() {
+        let m = 24usize;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let mut msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        // A malicious receiver commits to the honest check hashes but then
+        // flips a bit in one u column (an inconsistent implicit choice vector).
+        msg3.u_cols[0][0] ^= 1;
+        let err = sender
+            .handle_msg3(&msg3)
+            .expect_err("tampered u column must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_forged_hashes() {
+        let m = 24usize;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        // The sender checks two of the four hashes per column pair — the
+        // entries indexed by (s_α, s_β) and (1−s_α, 1−s_β). Flip each checked
+        // entry of the first pair and expect rejection.
+        let s = sender.correlation();
+        let sa = usize::from(bit_get(&s, 0));
+        let sb = usize::from(bit_get(&s, 1));
+        for idx in [sa * 2 + sb, (1 - sa) * 2 + (1 - sb)] {
+            let mut tampered = msg3.clone();
+            tampered.consistency[idx * CHECK_HASH_BYTES] ^= 1;
+            assert!(
+                sender.handle_msg3(&tampered).is_err(),
+                "forged checked hash {idx} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_duplicate_u_columns() {
+        let m = 24usize;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let mut msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        // Two identical u columns break the sender's check.
+        msg3.u_cols[1] = msg3.u_cols[0].clone();
+        let err = sender
+            .handle_msg3(&msg3)
+            .expect_err("duplicate u columns must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_malformed_blob_and_shape() {
+        let m = 8usize;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let mut msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        let expected = KAPPA * (KAPPA - 1) / 2 * 4 * CHECK_HASH_BYTES;
+        assert_eq!(msg3.consistency.len(), expected);
+        msg3.consistency.pop();
+        assert!(sender.handle_msg3(&msg3).is_err());
     }
 
     #[test]
