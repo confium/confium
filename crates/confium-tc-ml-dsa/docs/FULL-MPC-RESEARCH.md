@@ -288,6 +288,13 @@ Not implemented (deliberately out of scope for the research prototype):
    serde JSON payloads) in `confium-tc`. `SpdzContext::generate_distributed_two_party`
    is the distributed two-party constructor (the OS-RNG `generate` remains the
    trusted mode for tests and multi-party runs).
+   The online Boolean layer has its first registry-registered piece: the
+   3-round `SPDZ-AND-2PC` setup session (`confium-tc`) executes one
+   degree-1-MAC-authenticated 64-lane SPDZ AND gate over the session round
+   engine — masked opening `d = x ⊕ a`, `e = y ⊕ b`, then a Fiat-Shamir
+   batch MAC contribution checked by the degree-1 relation
+   `σ₁ = 2·σ₀` — and is exercised end to end over `confium-net-noise`
+   (`confium-it/tests/spdz_and_layer_noise_e2e.rs`).
    Remaining: n > 2 parties, the IKNP malicious-receiver consistency check,
    and replacing the default generator for all party counts.
 5. **DKG + audit** — the dealer-less VSS shares are wired into the

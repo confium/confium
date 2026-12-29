@@ -6,6 +6,8 @@
 
 pub mod mock;
 pub mod ot_preprocessing;
+pub mod spdz_and_layer;
 
 pub use mock::MockTcSigScheme;
 pub use ot_preprocessing::OtPreprocessing2pcScheme;
+pub use spdz_and_layer::SpdzAndLayerScheme;
