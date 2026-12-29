@@ -59,7 +59,7 @@ layer described below for the SHAKE parameter sets:
 Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor — the shared `confium_tc_core::boolean_mpc::ot`
 stack now provides Chou–Orlandi base OT, IKNP extension (with the ALSZ15
-malicious-receiver consistency check), COT/ROT,
+malicious-receiver consistency check, minimum κ extended OTs), COT/ROT,
 two-party semi-honest triple/daBit generation and OT-generated
 authenticated 64-lane triples and authenticated daBits for `SpdzContext` /
 `ZqContext` (`from_preprocessed_two_party`), with IKNP exercised over

@@ -274,8 +274,10 @@ Not implemented (deliberately out of scope for the research prototype):
    generation. **In progress**: `confium_tc_core::boolean_mpc::ot` now
    provides a real OT stack — Chou–Orlandi base OT (P-256), IKNP OT
    extension (κ = 128, serializable four-round messages with the ALSZ15
-   malicious-receiver consistency check over all column pairs, exercised
-   over the `confium-net-noise` transport), COT/ROT, two-party semi-honest
+   malicious-receiver consistency check over all column pairs — round-based
+   instances require at least κ extended OTs so the statistical `u`-column
+   distinctness check never rejects an honest receiver, shorter requests are
+   padded — exercised over the `confium-net-noise` transport), COT/ROT, two-party semi-honest
    64-lane Beaver triple and daBit generation, COT-based authenticated bits,
    and OT-based authenticated AND gates / 64-lane triples matching the
    `SpdzContext` degree-1 MAC layout — consumed through

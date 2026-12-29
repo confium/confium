@@ -42,8 +42,14 @@
 //! columns and rejects inconsistent `u` columns (with `u^α ≠ u^β`). Any
 //! inconsistency `r^α ≠ r^β` in the receiver's implicit choice vectors makes
 //! the checked hash equality fail; a receiver that forges the check hashes
-//! instead must guess the sender's secret bits. Authenticated (MAC-carrying)
-//! distributed triple generation builds on the same COT primitive.
+//! instead must guess the sender's secret bits. The `u^α ≠ u^β` check is
+//! statistical: an honest receiver's `u` columns collide with probability at
+//! most `C(κ,2)·2^{-m}`, so round-based IKNP instances require at least
+//! [`MIN_IKNP_OTS`] (`κ`) extended OTs (honest abort probability below
+//! `2^{-114}`); the in-process helpers pad shorter requests to that minimum
+//! and truncate their outputs to the requested length. Authenticated
+//! (MAC-carrying) distributed triple generation builds on the same COT
+//! primitive.
 
 use serde::{Deserialize, Serialize};
 use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
@@ -66,6 +72,16 @@ pub const SEED_BYTES: usize = KAPPA / 8;
 const POINT_BYTES: usize = 33;
 /// Output size of the IKNP consistency-check hash (128 bits).
 pub const CHECK_HASH_BYTES: usize = 16;
+/// Minimum number of extended OTs for one IKNP instance.
+///
+/// The ALSZ15 malicious-receiver consistency check rejects duplicate `u`
+/// columns (`u^α ≠ u^β`); for an honest receiver two `m`-bit columns collide
+/// with probability `2^{-m}`, so `m = κ` keeps the honest abort probability
+/// below `C(κ,2)·2^{-κ} < 2^{-114}` while any smaller `m` would make honest
+/// runs fail. The round-based API rejects `n_ots < MIN_IKNP_OTS`; the
+/// in-process helpers ([`extend_ot`], [`extend_ot_with_choices`]) pad short
+/// requests with random OTs and return only the requested prefix.
+pub const MIN_IKNP_OTS: usize = KAPPA;
 
 fn random_scalar() -> Scalar {
     Scalar::random(&mut UnwrapErr(getrandom::SysRng))
@@ -299,6 +315,11 @@ impl IkmpSender {
     ///
     /// Returns [`OtError::InvalidMessage`] for malformed input.
     pub fn start(n_ots: usize, l_bytes: usize, msg1: &IkmpMsg1) -> Result<(Self, IkmpMsg2)> {
+        if n_ots < MIN_IKNP_OTS {
+            return Err(OtError::InvalidMessage(
+                "IKNP requires at least MIN_IKNP_OTS extended OTs",
+            ));
+        }
         if msg1.a_pubs.len() != KAPPA {
             return Err(OtError::InvalidMessage(
                 "expected KAPPA base-OT commitments",
@@ -375,7 +396,9 @@ impl IkmpSender {
     /// receiver passes because `G(k_i^{s_i}) ⊕ u^i = G(k_i^{1−s_i}) ⊕ r`;
     /// any inconsistent implicit choice vector `r^α ≠ r^β` fails the second
     /// equality, and a receiver that forges the check hashes must guess the
-    /// sender's secret bits.
+    /// sender's secret bits. The duplicate-`u` check is statistical: an
+    /// honest receiver aborts with probability at most `C(κ,2)·2^{-m}`, which
+    /// is why instances are required to carry at least [`MIN_IKNP_OTS`] OTs.
     fn verify_consistency(&self, t_cols: &[Vec<u8>], msg3: &IkmpMsg3) -> Result<()> {
         let n_pairs = KAPPA * (KAPPA - 1) / 2;
         if msg3.consistency.len() != n_pairs * 4 * CHECK_HASH_BYTES {
@@ -482,6 +505,11 @@ impl IkmpReceiver {
         l_bytes: usize,
         choices: Vec<bool>,
     ) -> Result<(Self, IkmpMsg1)> {
+        if n_ots < MIN_IKNP_OTS {
+            return Err(OtError::InvalidMessage(
+                "IKNP requires at least MIN_IKNP_OTS extended OTs",
+            ));
+        }
         if choices.len() != n_ots {
             return Err(OtError::InvalidMessage("choice vector length mismatch"));
         }
@@ -635,8 +663,21 @@ pub fn extend_ot(
     pairs: &[(Vec<u8>, Vec<u8>)],
 ) -> Result<(OtSenderOutput, OtReceiverOutput)> {
     let n_ots = pairs.len();
-    let (receiver, msg1) = IkmpReceiver::start(n_ots, l_bytes)?;
-    let (sender, receiver) = extend_ot_inner(l_bytes, pairs, msg1, receiver)?;
+    let total = n_ots.max(MIN_IKNP_OTS);
+    let mut padded = Vec::with_capacity(total);
+    padded.extend_from_slice(pairs);
+    for _ in n_ots..total {
+        let mut m0 = vec![0u8; l_bytes];
+        let mut m1 = vec![0u8; l_bytes];
+        random_bytes(&mut m0)?;
+        random_bytes(&mut m1)?;
+        padded.push((m0, m1));
+    }
+    let (receiver, msg1) = IkmpReceiver::start(total, l_bytes)?;
+    let (mut sender, mut receiver) = extend_ot_inner(l_bytes, &padded, msg1, receiver)?;
+    sender.pairs.truncate(n_ots);
+    receiver.choices.truncate(n_ots);
+    receiver.messages.truncate(n_ots);
     Ok((sender, receiver))
 }
 
@@ -652,8 +693,29 @@ pub fn extend_ot_with_choices(
     choices: Vec<bool>,
 ) -> Result<(OtSenderOutput, OtReceiverOutput)> {
     let n_ots = pairs.len();
-    let (receiver, msg1) = IkmpReceiver::start_with_choices(n_ots, l_bytes, choices)?;
-    let (sender, receiver) = extend_ot_inner(l_bytes, pairs, msg1, receiver)?;
+    if choices.len() != n_ots {
+        return Err(OtError::InvalidMessage("choice vector length mismatch"));
+    }
+    let total = n_ots.max(MIN_IKNP_OTS);
+    let mut padded_pairs = Vec::with_capacity(total);
+    padded_pairs.extend_from_slice(pairs);
+    let mut padded_choices = Vec::with_capacity(total);
+    padded_choices.extend_from_slice(&choices);
+    for _ in n_ots..total {
+        let mut m0 = vec![0u8; l_bytes];
+        let mut m1 = vec![0u8; l_bytes];
+        random_bytes(&mut m0)?;
+        random_bytes(&mut m1)?;
+        padded_pairs.push((m0, m1));
+        let mut b = [0u8; 1];
+        random_bytes(&mut b)?;
+        padded_choices.push(b[0] & 1 == 1);
+    }
+    let (receiver, msg1) = IkmpReceiver::start_with_choices(total, l_bytes, padded_choices)?;
+    let (mut sender, mut receiver) = extend_ot_inner(l_bytes, &padded_pairs, msg1, receiver)?;
+    sender.pairs.truncate(n_ots);
+    receiver.choices.truncate(n_ots);
+    receiver.messages.truncate(n_ots);
     Ok((sender, receiver))
 }
 
@@ -1697,7 +1759,7 @@ mod tests {
 
     #[test]
     fn iknp_consistency_check_rejects_tampered_u_columns() {
-        let m = 24usize;
+        let m = MIN_IKNP_OTS;
         let l = 16usize;
         let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
         let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
@@ -1713,7 +1775,7 @@ mod tests {
 
     #[test]
     fn iknp_consistency_check_rejects_forged_hashes() {
-        let m = 24usize;
+        let m = MIN_IKNP_OTS;
         let l = 16usize;
         let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
         let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
@@ -1736,7 +1798,7 @@ mod tests {
 
     #[test]
     fn iknp_consistency_check_rejects_duplicate_u_columns() {
-        let m = 24usize;
+        let m = MIN_IKNP_OTS;
         let l = 16usize;
         let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
         let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
@@ -1751,7 +1813,7 @@ mod tests {
 
     #[test]
     fn iknp_consistency_check_rejects_malformed_blob_and_shape() {
-        let m = 8usize;
+        let m = MIN_IKNP_OTS;
         let l = 16usize;
         let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
         let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
@@ -1760,6 +1822,28 @@ mod tests {
         assert_eq!(msg3.consistency.len(), expected);
         msg3.consistency.pop();
         assert!(sender.handle_msg3(&msg3).is_err());
+    }
+
+    #[test]
+    fn iknp_round_api_rejects_instances_below_the_consistency_minimum() {
+        let l = 16usize;
+        let err = IkmpReceiver::start(MIN_IKNP_OTS - 1, l)
+            .err()
+            .expect("short IKNP instance must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+        let (_, msg1) = IkmpReceiver::start(MIN_IKNP_OTS, l).expect("receiver");
+        let err = IkmpSender::start(MIN_IKNP_OTS - 1, l, &msg1)
+            .err()
+            .expect("short IKNP sender instance must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+        let choices = vec![false; 4];
+        let pairs: Vec<(Vec<u8>, Vec<u8>)> = vec![(vec![1u8], vec![2u8]); 4];
+        assert!(extend_ot_with_choices(1, &pairs, vec![false; 3]).is_err());
+        // A short explicit-choice request is padded to MIN_IKNP_OTS and
+        // returns only the requested prefix.
+        let (_s, r) = extend_ot_with_choices(1, &pairs, choices).expect("padded choices");
+        assert_eq!(r.choices.len(), 4);
+        assert_eq!(r.messages.len(), 4);
     }
 
     #[test]

@@ -18,7 +18,8 @@
 //! - party 0 (receiver): packed choice bits `⌈m/8⌉ B ‖ x_j^{r_j}` per OT.
 //!
 //! Session `message` bytes optionally carry `n_ots: u32 LE ‖ l_bytes: u8`
-//! (defaults: 16 OTs of 8-byte messages).
+//! (defaults: 128 OTs of 8-byte messages — the IKNP consistency check
+//! requires at least `KAPPA` extended OTs, see `MIN_IKNP_OTS`).
 
 use crate::Result;
 use crate::boolean_mpc::ot::{IkmpMsg1, IkmpMsg2, IkmpMsg3, IkmpMsg4, IkmpReceiver, IkmpSender};
@@ -29,7 +30,7 @@ use crate::session::SessionParams;
 /// Canonical scheme name advertised through the registry.
 pub const SCHEME_NAME: &str = "OT-Preprocessing-2PC";
 
-const DEFAULT_N_OTS: usize = 16;
+const DEFAULT_N_OTS: usize = 128;
 const DEFAULT_L_BYTES: usize = 8;
 /// Framework rounds used by the protocol (IKNP rounds 1–4 plus result round).
 const ROUNDS: u8 = 5;
@@ -249,7 +250,7 @@ mod tests {
 
     #[test]
     fn ot_preprocessing_session_completes_and_matches() {
-        let n_ots = 12usize;
+        let n_ots = 128usize;
         let l_bytes = 8usize;
         let parties = PartyList::from_parties(vec![Party::inproc("p0"), Party::inproc("p1")]);
         let mut cfg = Vec::new();
