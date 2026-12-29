@@ -33,6 +33,10 @@ pub enum TcSchemeKind {
     /// Distributed key generation — parties produce a fresh shared
     /// secret and per-party shares.
     Dkg,
+    /// Distributed preprocessing / correlated-randomness setup (e.g. OT
+    /// extension material) that is not itself a key generation or
+    /// signing artifact.
+    Setup,
 }
 
 /// A registered threshold scheme.
