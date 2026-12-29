@@ -2392,6 +2392,7 @@ name = "confium-tc"
 version = "0.10.26"
 dependencies = [
  "confium-tc-core",
+ "getrandom 0.4.4",
  "hmac",
  "inventory",
  "jiff 1.1.1",

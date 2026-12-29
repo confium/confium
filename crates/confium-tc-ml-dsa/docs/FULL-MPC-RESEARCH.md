@@ -279,6 +279,9 @@ Not implemented (deliberately out of scope for the research prototype):
    OT-generated authenticated daBits valid in both MAC domains
    (`authenticated_dabits_two_party`, consumed through
    `ZqContext::from_preprocessed_two_party` / `SpdzContext`, two parties).
+   The IKNP exchange is also exposed as a registry-registered
+   `SessionImpl` setup scheme (`OT-Preprocessing-2PC`, 5 framework rounds,
+   serde JSON payloads) in `confium-tc`.
    Remaining: n > 2 parties, the IKNP malicious-receiver consistency check,
    and replacing the default generator for all party counts.
 5. **DKG + audit** — run key generation and `t1 = A·s1 + s2` derivation in
