@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ALSZ15 malicious-receiver consistency check in IKNP OT extension by @[object]
 - SpdzContext::generate_distributed_two_party (OT-generated triples as the named distributed constructor) by @[object]
 
+### Other
+
+- Release v0.10.28 by @[object]
+
+### Added
+
+- Combined two-party OT preprocessing bundle with shared MAC keys by @[object]
+- ALSZ15 malicious-receiver consistency check in IKNP OT extension by @[object]
+- SpdzContext::generate_distributed_two_party (OT-generated triples as the named distributed constructor) by @[object]
+
 ### Added
 
 - OT-Preprocessing-2PC session scheme over the registry round engine by @[object]

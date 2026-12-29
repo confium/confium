@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - SPDZ-AND-2PC session scheme over the registry round engine by @[object]
 
+### Other
+
+- Release v0.10.28 by @[object]
+
+### Added
+
+- SPDZ-AND-2PC session scheme over the registry round engine by @[object]
+
 ### Added
 
 - OT-Preprocessing-2PC session scheme over the registry round engine by @[object]

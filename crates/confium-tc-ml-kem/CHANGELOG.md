@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - SpdzContext::generate_distributed_two_party (OT-generated triples as the named distributed constructor) by @[object]
 
+### Other
+
+- Release v0.10.28 by @[object]
+
+### Added
+
+- SpdzContext::generate_distributed_two_party (OT-generated triples as the named distributed constructor) by @[object]
+
 ### Added
 
 - Identifiable abort via degree-1 Shamir/RS MAC sharing ([#663](https://github.com/confium/confium/pull/663)) by @[object]
