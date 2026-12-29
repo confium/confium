@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ALSZ15 malicious-receiver consistency check in IKNP OT extension by @[object]
+- SpdzContext::generate_distributed_two_party (OT-generated triples as the named distributed constructor) by @[object]
+
+### Added
+
 - Derive PK.root from seed shares in the SPDZ top-XMSS-tree layer by @[object]
 - OT-generated two-party authenticated daBits valid in both MAC domains by @[object]
 
