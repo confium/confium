@@ -108,6 +108,93 @@ pub enum DkgFinalizeOutcome {
     Aborted(Vec<DkgComplaint>),
 }
 
+/// One party's Shamir share of the dealer-less DKG aggregate secrets `s1`
+/// and `s2`, for the full-MPC (SPDZ) signing path.
+///
+/// Unlike [`TalusKeyShare`] (which zeroizes `s2`, never needed by TALUS),
+/// the full-MPC path needs both `s1` and `s2` Shamir shares so a qualifying
+/// subset can convert them to additive shares and derive `t0` inside the
+/// MPC ([`crate::mpc::keys_from_dealerless_dkg`]). Dropping this value
+/// zeroizes `s1` and `s2`.
+pub struct MpcDkgShare {
+    params: Params,
+    threshold: u32,
+    party_count: u32,
+    party_index: u16,
+    public_key: Vec<u8>,
+    s1: Vec<Poly>,
+    s2: Vec<Poly>,
+}
+
+impl MpcDkgShare {
+    /// 1-based Shamir party index.
+    #[must_use]
+    pub fn party_index(&self) -> u16 {
+        self.party_index
+    }
+
+    /// Threshold `T`.
+    #[must_use]
+    pub fn threshold(&self) -> u32 {
+        self.threshold
+    }
+
+    /// Total party count `N`.
+    #[must_use]
+    pub fn party_count(&self) -> u32 {
+        self.party_count
+    }
+
+    /// Standard FIPS 204 encoded public key.
+    #[must_use]
+    pub fn public_key(&self) -> &[u8] {
+        &self.public_key
+    }
+
+    /// Derived FIPS 204 parameters.
+    #[must_use]
+    pub fn params(&self) -> Params {
+        self.params
+    }
+
+    /// Shamir evaluation of the aggregate `s1` polynomial at this party.
+    #[must_use]
+    pub(crate) fn s1_share(&self) -> &[Poly] {
+        &self.s1
+    }
+
+    /// Shamir evaluation of the aggregate `s2` polynomial at this party.
+    #[must_use]
+    pub(crate) fn s2_share(&self) -> &[Poly] {
+        &self.s2
+    }
+}
+
+impl Drop for MpcDkgShare {
+    fn drop(&mut self) {
+        self.s1.zeroize();
+        self.s2.zeroize();
+    }
+}
+
+/// Outcome of [`MlDsaDealerlessDkgParty::round4_verify_and_finalize_mpc`].
+pub enum MpcDkgFinalizeOutcome {
+    /// Ceremony succeeded: the party holds its Shamir shares of the aggregate
+    /// `(s1, s2)` and the public key (no `t0` yet).
+    Complete(Box<MpcDkgShare>),
+    /// Ceremony aborted with identifiable complaints accusing Byzantine peers.
+    Aborted(Vec<DkgComplaint>),
+}
+
+enum Round4Aggregate {
+    Complete {
+        s1: Vec<Poly>,
+        s2: Vec<Poly>,
+        public_key: Vec<u8>,
+    },
+    Aborted(Vec<DkgComplaint>),
+}
+
 /// Round 1 broadcast: binding commitment to party `party_id`'s `rho` seed share.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Round1Commitment {
@@ -541,6 +628,56 @@ impl MlDsaDealerlessDkgParty {
         broadcasts: &[Round3Broadcast],
         received_shares: &[Round3Share],
     ) -> Result<DkgFinalizeOutcome> {
+        match self.round4_verify_aggregate(broadcasts, received_shares)? {
+            Round4Aggregate::Complete { s1, public_key, .. } => Ok(DkgFinalizeOutcome::Complete(
+                Box::new(TalusKeyShare::from_parts(
+                    self.params,
+                    self.threshold,
+                    self.party_count,
+                    self.party_id,
+                    public_key,
+                    s1,
+                )),
+            )),
+            Round4Aggregate::Aborted(complaints) => Ok(DkgFinalizeOutcome::Aborted(complaints)),
+        }
+    }
+
+    /// Round 4 for the full-MPC signing path: identical verification and
+    /// aggregation to [`Self::round4_verify_and_finalize`], but returns the
+    /// party's Shamir shares of the aggregate `(s1, s2)` (no `t0`: the
+    /// full-MPC key derivation [`crate::mpc::derive_t_from_s1_s2`] computes
+    /// additive `t0` shares inside the MPC).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::RosterConfig`] on skipped prior rounds or wrong counts.
+    pub fn round4_verify_and_finalize_mpc(
+        &self,
+        broadcasts: &[Round3Broadcast],
+        received_shares: &[Round3Share],
+    ) -> Result<MpcDkgFinalizeOutcome> {
+        match self.round4_verify_aggregate(broadcasts, received_shares)? {
+            Round4Aggregate::Complete { s1, s2, public_key } => {
+                Ok(MpcDkgFinalizeOutcome::Complete(Box::new(MpcDkgShare {
+                    params: self.params,
+                    threshold: self.threshold,
+                    party_count: self.party_count,
+                    party_index: self.party_id,
+                    public_key,
+                    s1,
+                    s2,
+                })))
+            }
+            Round4Aggregate::Aborted(complaints) => Ok(MpcDkgFinalizeOutcome::Aborted(complaints)),
+        }
+    }
+
+    fn round4_verify_aggregate(
+        &self,
+        broadcasts: &[Round3Broadcast],
+        received_shares: &[Round3Share],
+    ) -> Result<Round4Aggregate> {
         let rho_final = self
             .rho_final
             .ok_or(Error::RosterConfig("round3_deal must run before round4"))?;
@@ -608,14 +745,19 @@ impl MlDsaDealerlessDkgParty {
             }
         }
         if !complaints.is_empty() {
-            return Ok(DkgFinalizeOutcome::Aborted(complaints));
+            return Ok(Round4Aggregate::Aborted(complaints));
         }
 
-        // Aggregate s1_j = sum_i S1_i(j) and t_hat = sum_i C_{i, 0}.
+        // Aggregate s1_j = sum_i S1_i(j), s2_j = sum_i S2_i(j) and
+        // t_hat = sum_i C_{i, 0}.
         let mut s1_agg = vec![[0u32; N]; self.params.l];
+        let mut s2_agg = vec![[0u32; N]; self.params.k];
         let mut t_hat = vec![[0u32; N]; self.params.k];
         for (b, s) in sorted_b.iter().zip(sorted_s.iter()) {
             for (dst, poly) in s1_agg.iter_mut().zip(s.s1_share.iter()) {
+                *dst = poly_add(dst, poly);
+            }
+            for (dst, poly) in s2_agg.iter_mut().zip(s.s2_share.iter()) {
                 *dst = poly_add(dst, poly);
             }
             for (dst, poly) in t_hat.iter_mut().zip(b.feldman_commitments[0].iter()) {
@@ -635,23 +777,23 @@ impl MlDsaDealerlessDkgParty {
         pk.extend_from_slice(&encode_t1(&self.params, &t1_vec));
         debug_assert_eq!(pk.len(), self.params.public_key_bytes);
 
-        // Ensure canonical mod-Q reduction on s1_agg.
+        // Ensure canonical mod-Q reduction on s1_agg and s2_agg.
         for poly in &mut s1_agg {
             for c in poly.iter_mut() {
                 *c = add(*c, 0);
             }
         }
+        for poly in &mut s2_agg {
+            for c in poly.iter_mut() {
+                *c = add(*c, 0);
+            }
+        }
 
-        Ok(DkgFinalizeOutcome::Complete(Box::new(
-            TalusKeyShare::from_parts(
-                self.params,
-                self.threshold,
-                self.party_count,
-                self.party_id,
-                pk,
-                s1_agg,
-            ),
-        )))
+        Ok(Round4Aggregate::Complete {
+            s1: s1_agg,
+            s2: s2_agg,
+            public_key: pk,
+        })
     }
 }
 
@@ -699,6 +841,63 @@ pub fn run_dealerless_dkg_inprocess(
         match p.round4_verify_and_finalize(&broadcasts, &incoming)? {
             DkgFinalizeOutcome::Complete(share) => out.push(*share),
             DkgFinalizeOutcome::Aborted(_) => {
+                return Err(Error::MalformedShare("unexpected ML-DSA DKG round 4 abort"));
+            }
+        }
+    }
+    let pk = out[0].public_key().to_vec();
+    Ok((pk, out))
+}
+
+/// In-process driver running all 4 rounds of dealer-less ML-DSA DKG and
+/// returning full-MPC key material: `(public_key, mpc_dkg_shares)` where each
+/// share holds the party's Shamir shares of the aggregate `(s1, s2)`.
+///
+/// Convert a qualifying subset with [`crate::mpc::keys_from_dealerless_dkg`]
+/// to obtain additive [`crate::mpc::MpcKeyShare`]s (with the MPC-derived
+/// `t0` shares) ready for [`crate::mpc::sign_authenticated`].
+///
+/// # Errors
+///
+/// Propagates configuration, randomness, or unexpected verification failures.
+pub fn run_dealerless_mpc_dkg_inprocess(
+    params: Params,
+    threshold: u32,
+    party_count: u32,
+) -> Result<(Vec<u8>, Vec<MpcDkgShare>)> {
+    let n = usize::try_from(party_count).expect("roster validated");
+    let mut parties: Vec<MlDsaDealerlessDkgParty> = (1..=n)
+        .map(|i| MlDsaDealerlessDkgParty::new(params, i as u16, threshold, party_count))
+        .collect::<Result<_>>()?;
+    let r1: Vec<_> = parties
+        .iter()
+        .map(MlDsaDealerlessDkgParty::round1_commit)
+        .collect();
+    let r2: Vec<_> = parties
+        .iter_mut()
+        .map(|p| p.round2_reveal_rho(&r1))
+        .collect::<Result<_>>()?;
+
+    let mut broadcasts = Vec::with_capacity(n);
+    let mut all_shares = Vec::with_capacity(n);
+    for p in &mut parties {
+        match p.round3_deal(&r2)? {
+            DkgDealOutcome::Dealt { broadcast, shares } => {
+                broadcasts.push(broadcast);
+                all_shares.push(shares);
+            }
+            DkgDealOutcome::Aborted(_) => {
+                return Err(Error::MalformedShare("unexpected ML-DSA DKG round 3 abort"));
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(n);
+    for (recv_idx, p) in parties.iter().enumerate() {
+        let incoming: Vec<_> = all_shares.iter().map(|v| v[recv_idx].clone()).collect();
+        match p.round4_verify_and_finalize_mpc(&broadcasts, &incoming)? {
+            MpcDkgFinalizeOutcome::Complete(share) => out.push(*share),
+            MpcDkgFinalizeOutcome::Aborted(_) => {
                 return Err(Error::MalformedShare("unexpected ML-DSA DKG round 4 abort"));
             }
         }

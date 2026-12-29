@@ -13,7 +13,10 @@ use confium_tc::boolean_mpc::spdz::SpdzContext;
 use confium_tc::boolean_mpc::zq_spdz::ZqContext;
 use ml_dsa::MlDsaParams;
 
+use crate::dkg_dealerless::MpcDkgShare;
 use crate::error::{Error, Result};
+use crate::hash::shake256_64;
+use crate::lagrange::lagrange_coefficients;
 use crate::mpc::arith::{a2b_polys_auth, authenticate_key_polyvec, b2a_polys_auth};
 use crate::mpc::backend::BooleanBackend;
 use crate::mpc::circuit::{
@@ -22,7 +25,7 @@ use crate::mpc::circuit::{
 use crate::mpc::decompose::open_polys;
 use crate::mpc::signer::MpcKeyShare;
 use crate::params::Params;
-use crate::poly::{Poly, Q};
+use crate::poly::{N, Poly, Q, poly_mul_scalar};
 use crate::sampling::expand_a;
 use crate::talus::mul_matrix_vec;
 
@@ -154,6 +157,111 @@ pub fn derive_t_from_s1_s2<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<FullM
     })
 }
 
+/// Convert a qualifying subset of dealer-less DKG shares
+/// ([`MpcDkgShare`]) into full-MPC key shares: scale the Shamir `(s1, s2)`
+/// shares by the Lagrange coefficients of the subset, run
+/// [`derive_t_from_s1_s2`] to open **only** `t1` (checked against the DKG
+/// public key) and obtain additive `t0` shares, and return
+/// [`MpcKeyShare`]s ready for [`crate::mpc::sign_authenticated`].
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] on an empty set, [`Error::BelowThreshold`]
+/// when fewer than `T` shares are supplied, parameter/threshold/party-count
+/// mismatch errors if the shares disagree, or [`Error::MalformedShare`] on
+/// mixed public keys, duplicate indices, or a derived `t1` that does not
+/// match the DKG public key.
+pub fn keys_from_dealerless_dkg<P: MlDsaParams>(
+    shares: &[&MpcDkgShare],
+) -> Result<Vec<MpcKeyShare>> {
+    let params = Params::of::<P>();
+    let first = shares
+        .first()
+        .ok_or(Error::RosterConfig("at least one DKG share is required"))?;
+    let threshold = first.threshold();
+    if shares.len() < usize::try_from(threshold).expect("threshold fits usize") {
+        return Err(Error::BelowThreshold {
+            have: shares.len(),
+            need: threshold,
+        });
+    }
+    for share in shares {
+        if share.params() != params {
+            return Err(Error::ShareParameterMismatch {
+                found: share.params().tag,
+                expected: params.tag,
+            });
+        }
+        if share.threshold() != threshold {
+            return Err(Error::ShareThresholdMismatch {
+                share_threshold: share.threshold(),
+                session_threshold: threshold,
+            });
+        }
+        if share.party_count() != first.party_count() {
+            return Err(Error::SharePartyCountMismatch {
+                share_party_count: share.party_count(),
+                session_party_count: first.party_count(),
+            });
+        }
+        if share.public_key() != first.public_key() {
+            return Err(Error::MalformedShare(
+                "shares belong to different public keys",
+            ));
+        }
+    }
+    for (i, a) in shares.iter().enumerate() {
+        for b in shares.iter().skip(i + 1) {
+            if a.party_index() == b.party_index() {
+                return Err(Error::MalformedMessage("duplicate party index"));
+            }
+        }
+    }
+
+    let xs: Vec<u16> = shares.iter().map(|s| s.party_index()).collect();
+    let lambdas = lagrange_coefficients(&xs);
+    let tr = shake256_64(&[first.public_key()]);
+    let zero_t0 = vec![[0u32; N]; params.k];
+    let mut keys: Vec<MpcKeyShare> = shares
+        .iter()
+        .zip(&lambdas)
+        .map(|(share, &lambda)| {
+            let s1: Vec<Poly> = share
+                .s1_share()
+                .iter()
+                .map(|p| poly_mul_scalar(p, lambda))
+                .collect();
+            let s2: Vec<Poly> = share
+                .s2_share()
+                .iter()
+                .map(|p| poly_mul_scalar(p, lambda))
+                .collect();
+            MpcKeyShare::from_additive_parts(
+                params,
+                threshold,
+                share.party_index(),
+                first.public_key().to_vec(),
+                tr,
+                s1,
+                s2,
+                zero_t0.clone(),
+            )
+        })
+        .collect();
+
+    let derived = derive_t_from_s1_s2::<P>(&keys)?;
+    let want_t1 = crate::encode::encode_t1(&params, &derived.t1);
+    if want_t1.as_slice() != &first.public_key()[32..] {
+        return Err(Error::MalformedShare(
+            "derived t1 does not match the DKG public key",
+        ));
+    }
+    for (key, t0) in keys.iter_mut().zip(derived.t0_shares) {
+        key.set_t0(t0);
+    }
+    Ok(keys)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +308,31 @@ mod tests {
             got, want,
             "derived t0 shares must reconstruct to the dealer t0"
         );
+    }
+
+    #[test]
+    fn dealerless_vss_dkg_shares_derive_full_mpc_keys_and_sign() {
+        let params = Params::of::<MlDsa44>();
+        let (pk, shares) = crate::dkg_dealerless::run_dealerless_mpc_dkg_inprocess(params, 2, 3)
+            .expect("dealerless dkg");
+        // A qualifying 2-of-3 subset (parties 1 and 3) converts to full-MPC
+        // key shares: Shamir (s1, s2) scaled to additive shares, t0 derived
+        // inside the MPC, t1 checked against the DKG public key.
+        let subset: Vec<&crate::dkg_dealerless::MpcDkgShare> = vec![&shares[0], &shares[2]];
+        let keys = keys_from_dealerless_dkg::<MlDsa44>(&subset).expect("keys");
+        assert_eq!(keys[0].public_key(), pk.as_slice());
+
+        let msg = b"dealerless VSS shares into full-MPC ML-DSA signing";
+        let sig = crate::mpc::sign_authenticated::<MlDsa44>(&keys, msg, &[]).expect("sign");
+
+        // Verified by the unmodified FIPS 204 `ml_dsa` verifier.
+        let enc_vk =
+            ml_dsa::EncodedVerifyingKey::<MlDsa44>::try_from(pk.as_slice()).expect("vk encoding");
+        let vk = ml_dsa::VerifyingKey::<MlDsa44>::decode(&enc_vk);
+        let enc_sig = ml_dsa::EncodedSignature::<MlDsa44>::try_from(sig.signature.as_slice())
+            .expect("sig encoding");
+        let signature = ml_dsa::Signature::<MlDsa44>::decode(&enc_sig).expect("sig decode");
+        assert!(vk.verify_with_context(msg, &[], &signature));
+        assert!(!vk.verify_with_context(b"tampered", &[], &signature));
     }
 }

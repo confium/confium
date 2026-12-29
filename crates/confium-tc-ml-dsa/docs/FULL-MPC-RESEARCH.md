@@ -230,14 +230,18 @@ Not implemented (deliberately out of scope for the research prototype):
 3. **Distributed preprocessing.** `daBits` and triples are OS-random in
    the simulator; a deployed protocol needs OT-extension-based generation
    and a correlated-randomness check.
-4. **Distributed key generation (core derivation done).** Key material still
-   comes from the trusted dealer (`dealer_keygen` / `dkg_dealerless`), but
-   `mpc::dkg::derive_t_from_s1_s2` now evaluates `t = A·s1 + s2` inside the
+4. **Distributed key generation (dealer-less VSS wired in).**
+   `mpc::dkg::derive_t_from_s1_s2` evaluates `t = A·s1 + s2` inside the
    full-MPC pipeline: authenticated `Z_q` shares → `A2B` → bit-sliced FIPS 204
    `Power2Round` → opens **only** `t1` (matches the public key) and returns
    additive shares of `t0` via the authenticated daBit B2A conversion.
-   Remaining: wire the dealer-less VSS shares (without per-party `t_i`
-   commitments) into this derivation, and the SLH-DSA `PK.root` analogue.
+   The dealer-less Feldman VSS ceremony now feeds the full-MPC path:
+   `dkg_dealerless::run_dealerless_mpc_dkg_inprocess` returns Shamir
+   `(s1, s2)` shares (`MpcDkgShare`), and `mpc::keys_from_dealerless_dkg`
+   scales a qualifying subset by its Lagrange coefficients, runs the MPC
+   derivation for `t0`, checks the opened `t1` against the DKG public key,
+   and returns `MpcKeyShare`s ready for `mpc::sign_authenticated`.
+   The SLH-DSA `PK.root` analogue is `mpc_spdz_prf::spdz_pk_root`.
 5. **Formal proof and constant time.** No UC/simulation proof; the
    circuits branch on public lengths only, but the simulator is not
    constant-time or hardened.
@@ -286,9 +290,12 @@ Not implemented (deliberately out of scope for the research prototype):
    trusted mode for tests and multi-party runs).
    Remaining: n > 2 parties, the IKNP malicious-receiver consistency check,
    and replacing the default generator for all party counts.
-5. **DKG + audit** — run key generation and `t1 = A·s1 + s2` derivation in
-   the same MPC; external review before any production claim (see the RNP
-   scope statement in SECURITY.md).
+5. **DKG + audit** — the dealer-less VSS shares are wired into the
+   `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
+   full-MPC signing path runs without a trusted dealer; remaining: run the
+   Feldman VSS commitment verification and `rho` sampling inside the same
+   MPC, and external review before any production claim (see the RNP scope
+   statement in SECURITY.md).
 
 ## 8. Relationship to the other threshold ML-DSA modes in this crate
 

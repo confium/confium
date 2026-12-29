@@ -190,6 +190,37 @@ impl MpcKeyShare {
         Ok(out)
     }
 
+    /// Build an additive key share from already-additive share material
+    /// (the dealer-less DKG wiring scales Shamir shares to additive shares
+    /// and fills `t0` from the MPC key derivation).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_additive_parts(
+        params: Params,
+        threshold: u32,
+        party_index: u16,
+        public_key: Vec<u8>,
+        tr: [u8; 64],
+        s1: Vec<Poly>,
+        s2: Vec<Poly>,
+        t0: Vec<Poly>,
+    ) -> Self {
+        Self {
+            params,
+            threshold,
+            party_index,
+            public_key,
+            tr,
+            s1,
+            s2,
+            t0,
+        }
+    }
+
+    /// Replace the additive `t0` share (filled by the full-MPC key derivation).
+    pub(crate) fn set_t0(&mut self, t0: Vec<Poly>) {
+        self.t0 = t0;
+    }
+
     /// 1-based Shamir party index this share came from.
     #[must_use]
     pub fn party_index(&self) -> u16 {
