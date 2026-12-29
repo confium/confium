@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Consume OT-generated daBits in the arithmetic layer by @[object]
+
+### Fixed
+
+- Require KAPPA OTs for the IKNP consistency check by @[object]
+
+### Added
+
 - Combined two-party OT preprocessing bundle with shared MAC keys by @[object]
 - ALSZ15 malicious-receiver consistency check in IKNP OT extension by @[object]
 - SPDZ-AND-2PC session scheme over the registry round engine by @[object]
