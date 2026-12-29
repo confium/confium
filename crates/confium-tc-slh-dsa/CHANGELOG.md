@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Derive PK.root from seed shares in the SPDZ top-XMSS-tree layer by @[object]
+- OT-generated two-party authenticated daBits valid in both MAC domains by @[object]
+
+### Added
+
 - OT-generated authenticated 2-party triples and SpdzContext::from_preprocessed_two_party by @[object]
 - OT stack — base OT, IKNP extension, COT and OT-based preprocessed randomness ([#663](https://github.com/confium/confium/pull/663)) by @[object]
 - Identifiable abort via degree-1 Shamir/RS MAC sharing ([#663](https://github.com/confium/confium/pull/663)) by @[object]
