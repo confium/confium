@@ -1,0 +1,108 @@
+# Cross-compile smoke test for OpenHarmony (aarch64-unknown-linux-ohos).
+#
+# No test execution: OHOS binaries cannot run on Linux CI runners without
+# QEMU, which is out of scope. The check is "did the release CLI link
+# cleanly against the OHOS sysroot with the pinned LLVM toolchain, and
+# does `file` confirm the expected target architecture?"
+#
+# Optional lane (nightly + workflow_dispatch + PRs touching the build
+# surface) until the cross-compile is proven; modelled on rnp's
+# .github/workflows/ohos.yml. See issue #701.
+
+name: OpenHarmony
+
+on:
+  schedule:
+    - cron: "53 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/confium-cli/**"
+      - ".github/workflows/ohos.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # OpenHarmony SDK release mirrored by openharmony-rs/ohos-sdk. The Huawei
+  # CDN (repo.huaweicloud.com) 403s outside China; the action downloads the
+  # GitHub release mirror and verifies its sha256 (combined archive sha256
+  # 130a438cbcddd46a2a5b09ee9925339cddf4cca99223329b860f96a5c72f338f).
+  OHOS_SDK_VERSION: "7.0"
+  # LLVM 21.1.8 toolchain built from source by
+  # openharmony-rs/ohos-llvm-toolchains. The older 19.1.4 preview's lld
+  # needs libxml2.so.2, which ubuntu-latest no longer ships.
+  OHOS_LLVM_TAG: "toolchain-21.1.8-7fda98"
+  OHOS_LLVM_ASSET: "clang_linux-x86_64-7fda98-20260917.tar.gz"
+  OHOS_LLVM_SHA256: "e7f8f1f799286234b377d5cb06f97fd115f9d497e326f63060311cf2c30d0fbf"
+
+jobs:
+  aarch64-ohos-smoke:
+    name: aarch64-linux-ohos cross-compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ohos
+          cache-on-failure: true
+
+      - name: Set up OHOS SDK (native component)
+        uses: openharmony-rs/setup-ohos-sdk@eb82b94ef522b07269679195c2512f22e922ef3b # v1.0.0
+        with:
+          version: ${{ env.OHOS_SDK_VERSION }}
+          components: "native"
+
+      - name: Download and verify the OHOS LLVM toolchain
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/clang.tar.gz" \
+            "https://github.com/openharmony-rs/ohos-llvm-toolchains/releases/download/${OHOS_LLVM_TAG}/${OHOS_LLVM_ASSET}"
+          echo "${OHOS_LLVM_SHA256}  $RUNNER_TEMP/clang.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/ohos-llvm"
+          tar -xzf "$RUNNER_TEMP/clang.tar.gz" -C "$HOME/ohos-llvm" --strip-components=1
+          "$HOME/ohos-llvm/bin/clang" --version
+
+      - name: Configure OHOS linker and sysroot
+        run: |
+          SYSROOT="${OHOS_SDK_NATIVE}/sysroot"
+          test -d "$SYSROOT/usr/lib/aarch64-linux-ohos"
+          printf '#!/bin/sh\nexec "%s" --target=aarch64-linux-ohos --sysroot="%s" -fuse-ld=lld "$@"\n' \
+            "$HOME/ohos-llvm/bin/clang" "$SYSROOT" > "$HOME/ohos-llvm/bin/ohos-clang"
+          chmod +x "$HOME/ohos-llvm/bin/ohos-clang"
+          {
+            echo "OHOS_SYSROOT=$SYSROOT"
+            echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER=$HOME/ohos-llvm/bin/ohos-clang"
+            echo "CC_aarch64_unknown_linux_ohos=$HOME/ohos-llvm/bin/ohos-clang"
+            echo "AR_aarch64_unknown_linux_ohos=$HOME/ohos-llvm/bin/llvm-ar"
+          } >> "$GITHUB_ENV"
+
+      - name: Build confium CLI for aarch64-unknown-linux-ohos
+        run: cargo build --release --locked --target aarch64-unknown-linux-ohos -p confium-cli
+
+      - name: Verify binary architecture
+        run: |
+          file target/aarch64-unknown-linux-ohos/release/confium
+          file target/aarch64-unknown-linux-ohos/release/confium | grep -q 'ELF 64-bit LSB.*aarch64'
+
+      - name: Upload confium artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: confium-aarch64-linux-ohos
+          path: target/aarch64-unknown-linux-ohos/release/confium
+          retention-days: 14
