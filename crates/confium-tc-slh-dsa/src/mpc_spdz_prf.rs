@@ -61,6 +61,7 @@ impl From<BooleanMpcError> for Error {
             BooleanMpcError::Randomness(msg) => Error::Randomness(msg),
             BooleanMpcError::MacCheckFailed { parties }
             | BooleanMpcError::ZqMacCheckFailed { parties } => Error::MacCheckFailed { parties },
+            BooleanMpcError::Ot(_) => Error::MalformedShare("OT preprocessing failed"),
         }
     }
 }

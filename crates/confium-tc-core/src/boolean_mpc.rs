@@ -71,6 +71,9 @@ pub enum BooleanMpcError {
         /// Offending party indices, ascending.
         parties: Vec<usize>,
     },
+    /// An OT-layer error surfaced during distributed preprocessing.
+    #[error("OT preprocessing error: {0}")]
+    Ot(String),
 }
 
 pub mod ot;
