@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OT-Preprocessing-2PC session scheme over the registry round engine by @[object]
 - OT-generated two-party authenticated daBits valid in both MAC domains by @[object]
 
+### Other
+
+- Release v0.10.27 by @[object]
+
+### Added
+
+- OT-Preprocessing-2PC session scheme over the registry round engine by @[object]
+- OT-generated two-party authenticated daBits valid in both MAC domains by @[object]
+
 ### Added
 
 - OT-generated authenticated 2-party triples and SpdzContext::from_preprocessed_two_party by @[object]
