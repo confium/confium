@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Combined two-party OT preprocessing bundle with shared MAC keys by @[object]
+- ALSZ15 malicious-receiver consistency check in IKNP OT extension by @[object]
+- SPDZ-AND-2PC session scheme over the registry round engine by @[object]
+- Wire dealer-less VSS shares into the full-MPC key derivation by @[object]
+- SpdzContext::generate_distributed_two_party (OT-generated triples as the named distributed constructor) by @[object]
+
+### Added
+
 - OT-Preprocessing-2PC session scheme over the registry round engine by @[object]
 - Full-MPC key derivation t = A*s1 + s2 with Power2Round and B2A by @[object]
 - OT-generated two-party authenticated daBits valid in both MAC domains by @[object]

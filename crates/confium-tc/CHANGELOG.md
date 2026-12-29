@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- SPDZ-AND-2PC session scheme over the registry round engine by @[object]
+
+### Added
+
 - OT-Preprocessing-2PC session scheme over the registry round engine by @[object]
 
 ### Other
