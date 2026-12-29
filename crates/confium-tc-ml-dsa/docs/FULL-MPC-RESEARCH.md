@@ -288,7 +288,12 @@ Not implemented (deliberately out of scope for the research prototype):
    one shared Boolean [`AuthKey`] and `Z_q` key pair — 64-lane triples,
    daBits in both domains, and the matching `SpdzContext` / `ZqContext`
    alpha shares (`spdz_context()` / `zq_context()`), i.e. one consistent
-   distributed-preprocessing run instead of per-primitive fresh keys.
+   distributed-preprocessing run instead of per-primitive fresh keys. The
+   arithmetic layer consumes OT-generated daBits through
+   `AuthDaBitSource::Ot` (the `fresh_auth_dabits` seam, covered by an
+   A2B/B2A round-trip test over the bundle's daBits); the workspace dev
+   profile builds the P-256 base-OT crates with `opt-level = 3` so the OT
+   tests run in seconds.
    The IKNP exchange is also exposed as a registry-registered
    `SessionImpl` setup scheme (`OT-Preprocessing-2PC`, 5 framework rounds,
    serde JSON payloads) in `confium-tc`. `SpdzContext::generate_distributed_two_party`

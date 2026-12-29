@@ -17,7 +17,9 @@ use crate::dkg_dealerless::MpcDkgShare;
 use crate::error::{Error, Result};
 use crate::hash::shake256_64;
 use crate::lagrange::lagrange_coefficients;
-use crate::mpc::arith::{a2b_polys_auth, authenticate_key_polyvec, b2a_polys_auth};
+use crate::mpc::arith::{
+    AuthDaBitSource, a2b_polys_auth, authenticate_key_polyvec, b2a_polys_auth,
+};
 use crate::mpc::backend::BooleanBackend;
 use crate::mpc::circuit::{
     Q_BITS, SlicedBits, const_sliced, mpc_add, mpc_add_const, mpc_lt, mpc_mux, not, zero_sliced,
@@ -129,6 +131,7 @@ pub fn derive_t_from_s1_s2<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<FullM
     let mut pool = SpdzContext::generate(n, 0)?;
     let mut zq = ZqContext::generate(n, Q)?;
     let mut dabits = 0usize;
+    let mut dab_source = AuthDaBitSource::Trusted;
 
     let s1_slices: Vec<&[Poly]> = keys.iter().map(|k| k.s1_additive()).collect();
     let s2_slices: Vec<&[Poly]> = keys.iter().map(|k| k.s2_additive()).collect();
@@ -138,7 +141,7 @@ pub fn derive_t_from_s1_s2<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<FullM
         .map_polyvec(|polys| mul_matrix_vec(&a_hat, polys))
         .add(&s2_auth);
 
-    let t_chunks = a2b_polys_auth(&t_auth, &mut pool, &mut zq, &mut dabits)?;
+    let t_chunks = a2b_polys_auth(&t_auth, &mut pool, &mut zq, &mut dabits, &mut dab_source)?;
     let mut t1_chunks = Vec::with_capacity(t_chunks.len());
     let mut r0_chunks = Vec::with_capacity(t_chunks.len());
     for chunk in &t_chunks {
@@ -148,7 +151,14 @@ pub fn derive_t_from_s1_s2<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<FullM
     }
     let t1 = open_polys(&t1_chunks, POWER2ROUND_T1_BITS, params.k, &mut pool);
     pool.verify_opens()?;
-    let t0_auth = b2a_polys_auth(&r0_chunks, params.k, &mut pool, &mut zq, &mut dabits)?;
+    let t0_auth = b2a_polys_auth(
+        &r0_chunks,
+        params.k,
+        &mut pool,
+        &mut zq,
+        &mut dabits,
+        &mut dab_source,
+    )?;
 
     Ok(FullMpcKeyDerivation {
         t1,

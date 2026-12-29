@@ -50,7 +50,8 @@ use crate::error::{Error, Result};
 use crate::hash::{shake256, shake256_64};
 use crate::lagrange::lagrange_coefficients;
 use crate::mpc::arith::{
-    a2b_polys_auth, authenticate_key_polyvec, open_auth_polyvec, sample_mask_shares_auth,
+    AuthDaBitSource, a2b_polys_auth, authenticate_key_polyvec, open_auth_polyvec,
+    sample_mask_shares_auth,
 };
 use crate::mpc::backend::BooleanBackend;
 use crate::mpc::beaver::{DaBitPool, LaneBeaverPool};
@@ -495,6 +496,7 @@ fn sign_authenticated_with_faults<P: MlDsaParams>(
     let mut attempts = 0u32;
     let mut triples = 0usize;
     let mut dabits = 0usize;
+    let mut dab_source = AuthDaBitSource::Trusted;
     loop {
         attempts += 1;
         if attempts > MAX_SIGN_ATTEMPTS {
@@ -520,13 +522,13 @@ fn sign_authenticated_with_faults<P: MlDsaParams>(
         let t0_auth = authenticate_key_polyvec(&zq, &t0_polys)?;
 
         // Distributed exact mask, authenticated over Z_q.
-        let y_auth = sample_mask_shares_auth(&params, &pool, &zq, &mut dabits)?;
+        let y_auth = sample_mask_shares_auth(&params, &pool, &zq, &mut dabits, &mut dab_source)?;
 
         // w = A·y (Z_q-linear map on the shares and the MAC shares).
         let w_auth = y_auth.map_polyvec(|polys| mul_matrix_vec(&a_hat, polys));
 
         // w1 = HighBits(w), opened; the LowBits(w) shares are discarded.
-        let w_chunks = a2b_polys_auth(&w_auth, &mut pool, &mut zq, &mut dabits)?;
+        let w_chunks = a2b_polys_auth(&w_auth, &mut pool, &mut zq, &mut dabits, &mut dab_source)?;
         let mut w1_chunks = Vec::with_capacity(w_chunks.len());
         for chunk in &w_chunks {
             let (r1, _r0) = decompose_64(chunk, &params, &mut pool)?;
@@ -549,8 +551,8 @@ fn sign_authenticated_with_faults<P: MlDsaParams>(
         let u_auth = r_auth.add(&t0_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
 
         // r0 norm check and hint bits in MPC.
-        let r_chunks = a2b_polys_auth(&r_auth, &mut pool, &mut zq, &mut dabits)?;
-        let u_chunks = a2b_polys_auth(&u_auth, &mut pool, &mut zq, &mut dabits)?;
+        let r_chunks = a2b_polys_auth(&r_auth, &mut pool, &mut zq, &mut dabits, &mut dab_source)?;
+        let u_chunks = a2b_polys_auth(&u_auth, &mut pool, &mut zq, &mut dabits, &mut dab_source)?;
         let mut r0_ok = Vec::with_capacity(r_chunks.len());
         let mut hint_planes = Vec::with_capacity(r_chunks.len());
         for (rc, uc) in r_chunks.iter().zip(&u_chunks) {
@@ -563,7 +565,7 @@ fn sign_authenticated_with_faults<P: MlDsaParams>(
         drop(u_chunks);
 
         // z norm check in MPC.
-        let z_chunks = a2b_polys_auth(&z_auth, &mut pool, &mut zq, &mut dabits)?;
+        let z_chunks = a2b_polys_auth(&z_auth, &mut pool, &mut zq, &mut dabits, &mut dab_source)?;
         let mut z_ok = Vec::with_capacity(z_chunks.len());
         for zc in &z_chunks {
             z_ok.push(norm_bound_64(zc, params.gamma1_minus_beta, &mut pool)?);
