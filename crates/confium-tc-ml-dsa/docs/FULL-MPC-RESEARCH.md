@@ -284,6 +284,11 @@ Not implemented (deliberately out of scope for the research prototype):
    OT-generated authenticated daBits valid in both MAC domains
    (`authenticated_dabits_two_party`, consumed through
    `ZqContext::from_preprocessed_two_party` / `SpdzContext`, two parties).
+   `ot::preprocess_two_party` produces the complete two-party bundle under
+   one shared Boolean [`AuthKey`] and `Z_q` key pair — 64-lane triples,
+   daBits in both domains, and the matching `SpdzContext` / `ZqContext`
+   alpha shares (`spdz_context()` / `zq_context()`), i.e. one consistent
+   distributed-preprocessing run instead of per-primitive fresh keys.
    The IKNP exchange is also exposed as a registry-registered
    `SessionImpl` setup scheme (`OT-Preprocessing-2PC`, 5 framework rounds,
    serde JSON payloads) in `confium-tc`. `SpdzContext::generate_distributed_two_party`
