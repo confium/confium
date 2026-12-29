@@ -38,5 +38,5 @@ mod decompose;
 mod dkg;
 mod signer;
 
-pub use dkg::{FullMpcKeyDerivation, derive_t_from_s1_s2};
+pub use dkg::{FullMpcKeyDerivation, derive_t_from_s1_s2, keys_from_dealerless_dkg};
 pub use signer::{MpcKeyShare, MpcSignature, sign, sign_authenticated};
