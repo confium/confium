@@ -273,8 +273,9 @@ Not implemented (deliberately out of scope for the research prototype):
    generation; offline phase can be shared with TALUS presignature
    generation. **In progress**: `confium_tc_core::boolean_mpc::ot` now
    provides a real OT stack — Chou–Orlandi base OT (P-256), IKNP OT
-   extension (κ = 128, serializable four-round messages, exercised over
-   the `confium-net-noise` transport), COT/ROT, two-party semi-honest
+   extension (κ = 128, serializable four-round messages with the ALSZ15
+   malicious-receiver consistency check over all column pairs, exercised
+   over the `confium-net-noise` transport), COT/ROT, two-party semi-honest
    64-lane Beaver triple and daBit generation, COT-based authenticated bits,
    and OT-based authenticated AND gates / 64-lane triples matching the
    `SpdzContext` degree-1 MAC layout — consumed through
@@ -295,8 +296,8 @@ Not implemented (deliberately out of scope for the research prototype):
    batch MAC contribution checked by the degree-1 relation
    `σ₁ = 2·σ₀` — and is exercised end to end over `confium-net-noise`
    (`confium-it/tests/spdz_and_layer_noise_e2e.rs`).
-   Remaining: n > 2 parties, the IKNP malicious-receiver consistency check,
-   and replacing the default generator for all party counts.
+   Remaining: n > 2 parties and replacing the default generator for all
+   party counts.
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
    full-MPC signing path runs without a trusted dealer; remaining: run the
