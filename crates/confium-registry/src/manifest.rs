@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     // Real registry fixtures — these mirror what's actually served
-    // at registry.confium.org and catch wire-format drift that
+    // at www.confium.org/registry/ and catch wire-format drift that
     // inline-only test fixtures would miss.
     const MASTER_FIXTURE: &str = include_str!("../../../sites/registry/index.toml");
     const PLUGIN_FIXTURE: &str = include_str!("../../../sites/registry/plugins/botan/index.toml");

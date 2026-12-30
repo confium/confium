@@ -199,17 +199,18 @@ Don't choose pure edge when:
 | Cloudflare Workers scaffold | ✅ `crates/confium-log-edge/` |
 | Activation-delay policy docs | ✅ |
 | Production deployment to log.confium.org | ⏳ owner DNS + Cloudflare credentials required — runbook below |
-| Registry deployment | ✅ live at `www.confium.org/registry/` (`confium/registry`, GitHub Pages); `registry.confium.org` custom domain ⏳ owner DNS record required |
+| Registry deployment | ✅ live at `www.confium.org/registry/` (`confium/registry`, GitHub Pages) |
 | Migration from Tier 1 (SQLite) to Tier 4 (edge) | ⏳ in progress |
 
 ## Production deployment and owner action list
 
 The code side is complete: the Worker (`crates/confium-log-edge/`), its D1
 schema (`schema.sql`) and the static plugin registry (`sites/registry/`).
-Two owner-only resources remain: the `confium.org` DNS zone is delegated to
-GoDaddy (`ns71.domaincontrol.com` / `ns72.domaincontrol.com`) and is not in
-the accessible Cloudflare account, and no Cloudflare API credentials are
-available to the repository.
+The plugin registry is already live at `www.confium.org/registry/` (step 2).
+For the log, one owner-only resource remains: the `confium.org` DNS zone is
+delegated to GoDaddy (`ns71.domaincontrol.com` / `ns72.domaincontrol.com`)
+and is not in the accessible Cloudflare account, and no Cloudflare API
+credentials are available to the repository.
 
 ### 1. log.confium.org — Cloudflare Workers + D1 + KV
 
@@ -220,7 +221,7 @@ nameservers at GoDaddy:
 1. Cloudflare dashboard → **Add a site** → `confium.org`. Cloudflare assigns
    two nameservers.
 2. In the Cloudflare DNS for `confium.org`, recreate the existing GitHub
-   Pages records (plus the registry record from step 2 below):
+   Pages records:
 
 ```text
 A      @        185.199.108.153
@@ -228,7 +229,6 @@ A      @        185.199.109.153
 A      @        185.199.110.153
 A      @        185.199.111.153
 CNAME  www      confium.github.io
-CNAME  registry confium.github.io
 ```
 
 3. At GoDaddy (`confium.org` → Nameservers → Change), replace
@@ -253,7 +253,7 @@ npx wrangler deploy --env production      # binds the log.confium.org/* route
 Worker on `*.workers.dev` instead. Verify with
 `curl -s https://log.confium.org/v1/health`.
 
-### 2. registry.confium.org — GitHub Pages
+### 2. registry — already live, no owner action
 
 The registry is a Jekyll static site published from its own repository,
 [`confium/registry`](https://github.com/confium/registry), with the Pages
@@ -263,19 +263,12 @@ Actions). The `confium/confium` Pages site already serves the RustDoc site
 at `www.confium.org/confium/`, so the registry is not part of that Pages
 site.
 
-The site is live at `https://www.confium.org/registry/` (the
-`confium.github.io/registry/` URL redirects there). Only the custom domain
-remains an owner action:
-
-```sh
-# 1. Add the DNS record (GoDaddy or Cloudflare):
-#      CNAME  registry  confium.github.io
-# 2. After DNS resolves, set the Pages custom domain and add the CNAME file:
-gh api -X PUT repos/confium/registry/pages -f cname=registry.confium.org
-#    then commit a root CNAME file containing: registry.confium.org
-```
-
-Verify with `curl -sI https://registry.confium.org/`.
+It is served as a project site under the organization's GitHub Pages custom
+domain: GitHub Pages redirects `confium.github.io` (and
+`confium.github.io/registry/`) to `www.confium.org`, so the registry is
+live at `https://www.confium.org/registry/` with no additional DNS record
+or custom-domain setting. Verify with
+`curl -sI https://www.confium.org/registry/`.
 
 ### 3. DNS record summary
 
@@ -283,7 +276,6 @@ Verify with `curl -sI https://registry.confium.org/`.
 |---|---|---|---|
 | `@` | A (×4) | `185.199.108.153` … `185.199.111.153` | GitHub Pages apex (existing) |
 | `www` | CNAME | `confium.github.io` | www.confium.org site (existing) |
-| `registry` | CNAME | `confium.github.io` | registry.confium.org GitHub Pages |
 | `log` | — | Cloudflare Worker route `log.confium.org/*` | no CNAME; requires the zone in Cloudflare |
 | `confium.org` | NS | Cloudflare-assigned pair | replaces GoDaddy NS so the Worker route can bind |
 

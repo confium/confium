@@ -10,7 +10,7 @@
 
 //! Client for the Confium plugin registry.
 //!
-//! The registry is a static-site catalog hosted at `registry.confium.org`
+//! The registry is a static-site catalog hosted at `www.confium.org/registry/`
 //! (GitHub Pages). This client fetches the index, verifies publisher
 //! signatures, downloads plugin artifacts, and stages them for the Engine
 //! to load.
@@ -59,7 +59,7 @@ pub use verify::{Verification, verify_signature};
 
 /// The default registry base URL.
 ///
-/// Mirrors the canonical endpoint documented in
-/// `TODO.roadmap/06-module-registry.md`. Callers can override this when
-/// constructing a [`Client`] (e.g. for a mirror).
-pub const DEFAULT_REGISTRY_URL: &str = "https://registry.confium.org";
+/// The registry is the static site published from the `confium/registry`
+/// repository and served at `https://www.confium.org/registry/`. Callers can
+/// override this when constructing a [`Client`] (e.g. for a mirror).
+pub const DEFAULT_REGISTRY_URL: &str = "https://www.confium.org/registry";
