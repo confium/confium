@@ -64,6 +64,7 @@ proptest = { workspace = true }
 rand_core = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
+keccak = { workspace = true }
 
 [package.metadata.cargo-machete]
 # `confium-core` exposes the lib under the name `confium` (see

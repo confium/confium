@@ -274,6 +274,7 @@ ml-dsa = { version = "0.1", features = ["rand_core"] }
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
 shake = "0.1"
 sha3 = "0.12"
+keccak = "0.2"
 typenum = "1.20"
 slh-dsa = { version = "=0.2.0" }
 p256 = { version = "0.14", features = ["ecdsa", "pem", "arithmetic"] }

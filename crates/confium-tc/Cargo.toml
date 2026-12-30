@@ -34,6 +34,7 @@ getrandom = { workspace = true }
 serde = { workspace = true }
 shake = { workspace = true }
 serde_json = { workspace = true }
+sha3 = { workspace = true }
 thiserror = { workspace = true }
 jiff = { workspace = true }
 zeroize = { workspace = true, features = ["zeroize_derive"] }
@@ -44,3 +45,4 @@ rand_core = { workspace = true }
 
 [dev-dependencies]
 p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+keccak = { workspace = true }

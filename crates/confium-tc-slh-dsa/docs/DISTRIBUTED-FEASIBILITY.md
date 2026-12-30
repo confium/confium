@@ -55,6 +55,18 @@ layer described below for the SHAKE parameter sets:
   per permutation. Output is byte-identical to deterministic FIPS 205
   signing; a `SLH-DSA-SHAKE-128f` signature is ~92k permutations
   (≈55M triples).
+- **Networked permutation session.** `confium_tc::schemes::spdz_keccak`
+  registers the `SPDZ-KECCAK-MPC` session scheme: one SPDZ-authenticated
+  `Keccak-f[1600]` permutation across `n >= 2` parties over the framework
+  round engine in 26 framework rounds (24 Keccak-round broadcasts of the
+  25 masked `chi` operands per party, the batch MAC-check contribution
+  round with the `SpdzContext::verify_mac_batch` Fiat-Shamir derivation,
+  and the verification round). Active corruption aborts; a corrupted MAC
+  share is identified for `n >= 3` (`mac_check_failed_parties`). The
+  trusted-dealer input seam is `spdz::trusted_preprocessing` /
+  `spdz::share_lanes_trusted`; the honest path is exercised end to end
+  over `confium-net-noise` (`confium-it/tests/spdz_keccak_noise_e2e.rs`)
+  against plain `keccak::f1600`.
 
 Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor — the shared `confium_tc_core::boolean_mpc::ot`
@@ -64,12 +76,17 @@ two-party semi-honest triple/daBit generation and OT-generated
 authenticated 64-lane triples and authenticated daBits for `SpdzContext` /
 `ZqContext` (`from_preprocessed_two_party`), with IKNP exercised over
 `confium-net-noise`; n > 2 authenticated preprocessing remains, and it is
-not yet wired into the SLH-DSA SPDZ signing), the network
-round engine (24 online rounds per permutation), SHA2 parameter sets, and
-distributed keygen. `mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from
-the seed shares under the SPDZ top-XMSS-tree layer (MPC keygen derivation);
-cheater identification on abort is available for `n >= 3` (degree-1
-Shamir/RS MAC sharing; `MacCheckFailed { parties }`).
+not yet wired into the SLH-DSA SPDZ signing), a networked multi-permutation
+tree session (the `SPDZ-KECCAK-MPC` session scheme runs one permutation in
+26 framework rounds over `confium-net-noise`; the framework's `Session`
+round counter is a `u8`, i.e. at most 255 rounds per session, while one
+top XMSS tree is ≈ 19 sequential permutations ≈ 456 online rounds — a
+tree-level session needs chained per-permutation sessions or a wider
+counter), SHA2 parameter sets, and distributed keygen.
+`mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from the seed shares
+under the SPDZ top-XMSS-tree layer (MPC keygen derivation); cheater
+identification on abort is available for `n >= 3` (degree-1 Shamir/RS MAC
+sharing; `MacCheckFailed { parties }`).
 
 ## Gap to fully distributed signing
 
@@ -132,9 +149,13 @@ batched AND-gate openings per Keccak round.
   (trusted preprocessor); OT-based generation remains open.
 - **Online:** one AND-sharing round per Keccak round; each AND gate opens one
   bit; batch MAC check per permutation; abort with identifiable
-  corruptor when a MAC check fails. — the batch MAC check per permutation
-  and single-cheater identification (`n >= 3`) are implemented; the
-  network round engine remains open.
+  corruptor when a MAC check fails. — implemented in-process by
+  `mpc_spdz_prf` and as the networked `SPDZ-KECCAK-MPC` session scheme
+  for one permutation (26 framework rounds, active security with
+  single-cheater identification for `n >= 3`, over `confium-net-noise`);
+  wiring a full top XMSS tree (≈ 456 online rounds across its sequential
+  permutations) into single-session network rounds remains open because
+  the framework session round counter is a `u8`.
 - **Output:** the same public leaf/chain digests and final standard
   SLH-DSA signature as `mpc_prf`, so unmodified FIPS 205 verifiers
   accept it. — byte-identical output verified against the semi-honest

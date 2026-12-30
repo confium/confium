@@ -222,6 +222,24 @@ impl Zeroize for AuthLaneBeaverShare {
     }
 }
 
+impl AuthLaneBeaverShare {
+    /// Recombine one party's output share of an authenticated AND gate from
+    /// the public opened operands `d = x ⊕ a` and `e = y ⊕ b`:
+    /// `z = (d ∧ b) ⊕ (e ∧ a) ⊕ c ⊕ (d ∧ e)`, where `d ∧ e` is applied to
+    /// party 0 together with this party's `alpha_share` correction.
+    ///
+    /// This is the local step of the SPDZ/TinyOT Beaver online protocol;
+    /// [`SpdzContext::and_auth_lanes`] and networked session schemes use
+    /// the same recombination.
+    #[must_use]
+    pub fn and_share(&self, d: u64, e: u64, is_party_zero: bool, alpha_share: u64) -> AuthLane {
+        let db = self.b.and_public(d);
+        let ea = self.a.and_public(e);
+        let sum = db.xor(&ea).xor(&self.c);
+        sum.xor_public(d & e, is_party_zero, alpha_share)
+    }
+}
+
 /// Optional fault-injection hook for testing active malicious security.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ActiveFaultInjection {
@@ -332,6 +350,89 @@ fn share_auth_lane(
 /// outgrows the context's initial allocation.
 const REFILL_AUTH_TRIPLES: usize = 4096;
 
+/// Output of the trusted-preprocessor generator ([`trusted_preprocessing`]):
+/// the plaintext global MAC key `alpha`, its degree-1 per-party shares and
+/// per-party authenticated lane Beaver triples.
+///
+/// This models a trusted dealer that hands each party exactly its own share
+/// rows; networked session schemes consume those per-party rows as their
+/// input blobs (the in-process simulator keeps them inside one
+/// [`SpdzContext`]). Production deployments replace it with OT-based
+/// preprocessing (`super::ot`).
+pub struct TrustedPreprocessing {
+    /// Plaintext global MAC key `alpha` (known to the dealer only).
+    pub alpha: u64,
+    /// Degree-1 shares `alpha_p = alpha ⊕ slope · x_p` at `x_p = p + 1`.
+    pub alpha_shares: Vec<u64>,
+    /// Per-party authenticated lane Beaver triples (`triples[party]`).
+    pub triples: Vec<Vec<AuthLaneBeaverShare>>,
+}
+
+/// Trusted-preprocessor generator: sample a fresh degree-1 `alpha` sharing
+/// and `triple_count` authenticated 64-lane Beaver triples across
+/// `n_parties` from the OS RNG.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn trusted_preprocessing(
+    n_parties: usize,
+    triple_count: usize,
+) -> Result<TrustedPreprocessing, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    let alpha_rands = fill_u64s(2)?;
+    let alpha = alpha_rands[0];
+    let alpha_slope = alpha_rands[1];
+    let alpha_shares: Vec<u64> = (0..n_parties)
+        .map(|p| alpha ^ gf2_64_mul(alpha_slope, party_point(p)))
+        .collect();
+    let triples = sample_auth_triples(n_parties, triple_count, alpha)?;
+    Ok(TrustedPreprocessing {
+        alpha,
+        alpha_shares,
+        triples,
+    })
+}
+
+/// Share `lanes` plaintext 64-lane words across `n_parties` as
+/// [`AuthLane`]s under a caller-held global MAC key `alpha` (the dealer's
+/// input-sharing step): value shares XOR to the lane, and every bit's MAC
+/// shares are evaluations of a fresh degree-1 polynomial with constant term
+/// `alpha · bit` at `x_p = p + 1`.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn share_lanes_trusted(
+    alpha: u64,
+    n_parties: usize,
+    lanes: &[u64],
+) -> Result<Vec<Vec<AuthLane>>, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    let rands = fill_u64s(lanes.len() * (n_parties - 1 + 64))?;
+    let mut iter = rands.into_iter();
+    let mut per_party = vec![Vec::with_capacity(lanes.len()); n_parties];
+    for &lane in lanes {
+        let sh = share_auth_lane(lane, alpha, n_parties, &mut iter);
+        for p in 0..n_parties {
+            per_party[p].push(sh[p]);
+        }
+    }
+    Ok(per_party)
+}
+
 fn sample_auth_triples(
     n_parties: usize,
     triple_count: usize,
@@ -383,18 +484,12 @@ impl SpdzContext {
                 got: n_parties,
             });
         }
-        let alpha_rands = fill_u64s(2)?;
-        let alpha = alpha_rands[0];
-        let alpha_slope = alpha_rands[1];
-        let alpha_shares: Vec<u64> = (0..n_parties)
-            .map(|p| alpha ^ gf2_64_mul(alpha_slope, party_point(p)))
-            .collect();
-        let triples = sample_auth_triples(n_parties, triple_count, alpha)?;
+        let pre = trusted_preprocessing(n_parties, triple_count)?;
 
         Ok(Self {
             n_parties,
-            alpha_shares,
-            triples,
+            alpha_shares: pre.alpha_shares,
+            triples: pre.triples,
             cursor: 0,
             total_consumed: 0,
             opened: OpenedTranscript::new(n_parties),
@@ -576,16 +671,7 @@ impl SpdzContext {
         plain_lanes: &[u64],
     ) -> Result<Vec<Vec<AuthLane>>, BooleanMpcError> {
         let alpha = self.alpha_total();
-        let rands = fill_u64s(plain_lanes.len() * (self.n_parties - 1 + 64))?;
-        let mut iter = rands.into_iter();
-        let mut per_party = vec![Vec::with_capacity(plain_lanes.len()); self.n_parties];
-        for &lane in plain_lanes {
-            let sh = share_auth_lane(lane, alpha, self.n_parties, &mut iter);
-            for p in 0..self.n_parties {
-                per_party[p].push(sh[p]);
-            }
-        }
-        Ok(per_party)
+        share_lanes_trusted(alpha, self.n_parties, plain_lanes)
     }
 
     /// Evaluate `width` parallel authenticated 64-bit Beaver AND gates,
@@ -654,10 +740,7 @@ impl SpdzContext {
             for (i, dst) in party_out.iter_mut().enumerate() {
                 let t = &self.triples[p][start + i];
                 // [z] = (d & [b]) ^ (e & [a]) ^ [c] ^ (d & e)
-                let db = t.b.and_public(d_open[i]);
-                let ea = t.a.and_public(e_open[i]);
-                let sum = db.xor(&ea).xor(&t.c);
-                *dst = sum.xor_public(d_open[i] & e_open[i], p == 0, alpha_p);
+                *dst = t.and_share(d_open[i], e_open[i], p == 0, alpha_p);
             }
         }
 

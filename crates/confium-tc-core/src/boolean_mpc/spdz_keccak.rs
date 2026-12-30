@@ -48,6 +48,90 @@ const RHO: [u32; 25] = [
     0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14,
 ];
 
+/// Number of `Keccak-f[1600]` rounds.
+pub const KECCAK_ROUNDS: usize = 24;
+/// Number of 64-bit lanes in a `Keccak-f[1600]` state.
+pub const KECCAK_LANES: usize = 25;
+/// Authenticated lane Beaver triples consumed by one permutation
+/// (`KECCAK_LANES` chi AND gates per round).
+pub const KECCAK_TRIPLES: usize = KECCAK_ROUNDS * KECCAK_LANES;
+
+/// Linear part of one `Keccak-f[1600]` round for one party's authenticated
+/// state share: `theta`, `rho` and `pi` (all local, zero interaction), plus
+/// the 25 parallel `chi` AND operands.
+///
+/// `party` is the zero-based roster index and `alpha_share` that party's
+/// `GF(2^64)` MAC-key share (party 0 carries the public `~` constant of the
+/// `chi` non-linearity). Returns `(b, lhs, rhs)`: `b` is the state after
+/// `theta`/`rho`/`pi`, and `lhs[idx] = ~B[x+1, y]`, `rhs[idx] = B[x+2, y]`
+/// for lane `idx = x + 5y`.
+///
+/// The networked `SPDZ-KECCAK-MPC` session scheme (`confium-tc`) runs the
+/// same linear step per party round by round.
+#[must_use]
+pub fn linear_round(
+    state: &[AuthLane; KECCAK_LANES],
+    party: usize,
+    alpha_share: u64,
+) -> (
+    [AuthLane; KECCAK_LANES],
+    [AuthLane; KECCAK_LANES],
+    [AuthLane; KECCAK_LANES],
+) {
+    let is_zero = party == 0;
+    let mut c = [AuthLane::default(); 5];
+    for x in 0..5 {
+        c[x] = state[x]
+            .xor(&state[x + 5])
+            .xor(&state[x + 10])
+            .xor(&state[x + 15])
+            .xor(&state[x + 20]);
+    }
+    let mut d = [AuthLane::default(); 5];
+    for x in 0..5 {
+        d[x] = c[(x + 4) % 5].xor(&c[(x + 1) % 5].rotate_left(1));
+    }
+    let mut b = [AuthLane::default(); KECCAK_LANES];
+    for y in 0..5 {
+        for (x, dx) in d.iter().enumerate() {
+            let idx = x + 5 * y;
+            let after_theta = state[idx].xor(dx);
+            let pi_x = y;
+            let pi_y = (2 * x + 3 * y) % 5;
+            b[pi_x + 5 * pi_y] = after_theta.rotate_left(RHO[idx]);
+        }
+    }
+    // Chi inputs: lhs = ~B[x+1, y] (XOR public u64::MAX), rhs = B[x+2, y].
+    let mut lhs = [AuthLane::default(); KECCAK_LANES];
+    let mut rhs = [AuthLane::default(); KECCAK_LANES];
+    for y in 0..5 {
+        for x in 0..5 {
+            let idx = x + 5 * y;
+            let b1 = b[((x + 1) % 5) + 5 * y];
+            let b2 = b[((x + 2) % 5) + 5 * y];
+            lhs[idx] = b1.xor_public(u64::MAX, is_zero, alpha_share);
+            rhs[idx] = b2;
+        }
+    }
+    (b, lhs, rhs)
+}
+
+/// Apply the `iota` round-constant XOR of round `round` (0-based) to party
+/// `party`'s authenticated state share (lane 0).
+///
+/// # Panics
+///
+/// Panics if `round >= KECCAK_ROUNDS`.
+pub fn apply_iota(
+    state: &mut [AuthLane; KECCAK_LANES],
+    party: usize,
+    alpha_share: u64,
+    round: usize,
+) {
+    let rc = RC[round];
+    state[0] = state[0].xor_public(rc, party == 0, alpha_share);
+}
+
 /// Evaluate `Keccak-f[1600]` with full TinyOT/SPDZ `GF(2^64)` MAC
 /// authentication (`600` authenticated lane Beaver triples, 24 online rounds).
 ///
@@ -72,41 +156,12 @@ pub fn keccak_f1600(
     let mut lhs = vec![vec![AuthLane::default(); 25]; n];
     let mut rhs = vec![vec![AuthLane::default(); 25]; n];
 
-    for &rc in &RC {
+    for round in 0..KECCAK_ROUNDS {
         for p in 0..n {
-            let a = &states[p];
-            let mut c = [AuthLane::default(); 5];
-            for x in 0..5 {
-                c[x] = a[x]
-                    .xor(&a[x + 5])
-                    .xor(&a[x + 10])
-                    .xor(&a[x + 15])
-                    .xor(&a[x + 20]);
-            }
-            let mut d = [AuthLane::default(); 5];
-            for x in 0..5 {
-                d[x] = c[(x + 4) % 5].xor(&c[(x + 1) % 5].rotate_left(1));
-            }
-            let b = &mut b_states[p];
-            for y in 0..5 {
-                for (x, dx) in d.iter().enumerate() {
-                    let idx = x + 5 * y;
-                    let after_theta = a[idx].xor(dx);
-                    let pi_x = y;
-                    let pi_y = (2 * x + 3 * y) % 5;
-                    b[pi_x + 5 * pi_y] = after_theta.rotate_left(RHO[idx]);
-                }
-            }
-            // Chi inputs: lhs = ~B[x+1, y] (XOR public u64::MAX), rhs = B[x+2, y].
-            for y in 0..5 {
-                for x in 0..5 {
-                    let idx = x + 5 * y;
-                    let b1 = b[((x + 1) % 5) + 5 * y];
-                    let b2 = b[((x + 2) % 5) + 5 * y];
-                    lhs[p][idx] = ctx.xor_public(&b1, p, u64::MAX);
-                    rhs[p][idx] = b2;
-                }
-            }
+            let (b, l, r) = linear_round(&states[p], p, ctx.alpha_share(p));
+            b_states[p] = b;
+            lhs[p] = l.to_vec();
+            rhs[p] = r.to_vec();
         }
 
         let prod = ctx.and_auth_lanes(&lhs, &rhs)?;
@@ -115,7 +170,7 @@ pub fn keccak_f1600(
             for idx in 0..25 {
                 states[p][idx] = b_states[p][idx].xor(&prod[p][idx]);
             }
-            states[p][0] = ctx.xor_public(&states[p][0], p, rc);
+            apply_iota(&mut states[p], p, ctx.alpha_share(p), round);
         }
     }
 

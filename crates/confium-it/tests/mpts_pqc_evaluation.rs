@@ -21,6 +21,15 @@
 
 use std::time::Instant;
 
+use confium_tc::boolean_mpc::spdz::{AuthLane, share_lanes_trusted, trusted_preprocessing};
+use confium_tc::boolean_mpc::spdz_keccak::{KECCAK_LANES, KECCAK_TRIPLES};
+use confium_tc::message::Message;
+use confium_tc::party::{Party, PartyList};
+use confium_tc::schemes::spdz_keccak::{
+    SCHEME_NAME as KECCAK_SCHEME, SESSION_ROUNDS as KECCAK_SESSION_ROUNDS, encode_party_blob,
+};
+use confium_tc::session::{Session, SessionParams};
+use confium_tc::share::Share;
 use confium_tc_cmp20::inprocess as cmp20;
 use confium_tc_frost_ed448::inprocess as ed448;
 use confium_tc_mayo::mayo::verify as mayo_verify;
@@ -234,6 +243,70 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
+    // 2b. Networked SPDZ-KECCAK-MPC session (2 parties, framework round engine)
+    {
+        let mut plain = [0u64; KECCAK_LANES];
+        for (idx, lane) in plain.iter_mut().enumerate() {
+            *lane = 0x0123_4567_89ab_cdefu64.wrapping_mul(idx as u64 + 1);
+        }
+        let pre = trusted_preprocessing(2, KECCAK_TRIPLES).expect("preprocessing");
+        let lanes = share_lanes_trusted(pre.alpha, 2, &plain).expect("state shares");
+        let blobs: Vec<Vec<u8>> = (0..2)
+            .map(|p| {
+                let mut state = [AuthLane::default(); KECCAK_LANES];
+                for (idx, lane) in state.iter_mut().enumerate() {
+                    *lane = lanes[p][idx];
+                }
+                encode_party_blob(&state, &pre.triples[p], pre.alpha_shares[p]).expect("blob")
+            })
+            .collect();
+        let parties = PartyList::from_parties(vec![Party::inproc("p0"), Party::inproc("p1")]);
+        let t0 = Instant::now();
+        let mut sessions: Vec<Session> = (0..2)
+            .map(|idx| {
+                Session::create(&SessionParams {
+                    scheme: KECCAK_SCHEME.to_string(),
+                    parties: parties.clone(),
+                    threshold: 2,
+                    this_party_idx: idx,
+                    local_share: Some(Share::new(KECCAK_SCHEME, blobs[idx].clone())),
+                    message: None,
+                })
+                .expect("session")
+            })
+            .collect();
+        let mut outgoing: Vec<Vec<Message>> = vec![Vec::new(); 2];
+        for _ in 0..KECCAK_SESSION_ROUNDS {
+            let mut incoming: Vec<Vec<Message>> = vec![Vec::new(); 2];
+            for (sender, outs) in outgoing.iter().enumerate() {
+                for m in outs {
+                    for (recv, inbox) in incoming.iter_mut().enumerate() {
+                        if recv != sender && m.is_for(parties.parties()[recv].id.as_str()) {
+                            inbox.push(m.clone());
+                        }
+                    }
+                }
+            }
+            let mut next = vec![Vec::new(); 2];
+            for (i, sess) in sessions.iter_mut().enumerate() {
+                let r = sess.round_step(&incoming[i]).expect("round");
+                next[i] = r.outgoing;
+            }
+            outgoing = next;
+        }
+        assert!(sessions.iter().all(Session::is_complete));
+        let share0 = sessions[0].result().expect("result");
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        rows.push(EvalRow {
+            scheme: "SPDZ-KECCAK-MPC session (2-party)",
+            standard: "FIPS 202 / SPDZ",
+            trust_grade: "active malicious security (SPDZ GF(2^64), batch MAC check, identifiable abort n>=3)",
+            online_rounds: KECCAK_SESSION_ROUNDS as u32,
+            artifact_bytes: share0.len(),
+            elapsed_ms,
+        });
+    }
+
     // 3. Threshold MAYO (NIST Round 3 multivariate)
     {
         let set = MayoSet::Mayo1;
@@ -374,7 +447,7 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
-    assert_eq!(rows.len(), 20);
+    assert_eq!(rows.len(), 21);
     for r in &rows {
         println!(
             "{:<34} | {:<15} | {:>6} rds | {:>5} B | {:>8.2} ms | {}",
