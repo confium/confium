@@ -389,8 +389,16 @@ impl SpdzKeccakSession {
     /// Start Keccak round `round`: apply the local linear layer and mask
     /// the 25 `chi` operands with the round's authenticated triples.
     fn begin_round(&mut self, round: usize) {
-        let (b, lhs, rhs) = linear_round(&self.state, self.role, self.alpha);
-        self.b_state = b;
+        let mut lhs = [AuthLane::default(); KECCAK_LANES];
+        let mut rhs = [AuthLane::default(); KECCAK_LANES];
+        linear_round(
+            &self.state,
+            self.role,
+            self.alpha,
+            &mut self.b_state,
+            &mut lhs,
+            &mut rhs,
+        );
         for idx in 0..KECCAK_LANES {
             let t = &self.triples[round * KECCAK_LANES + idx];
             let d_p = lhs[idx].xor(&t.a);
