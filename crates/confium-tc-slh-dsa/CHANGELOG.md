@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Networked top-XMSS-tree signing over SPDZ-KECCAK-MPC sessions by @[object]
+
+### Added
+
 - MAC-checked output-lane opening in the SPDZ Keccak session by @[object]
 - Networked SPDZ Keccak-f[1600] session scheme by @[object]
 
