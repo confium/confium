@@ -17,7 +17,9 @@ use std::cell::RefCell;
 
 use card_backend_pcsc::PcscBackend;
 use openpgp_card::ocard::algorithm::{AlgoSimple, AlgorithmAttributes, Curve};
-use openpgp_card::ocard::crypto::{Cryptogram, EccPub, EccType, Hash, PublicKeyMaterial};
+use openpgp_card::ocard::crypto::{
+    Cryptogram, EccPub, EccType, HashAlgo, PublicKeyMaterial, SigningAlgo,
+};
 use openpgp_card::ocard::data::{Fingerprint, KeyGenerationTime};
 use openpgp_card::ocard::{KeyType, StatusBytes};
 use openpgp_card::state::Open;
@@ -253,10 +255,11 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
         let mut tx = card.transaction().map_err(map_error)?;
         tx.verify_admin_pin(SecretString::new(
             String::from_utf8(admin_pin)
-                .map_err(|_| CardError::Io("admin PIN is not valid UTF-8".into()))?,
+                .map_err(|_| CardError::Io("admin PIN is not valid UTF-8".into()))?
+                .into(),
         ))
         .map_err(map_error)?;
-        let mut admin = tx.to_admin_card(None::<SecretString>).map_err(map_error)?;
+        let mut admin = tx.as_admin_card(None::<SecretString>).map_err(map_error)?;
         admin.set_algorithm(kt, algo).map_err(map_error)?;
         let (material, _time) = admin.generate_key(v4_fingerprint, kt).map_err(map_error)?;
         public_material_bytes(&material)
@@ -294,15 +297,14 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
             .map_err(|_| CardError::Io("user PIN is not valid UTF-8".into()))?;
         let mut card = self.card.borrow_mut();
         let mut tx = card.transaction().map_err(map_error)?;
-        tx.verify_user_signing_pin(SecretString::new(pin))
+        tx.verify_user_signing_pin(SecretString::new(pin.into()))
             .map_err(map_error)?;
         let algorithm = tx
             .algorithm_attributes(KeyType::Signing)
             .map_err(map_error)?;
-        let hash = match algorithm {
+        let signing_algo = match algorithm {
             AlgorithmAttributes::Ecc(attrs) => match attrs.ecc_type() {
-                EccType::EdDSA => Hash::EdDSA(digest),
-                EccType::ECDSA => Hash::ECDSA(digest),
+                EccType::EdDSA | EccType::ECDSA => SigningAlgo::ECC,
                 EccType::ECDH => {
                     return Err(CardError::Io(
                         "signing slot is configured for ECDH, not signing".into(),
@@ -310,26 +312,10 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
                 }
             },
             AlgorithmAttributes::Rsa(_) => match digest.len() {
-                20 => Hash::SHA1(
-                    digest
-                        .try_into()
-                        .map_err(|_| CardError::Io("bad SHA-1 digest length".into()))?,
-                ),
-                32 => Hash::SHA256(
-                    digest
-                        .try_into()
-                        .map_err(|_| CardError::Io("bad SHA-256 digest length".into()))?,
-                ),
-                48 => Hash::SHA384(
-                    digest
-                        .try_into()
-                        .map_err(|_| CardError::Io("bad SHA-384 digest length".into()))?,
-                ),
-                64 => Hash::SHA512(
-                    digest
-                        .try_into()
-                        .map_err(|_| CardError::Io("bad SHA-512 digest length".into()))?,
-                ),
+                20 => SigningAlgo::RSA(HashAlgo::SHA1),
+                32 => SigningAlgo::RSA(HashAlgo::SHA256),
+                48 => SigningAlgo::RSA(HashAlgo::SHA384),
+                64 => SigningAlgo::RSA(HashAlgo::SHA512),
                 other => {
                     return Err(CardError::Io(format!(
                         "RSA signing needs a 20/32/48/64-byte digest, got {other} bytes"
@@ -342,7 +328,9 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
                 ));
             }
         };
-        tx.card().signature_for_hash(hash).map_err(map_error)
+        tx.card()
+            .signature_for_hash(signing_algo, digest)
+            .map_err(map_error)
     }
 
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, CardError> {
@@ -355,7 +343,7 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
             .map_err(|_| CardError::Io("user PIN is not valid UTF-8".into()))?;
         let mut card = self.card.borrow_mut();
         let mut tx = card.transaction().map_err(map_error)?;
-        tx.verify_user_pin(SecretString::new(pin))
+        tx.verify_user_pin(SecretString::new(pin.into()))
             .map_err(map_error)?;
         let algorithm = tx
             .algorithm_attributes(KeyType::Decryption)
@@ -396,9 +384,9 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
         let pin_bytes = pin.as_bytes().to_vec();
         let mut card = self.card.borrow_mut();
         let mut tx = card.transaction().map_err(map_error)?;
-        tx.verify_user_pin(SecretString::new(pin.to_string()))
+        tx.verify_user_pin(SecretString::new(pin.to_string().into()))
             .map_err(map_error)?;
-        tx.verify_user_signing_pin(SecretString::new(pin.to_string()))
+        tx.verify_user_signing_pin(SecretString::new(pin.to_string().into()))
             .map_err(map_error)?;
         *self.user_pin.borrow_mut() = Some(pin_bytes);
         Ok(())
@@ -408,7 +396,7 @@ impl OpenpgpCardBackend for PcscOpenpgpCardBackend {
         let pin_bytes = admin_pin.as_bytes().to_vec();
         let mut card = self.card.borrow_mut();
         let mut tx = card.transaction().map_err(map_error)?;
-        tx.verify_admin_pin(SecretString::new(admin_pin.to_string()))
+        tx.verify_admin_pin(SecretString::new(admin_pin.to_string().into()))
             .map_err(map_error)?;
         *self.admin_pin.borrow_mut() = Some(pin_bytes);
         Ok(())
