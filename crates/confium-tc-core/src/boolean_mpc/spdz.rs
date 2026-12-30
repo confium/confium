@@ -400,6 +400,47 @@ pub fn trusted_preprocessing(
     })
 }
 
+/// Share a 64-lane word owned by a single party `owner` under a caller-held
+/// global MAC key `alpha` (the dealer's owner-input sharing step): the
+/// owner's value share carries `word`, every other value share is zero, and
+/// every party receives a fresh random MAC share so the MACs lie on degree-1
+/// polynomials with constant term `alpha · bit`.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`,
+/// [`BooleanMpcError::PartyCountMismatch`] when `owner >= n_parties`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn share_owned_lane_trusted(
+    alpha: u64,
+    n_parties: usize,
+    owner: usize,
+    word: u64,
+) -> Result<Vec<AuthLane>, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    if owner >= n_parties {
+        return Err(BooleanMpcError::PartyCountMismatch {
+            expected: n_parties,
+            got: owner + 1,
+        });
+    }
+    let slopes = fill_u64s(64)?;
+    let mut out = vec![AuthLane::default(); n_parties];
+    out[owner].val = word;
+    for (bit, &slope) in slopes.iter().enumerate() {
+        let gamma = alpha & 0u64.wrapping_sub((word >> bit) & 1);
+        for (p, slot) in out.iter_mut().enumerate() {
+            slot.macs[bit] = gamma ^ gf2_64_mul(slope, party_point(p));
+        }
+    }
+    Ok(out)
+}
+
 /// Share `lanes` plaintext 64-lane words across `n_parties` as
 /// [`AuthLane`]s under a caller-held global MAC key `alpha` (the dealer's
 /// input-sharing step): value shares XOR to the lane, and every bit's MAC
@@ -606,24 +647,7 @@ impl SpdzContext {
         owner: usize,
         word: u64,
     ) -> Result<Vec<AuthLane>, BooleanMpcError> {
-        let n = self.n_parties;
-        if owner >= n {
-            return Err(BooleanMpcError::PartyCountMismatch {
-                expected: n,
-                got: owner + 1,
-            });
-        }
-        let alpha = self.alpha_total();
-        let slopes = fill_u64s(64)?;
-        let mut out = vec![AuthLane::default(); n];
-        out[owner].val = word;
-        for (bit, &slope) in slopes.iter().enumerate() {
-            let gamma = alpha & 0u64.wrapping_sub((word >> bit) & 1);
-            for (p, slot) in out.iter_mut().enumerate() {
-                slot.macs[bit] = gamma ^ gf2_64_mul(slope, party_point(p));
-            }
-        }
-        Ok(out)
+        share_owned_lane_trusted(self.alpha_total(), self.n_parties, owner, word)
     }
 
     /// Configure an active fault injection (for testing malicious corruption detection).

@@ -64,9 +64,15 @@ layer described below for the SHAKE parameter sets:
   and the verification round). Active corruption aborts; a corrupted MAC
   share is identified for `n >= 3` (`mac_check_failed_parties`). The
   trusted-dealer input seam is `spdz::trusted_preprocessing` /
-  `spdz::share_lanes_trusted`; the honest path is exercised end to end
-  over `confium-net-noise` (`confium-it/tests/spdz_keccak_noise_e2e.rs`)
-  against plain `keccak::f1600`.
+  `spdz::share_lanes_trusted` / `spdz::share_owned_lane_trusted`; the
+  honest path is exercised end to end over `confium-net-noise`
+  (`confium-it/tests/spdz_keccak_noise_e2e.rs`) against plain
+  `keccak::f1600`. `SessionParams.message` may carry one byte `k`
+  (`0..=25`) to open the first `k` output lanes through the MAC-checked
+  opening path (27 framework rounds, `OPEN_SESSION_ROUNDS`): the noise e2e
+  also runs a single-block `SHAKE256(prefix ‖ secret ‖ suffix)` absorb
+  (XOR-shared secret, public prefix/padding) with `k = 2` and matches the
+  `shake` crate's 16-byte digest.
 
 Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor — the shared `confium_tc_core::boolean_mpc::ot`

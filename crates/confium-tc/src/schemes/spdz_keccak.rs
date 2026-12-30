@@ -25,8 +25,20 @@
 //!   `n >= 3`). A corrupted MAC share is identified for `n >= 3`
 //!   (`Σ_p = ŝ · x_p` fails for exactly one party); a corrupted opened value
 //!   or a two-party mismatch aborts without attribution. The session
-//!   completes with each party's authenticated 25-lane output state share;
-//!   values are never opened by the scheme itself.
+//!   completes with each party's authenticated 25-lane output state share.
+//!
+//! # Optional opened output lanes
+//!
+//! `SessionParams.message` may carry one byte `k` (`0..=25`): the session
+//! then opens the first `k` lanes of the output state (e.g. `k = 2` for a
+//! 16-byte SHAKE256 squeeze) with the same authenticated-opening discipline
+//! as any SPDZ output: each party broadcasts its value share (round 25), the
+//! opened words and own MAC shares join the batch MAC-check transcript, the
+//! check contribution round follows (round 26) and verification completes at
+//! round 27 ([`OPEN_SESSION_ROUNDS`]). The result is the state share
+//! followed by the `k` opened little-endian words; [`decode_result`] splits
+//! them. With `message: None` no output lane is opened and the session
+//! completes in [`SESSION_ROUNDS`] rounds.
 //!
 //! # Input blob (`local_share`, scheme `"SPDZ-KECCAK-MPC"`)
 //!
@@ -37,7 +49,8 @@
 //! (949,008 bytes total). [`encode_party_blob`] assembles it; the trusted
 //! dealer seam is
 //! [`confium_tc_core::boolean_mpc::spdz::trusted_preprocessing`] plus
-//! [`confium_tc_core::boolean_mpc::spdz::share_lanes_trusted`].
+//! [`confium_tc_core::boolean_mpc::spdz::share_lanes_trusted`] /
+//! [`confium_tc_core::boolean_mpc::spdz::share_owned_lane_trusted`].
 //!
 //! # Errors
 //!
@@ -64,9 +77,13 @@ use crate::session::SessionParams;
 /// Canonical scheme name advertised through the registry.
 pub const SCHEME_NAME: &str = "SPDZ-KECCAK-MPC";
 
-/// Framework rounds of one session: the 24 Keccak-round opening rounds, the
-/// batch MAC-check share round and the verification round.
+/// Framework rounds of one session without opened output lanes: the 24
+/// Keccak-round opening rounds, the batch MAC-check share round and the
+/// verification round.
 pub const SESSION_ROUNDS: usize = KECCAK_ROUNDS + 2;
+/// Framework rounds of one session with opened output lanes (one extra
+/// output-opening round before the MAC-check share round).
+pub const OPEN_SESSION_ROUNDS: usize = KECCAK_ROUNDS + 3;
 
 /// Scheme-error code for malformed inputs and protocol violations.
 pub const SCHEME_ERROR_BASE: u32 = 0x4B43_0000;
@@ -170,6 +187,28 @@ pub fn decode_state_share(bytes: &[u8]) -> Result<[AuthLane; KECCAK_LANES]> {
         *lane = lane_from_bytes(&bytes[idx * LANE_BYTES..(idx + 1) * LANE_BYTES])?;
     }
     Ok(out)
+}
+
+/// Decode a scheme result: the 25-lane authenticated state share followed by
+/// the opened output lanes (`open_lanes` little-endian words; empty when no
+/// opening was requested).
+///
+/// # Errors
+///
+/// Returns an error if the state share is malformed or the trailing bytes
+/// are not a whole number of 8-byte words.
+pub fn decode_result(bytes: &[u8]) -> Result<([AuthLane; KECCAK_LANES], Vec<u64>)> {
+    if bytes.len() < STATE_SHARE_BYTES || !(bytes.len() - STATE_SHARE_BYTES).is_multiple_of(8) {
+        return Err(scheme_err());
+    }
+    let state = decode_state_share(&bytes[..STATE_SHARE_BYTES])?;
+    let opened = bytes[STATE_SHARE_BYTES..]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|chunk| u64::from_le_bytes(*chunk))
+        .collect();
+    Ok((state, opened))
 }
 
 /// Encode one party's session input blob for [`SpdzKeccakScheme`]: its
@@ -333,6 +372,11 @@ impl TcScheme for SpdzKeccakScheme {
             .map(|s| s.bytes())
             .ok_or_else(scheme_err)?;
         let (state, triples, alpha) = decode_party_blob(blob)?;
+        let open_lanes = match params.message.as_deref() {
+            None | Some([]) => 0,
+            Some([lanes]) if usize::from(*lanes) <= KECCAK_LANES => usize::from(*lanes),
+            _ => return Err(scheme_err()),
+        };
         Ok(Box::new(SpdzKeccakSession {
             roster,
             role: params.this_party_idx,
@@ -340,7 +384,11 @@ impl TcScheme for SpdzKeccakScheme {
             state,
             triples,
             alpha,
+            open_lanes,
             phase: 0,
+            own_out_vals: Vec::new(),
+            out_own_macs: Vec::new(),
+            opened_output: Vec::new(),
             b_state: [AuthLane::default(); KECCAK_LANES],
             own_d: [0u64; KECCAK_LANES],
             own_e: [0u64; KECCAK_LANES],
@@ -364,6 +412,13 @@ struct SpdzKeccakSession {
     state: [AuthLane; KECCAK_LANES],
     triples: Vec<AuthLaneBeaverShare>,
     alpha: u64,
+    /// Number of output lanes to open after the permutation (`0` = none).
+    open_lanes: usize,
+    /// Own value shares / MAC shares of the output lanes being opened.
+    own_out_vals: Vec<u64>,
+    out_own_macs: Vec<[u64; 64]>,
+    /// Public opened output words (after the MAC check passes).
+    opened_output: Vec<u64>,
     phase: u8,
     /// State after `theta`/`rho`/`pi` of the round whose openings are in
     /// flight.
@@ -480,6 +535,22 @@ impl SpdzKeccakSession {
         Ok(())
     }
 
+    fn verification_phase(&self) -> usize {
+        if self.open_lanes == 0 {
+            KECCAK_ROUNDS + 1
+        } else {
+            KECCAK_ROUNDS + 2
+        }
+    }
+
+    fn session_rounds(&self) -> usize {
+        if self.open_lanes == 0 {
+            SESSION_ROUNDS
+        } else {
+            OPEN_SESSION_ROUNDS
+        }
+    }
+
     fn step(&mut self, incoming: &[Message]) -> Result<RoundResult> {
         let phase = usize::from(self.phase);
         if phase == 0 {
@@ -491,9 +562,48 @@ impl SpdzKeccakSession {
             Ok(self.broadcast(phase as u8 + 1, self.encode_own_opens()))
         } else if phase == KECCAK_ROUNDS {
             self.complete_round(KECCAK_ROUNDS - 1, incoming)?;
+            if self.open_lanes == 0 {
+                self.sigma =
+                    mac_check_sigma(&self.transcript_vals, &self.transcript_macs, self.alpha);
+                Ok(self.broadcast((KECCAK_ROUNDS + 1) as u8, self.sigma.to_le_bytes().to_vec()))
+            } else {
+                // Open the requested output lanes: broadcast own value shares.
+                let mut payload = Vec::with_capacity(self.open_lanes * 8);
+                self.own_out_vals.clear();
+                self.out_own_macs.clear();
+                for idx in 0..self.open_lanes {
+                    payload.extend_from_slice(&self.state[idx].val.to_le_bytes());
+                    self.own_out_vals.push(self.state[idx].val);
+                    self.out_own_macs.push(self.state[idx].macs);
+                }
+                Ok(self.broadcast((KECCAK_ROUNDS + 1) as u8, payload))
+            }
+        } else if self.open_lanes > 0 && phase == KECCAK_ROUNDS + 1 {
+            // Reconstruct the opened output words, extend the MAC-check
+            // transcript with them and send the check contribution.
+            let payloads = self.peer_payloads(incoming, self.open_lanes * 8)?;
+            let mut words = self.own_out_vals.clone();
+            for (q, payload) in payloads.iter().enumerate() {
+                if q == self.role {
+                    continue;
+                }
+                for (idx, word) in words.iter_mut().enumerate() {
+                    let share = u64::from_le_bytes(
+                        payload[idx * 8..(idx + 1) * 8]
+                            .try_into()
+                            .map_err(|_| scheme_err())?,
+                    );
+                    *word ^= share;
+                }
+            }
+            for idx in 0..self.open_lanes {
+                self.transcript_vals.push(words[idx]);
+                self.transcript_macs.push(self.out_own_macs[idx]);
+            }
+            self.opened_output = words;
             self.sigma = mac_check_sigma(&self.transcript_vals, &self.transcript_macs, self.alpha);
-            Ok(self.broadcast((KECCAK_ROUNDS + 1) as u8, self.sigma.to_le_bytes().to_vec()))
-        } else if phase == KECCAK_ROUNDS + 1 {
+            Ok(self.broadcast((KECCAK_ROUNDS + 2) as u8, self.sigma.to_le_bytes().to_vec()))
+        } else if phase == self.verification_phase() {
             let payloads = self.peer_payloads(incoming, SIGMA_BYTES)?;
             let mut sigmas = vec![0u64; self.roster.len()];
             for (q, payload) in payloads.iter().enumerate() {
@@ -521,7 +631,7 @@ impl SpdzKeccakSession {
 impl SessionImpl for SpdzKeccakSession {
     fn round(&mut self, incoming: &[Message]) -> Result<RoundResult> {
         let res = self.step(incoming)?;
-        if usize::from(self.phase) < SESSION_ROUNDS {
+        if usize::from(self.phase) < self.session_rounds() {
             self.phase += 1;
         }
         Ok(res)
@@ -531,7 +641,11 @@ impl SessionImpl for SpdzKeccakSession {
         if !self.done {
             return Err(crate::error::SessionNotCompleteSnafu {}.build());
         }
-        Ok(encode_state_share(&self.state))
+        let mut out = encode_state_share(&self.state);
+        for word in &self.opened_output {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        Ok(out)
     }
 
     fn destroy(&mut self) {
@@ -550,6 +664,12 @@ impl SessionImpl for SpdzKeccakSession {
         self.own_e = [0u64; KECCAK_LANES];
         self.d_own_macs = [[0u64; 64]; KECCAK_LANES];
         self.e_own_macs = [[0u64; 64]; KECCAK_LANES];
+        self.own_out_vals.clear();
+        self.opened_output.clear();
+        for m in &mut self.out_own_macs {
+            m.zeroize();
+        }
+        self.out_own_macs.clear();
         self.transcript_vals.clear();
         for m in &mut self.transcript_macs {
             m.zeroize();
@@ -589,6 +709,10 @@ mod tests {
     }
 
     fn create_sessions(blobs: &[Vec<u8>]) -> Vec<Session> {
+        create_sessions_with_message(blobs, None)
+    }
+
+    fn create_sessions_with_message(blobs: &[Vec<u8>], message: Option<Vec<u8>>) -> Vec<Session> {
         let n = blobs.len();
         let parties = roster(n);
         (0..n)
@@ -599,7 +723,7 @@ mod tests {
                     threshold: n as u32,
                     this_party_idx: idx,
                     local_share: Some(Share::new(SCHEME_NAME, blobs[idx].clone())),
-                    message: None,
+                    message: message.clone(),
                 })
                 .expect("create session")
             })
@@ -806,5 +930,98 @@ mod tests {
         let mut sessions = create_sessions(&blobs);
         assert!(sessions[0].round_step(&[]).is_ok());
         assert!(sessions[0].round_step(&[]).is_err());
+    }
+
+    #[test]
+    fn opened_output_lanes_match_plain_keccak_for_two_and_three_parties() {
+        let state = sample_state();
+        let expected = reference_keccak(&state);
+        for n in [2usize, 3] {
+            let (blobs, _) = dealer_blobs(&state, n);
+            let mut sessions = create_sessions_with_message(&blobs, Some(vec![2]));
+            assert!(
+                drive(&mut sessions, OPEN_SESSION_ROUNDS).is_none(),
+                "honest opened run (n={n})"
+            );
+            assert!(sessions.iter().all(Session::is_complete));
+            let mut reconstructed = [0u64; KECCAK_LANES];
+            for sess in &sessions {
+                let (share, opened) =
+                    decode_result(&sess.result().expect("result")).expect("decode result");
+                assert_eq!(opened.len(), 2);
+                assert_eq!(opened[0], expected[0], "opened lane 0 (n={n})");
+                assert_eq!(opened[1], expected[1], "opened lane 1 (n={n})");
+                for (idx, lane) in share.iter().enumerate() {
+                    reconstructed[idx] ^= lane.val;
+                }
+            }
+            assert_eq!(reconstructed, expected, "output state (n={n})");
+        }
+    }
+
+    #[test]
+    fn tampered_output_opening_aborts_without_attribution() {
+        let state = sample_state();
+        let (blobs, _) = dealer_blobs(&state, 3);
+        let mut sessions = create_sessions_with_message(&blobs, Some(vec![2]));
+        let ids: Vec<String> = (0..3).map(|i| format!("p{i}")).collect();
+        let mut outgoing: Vec<Vec<Message>> = vec![Vec::new(); 3];
+        let mut stopped_err = None;
+        for round in 1..=OPEN_SESSION_ROUNDS {
+            let mut incoming: Vec<Vec<Message>> = vec![Vec::new(); 3];
+            for (sender, outs) in outgoing.iter().enumerate() {
+                for m in outs {
+                    let mut m = m.clone();
+                    // Party 2's output-opening broadcast (emitted in phase 24,
+                    // 16 bytes for two lanes) is forwarded during round 26.
+                    if round == 26 && sender == 2 && m.payload.len() == 16 {
+                        m.payload[0] ^= 1;
+                    }
+                    for (recv, inbox) in incoming.iter_mut().enumerate() {
+                        if recv != sender && m.is_for(ids[recv].as_str()) {
+                            inbox.push(m.clone());
+                        }
+                    }
+                }
+            }
+            let mut next = vec![Vec::new(); 3];
+            for (i, sess) in sessions.iter_mut().enumerate() {
+                match sess.round_step(&incoming[i]) {
+                    Ok(r) => next[i] = r.outgoing,
+                    Err(e) => {
+                        stopped_err = Some(e);
+                        break;
+                    }
+                }
+            }
+            if stopped_err.is_some() {
+                break;
+            }
+            outgoing = next;
+        }
+        let err = stopped_err.expect("tampered output opening must abort");
+        assert_eq!(mac_check_failed_parties(&err), Some(Vec::new()));
+    }
+
+    #[test]
+    fn invalid_open_lane_config_is_rejected() {
+        let state = sample_state();
+        let (blobs, _) = dealer_blobs(&state, 2);
+        let parties = roster(2);
+        for bad in [vec![1u8, 2], vec![26], vec![255]] {
+            let res = Session::create(&SessionParams {
+                scheme: SCHEME_NAME.to_string(),
+                parties: parties.clone(),
+                threshold: 2,
+                this_party_idx: 0,
+                local_share: Some(Share::new(SCHEME_NAME, blobs[0].clone())),
+                message: Some(bad),
+            });
+            assert!(res.is_err(), "invalid open-lane config must be rejected");
+        }
+        // Zero lanes is accepted and behaves like no opening requested.
+        let mut sessions = create_sessions_with_message(&blobs, Some(vec![0]));
+        assert!(drive(&mut sessions, SESSION_ROUNDS).is_none());
+        assert!(sessions.iter().all(Session::is_complete));
     }
 }
