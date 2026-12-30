@@ -2,13 +2,14 @@
 
 This is the static-site catalog of Confium plugins, served via GitHub Pages
 from [`confium/registry`](https://github.com/confium/registry) — live at
-`https://www.confium.org/registry/`; the custom domain
-`registry.confium.org` is pending the owner DNS record
-(`CNAME registry confium.github.io`). The deployment workflow is
+`https://www.confium.org/registry/` (GitHub Pages redirects
+`confium.github.io/registry/` there, under the organization Pages custom
+domain). The deployment workflow is
 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml); because the
 `confium/confium` Pages site already serves the RustDoc API documentation
 (`www.confium.org/confium/`), the registry is published from its own
-repository. The exact owner steps are in the deployment runbook in
+repository. Deployment is automatic on merge to `main`; see the deployment
+runbook in
 [`docs/use-cases/public-log-pure-edge.mdx`](../../docs/use-cases/public-log-pure-edge.mdx#production-deployment-and-owner-action-list).
 
 The registry is **just files**. There is no server-side application, no API,
