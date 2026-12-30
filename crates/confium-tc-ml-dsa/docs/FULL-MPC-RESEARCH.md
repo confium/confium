@@ -317,6 +317,9 @@ Not implemented (deliberately out of scope for the research prototype):
    (exercised in-process for 2/3 parties and end to end over
    `confium-net-noise` against plain `keccak::f1600`); it uses the same
    Fiat-Shamir MAC-check derivation as `SpdzContext::verify_mac_batch`.
+   A one-byte session message may request opening the first `k` output
+   lanes through the MAC-checked opening path (27 rounds; the noise e2e
+   opens a 16-byte single-block SHAKE256 digest).
    `spdz::trusted_preprocessing` / `spdz::share_lanes_trusted` expose the
    trusted-dealer input seam for session blobs.
    Remaining: n > 2 parties and replacing the default generator for all
