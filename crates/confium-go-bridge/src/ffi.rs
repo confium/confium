@@ -28,7 +28,7 @@ const ERR_PROTOCOL: i32 = -3;
 
 const CMP20_BAD_SHARE: u32 = 0x6001;
 const GG18_BAD_SHARE: u32 = 0x5001;
-const MAX_ROUNDS: u8 = 8;
+const MAX_ROUNDS: u32 = 8;
 
 fn map_error(err: &TcError, bad_share_code: u32) -> i32 {
     match err {

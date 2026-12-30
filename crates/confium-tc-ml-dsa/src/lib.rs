@@ -41,6 +41,9 @@
 //!   rejection predicates evaluated under Boolean MPC (`#628` research
 //!   prototype; `mpc::sign_authenticated` adds SPDZ `GF(2^64)` Boolean MACs
 //!   and SPDZ `Z_q` arithmetic MACs with authenticated daBits).
+//! - [`mpc::network`] — the networked full-MPC scheme (`Full-MPC-ML-DSA-44/65/87`
+//!   registry sessions, one per signing attempt, over the framework round
+//!   engine; `mpc::network::sign_networked` drives the rejection loop).
 //!
 //! # Example
 //!

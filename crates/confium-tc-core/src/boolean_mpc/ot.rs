@@ -21,14 +21,35 @@
 //!    authenticated AND gates / triples
 //!    ([`authenticated_triples_two_party`], [`lane_triples_two_party`])
 //!    carrying the `SpdzContext` `GF(2^64)` degree-1 Shamir MAC invariant
-//!    (`2m_0 ⊕ m_1 = 3·α·x`); [`super::spdz::SpdzContext::from_preprocessed_two_party`]
-//!    consumes the result instead of the OS-RNG generator.
+//!    (`2m_0 ⊕ m_1 = 3·α·x`), and authenticated daBits valid in both MAC
+//!    domains ([`authenticated_dabits_two_party`]: Boolean `GF(2^64)` and
+//!    `Z_q` degree-1 MAC shares); `SpdzContext::from_preprocessed_two_party`
+//!    and [`super::zq_spdz::ZqContext::from_preprocessed_two_party`] consume
+//!    the result instead of the OS-RNG generators.
+//! 5. **Combined bundle** — [`preprocess_two_party`] generates the complete
+//!    two-party preprocessing material under one shared Boolean [`AuthKey`]
+//!    and `Z_q` key pair: `triple_words` 64-lane authenticated Beaver
+//!    triples, `dabit_count` authenticated daBits, and the matching
+//!    [`super::spdz::SpdzContext`] / [`super::zq_spdz::ZqContext`] alpha
+//!    shares ([`TwoPartyPreprocessing::spdz_context`] /
+//!    [`TwoPartyPreprocessing::zq_context`]).
 //!
-//! The IKNP extension implemented here is secure against a semi-honest
-//! receiver (the malicious-receiver consistency check of IKNP is not yet
-//! implemented); the generated randomness is therefore in the semi-honest
-//! model. Authenticated (MAC-carrying) distributed triple generation builds
-//! on the same COT primitive.
+//! The IKNP extension carries the ALSZ15 malicious-receiver consistency
+//! check: after sending the `u` columns the receiver also sends, for every
+//! column pair `(α, β)`, four hashes of the XORs of the corresponding PRG
+//! outputs (`t_α^a ⊕ t_β^b`); the sender verifies the entries indexed by its
+//! secret bits `(s_α, s_β)` / `(1−s_α, 1−s_β)` against its own `t` and `u`
+//! columns and rejects inconsistent `u` columns (with `u^α ≠ u^β`). Any
+//! inconsistency `r^α ≠ r^β` in the receiver's implicit choice vectors makes
+//! the checked hash equality fail; a receiver that forges the check hashes
+//! instead must guess the sender's secret bits. The `u^α ≠ u^β` check is
+//! statistical: an honest receiver's `u` columns collide with probability at
+//! most `C(κ,2)·2^{-m}`, so round-based IKNP instances require at least
+//! [`MIN_IKNP_OTS`] (`κ`) extended OTs (honest abort probability below
+//! `2^{-114}`); the in-process helpers pad shorter requests to that minimum
+//! and truncate their outputs to the requested length. Authenticated
+//! (MAC-carrying) distributed triple generation builds on the same COT
+//! primitive.
 
 use serde::{Deserialize, Serialize};
 use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
@@ -41,6 +62,7 @@ use p256::{ProjectivePoint, Scalar};
 
 use super::ot_error::{OtError, Result};
 use super::spdz::{AuthLane, AuthLaneBeaverShare, gf2_64_inv, gf2_64_mul};
+use super::zq_spdz::{ZqAuth, add_mod as zq_add, mul_mod as zq_mul};
 
 /// IKNP security parameter: number of base OTs and seed length in bits.
 pub const KAPPA: usize = 128;
@@ -48,6 +70,18 @@ pub const KAPPA: usize = 128;
 pub const SEED_BYTES: usize = KAPPA / 8;
 /// Compressed P-256 point size in bytes.
 const POINT_BYTES: usize = 33;
+/// Output size of the IKNP consistency-check hash (128 bits).
+pub const CHECK_HASH_BYTES: usize = 16;
+/// Minimum number of extended OTs for one IKNP instance.
+///
+/// The ALSZ15 malicious-receiver consistency check rejects duplicate `u`
+/// columns (`u^α ≠ u^β`); for an honest receiver two `m`-bit columns collide
+/// with probability `2^{-m}`, so `m = κ` keeps the honest abort probability
+/// below `C(κ,2)·2^{-κ} < 2^{-114}` while any smaller `m` would make honest
+/// runs fail. The round-based API rejects `n_ots < MIN_IKNP_OTS`; the
+/// in-process helpers ([`extend_ot`], [`extend_ot_with_choices`]) pad short
+/// requests with random OTs and return only the requested prefix.
+pub const MIN_IKNP_OTS: usize = KAPPA;
 
 fn random_scalar() -> Scalar {
     Scalar::random(&mut UnwrapErr(getrandom::SysRng))
@@ -212,6 +246,19 @@ fn hash_h(j: usize, x: &[u8; SEED_BYTES], out_bytes: usize) -> Vec<u8> {
     out
 }
 
+/// Consistency-check hash over the column pair `(alpha, beta)` and the
+/// m-bit XOR vector `x` (ALSZ15 hash-based check).
+fn check_hash(alpha: usize, beta: usize, x: &[u8]) -> [u8; CHECK_HASH_BYTES] {
+    let mut xof = shake::Shake256::default();
+    xof.update(b"confium-iknp-check-v1");
+    xof.update(&(alpha as u64).to_le_bytes());
+    xof.update(&(beta as u64).to_le_bytes());
+    xof.update(x);
+    let mut out = [0u8; CHECK_HASH_BYTES];
+    xof.finalize_xof().read(&mut out);
+    out
+}
+
 /// IKNP round 1 (receiver → sender): κ base-OT commitments `A_i`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IkmpMsg1 {
@@ -226,14 +273,20 @@ pub struct IkmpMsg2 {
     pub b_pubs: Vec<Vec<u8>>,
 }
 
-/// IKNP round 3 (receiver → sender): base-OT seed ciphertexts and the `u`
-/// columns (`u^i = G(k_i^0) ⊕ G(k_i^1) ⊕ r`, `m` bits each).
+/// IKNP round 3 (receiver → sender): base-OT seed ciphertexts, the `u`
+/// columns (`u^i = G(k_i^0) ⊕ G(k_i^1) ⊕ r`, `m` bits each) and the
+/// malicious-receiver consistency check.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct IkmpMsg3 {
     /// Per base OT: encryption of `(k_i^0, k_i^1)` (16 bytes each).
     pub seed_cts: Vec<(Vec<u8>, Vec<u8>)>,
     /// κ columns of `m` packed bits each.
     pub u_cols: Vec<Vec<u8>>,
+    /// ALSZ15 consistency check: for every column pair `(α, β)` (`α < β`,
+    /// lexicographic order) the four [`CHECK_HASH_BYTES`]-byte hashes
+    /// `Hc(t_α^a ⊕ t_β^b)` for `(a, b)` in `(0,0), (0,1), (1,0), (1,1)` order,
+    /// where `t_i^b = G(k_i^b)`.
+    pub consistency: Vec<u8>,
 }
 
 /// IKNP round 4 (sender → receiver): the `m` masked message pairs.
@@ -262,6 +315,11 @@ impl IkmpSender {
     ///
     /// Returns [`OtError::InvalidMessage`] for malformed input.
     pub fn start(n_ots: usize, l_bytes: usize, msg1: &IkmpMsg1) -> Result<(Self, IkmpMsg2)> {
+        if n_ots < MIN_IKNP_OTS {
+            return Err(OtError::InvalidMessage(
+                "IKNP requires at least MIN_IKNP_OTS extended OTs",
+            ));
+        }
         if msg1.a_pubs.len() != KAPPA {
             return Err(OtError::InvalidMessage(
                 "expected KAPPA base-OT commitments",
@@ -302,6 +360,7 @@ impl IkmpSender {
         }
         let row_bytes = packed_bytes(self.n_ots);
         let mut q_rows = Vec::with_capacity(KAPPA);
+        let mut t_cols = Vec::with_capacity(KAPPA);
         for i in 0..KAPPA {
             let (c0, c1) = &msg3.seed_cts[i];
             let seed = self.base_receivers[i].decrypt(c0, c1)?;
@@ -320,11 +379,55 @@ impl IkmpSender {
             let q = if bit_get(&self.s, i) {
                 t.iter().zip(u).map(|(a, b)| a ^ b).collect()
             } else {
-                t
+                t.clone()
             };
             q_rows.push(q);
+            t_cols.push(t);
         }
+        self.verify_consistency(&t_cols, msg3)?;
         self.q_rows = q_rows;
+        Ok(())
+    }
+
+    /// ALSZ15 consistency check: for every column pair `(α, β)` the receiver
+    /// must have committed to the four hashes `Hc(t_α^a ⊕ t_β^b)`; the
+    /// sender checks the two entries at its secret index pair
+    /// `(s_α, s_β)` and `(1−s_α, 1−s_β)`, plus `u^α ≠ u^β`. An honest
+    /// receiver passes because `G(k_i^{s_i}) ⊕ u^i = G(k_i^{1−s_i}) ⊕ r`;
+    /// any inconsistent implicit choice vector `r^α ≠ r^β` fails the second
+    /// equality, and a receiver that forges the check hashes must guess the
+    /// sender's secret bits. The duplicate-`u` check is statistical: an
+    /// honest receiver aborts with probability at most `C(κ,2)·2^{-m}`, which
+    /// is why instances are required to carry at least [`MIN_IKNP_OTS`] OTs.
+    fn verify_consistency(&self, t_cols: &[Vec<u8>], msg3: &IkmpMsg3) -> Result<()> {
+        let n_pairs = KAPPA * (KAPPA - 1) / 2;
+        if msg3.consistency.len() != n_pairs * 4 * CHECK_HASH_BYTES {
+            return Err(OtError::InvalidMessage("bad IKNP consistency-check length"));
+        }
+        let mut offset = 0usize;
+        for alpha in 0..KAPPA {
+            for beta in (alpha + 1)..KAPPA {
+                let entry = |idx: usize| -> &[u8] {
+                    let start = offset + idx * CHECK_HASH_BYTES;
+                    &msg3.consistency[start..start + CHECK_HASH_BYTES]
+                };
+                let s_a = usize::from(bit_get(&self.s, alpha));
+                let s_b = usize::from(bit_get(&self.s, beta));
+                let t_ab = xor_mask(&t_cols[alpha], &t_cols[beta]);
+                if entry(s_a * 2 + s_b) != check_hash(alpha, beta, &t_ab) {
+                    return Err(OtError::InvalidMessage("IKNP consistency check failed"));
+                }
+                let u_ab = xor_mask(&msg3.u_cols[alpha], &msg3.u_cols[beta]);
+                let t_u = xor_mask(&t_ab, &u_ab);
+                if entry((1 - s_a) * 2 + (1 - s_b)) != check_hash(alpha, beta, &t_u) {
+                    return Err(OtError::InvalidMessage("IKNP consistency check failed"));
+                }
+                if msg3.u_cols[alpha] == msg3.u_cols[beta] {
+                    return Err(OtError::InvalidMessage("IKNP consistency check failed"));
+                }
+                offset += 4 * CHECK_HASH_BYTES;
+            }
+        }
         Ok(())
     }
 
@@ -402,6 +505,11 @@ impl IkmpReceiver {
         l_bytes: usize,
         choices: Vec<bool>,
     ) -> Result<(Self, IkmpMsg1)> {
+        if n_ots < MIN_IKNP_OTS {
+            return Err(OtError::InvalidMessage(
+                "IKNP requires at least MIN_IKNP_OTS extended OTs",
+            ));
+        }
         if choices.len() != n_ots {
             return Err(OtError::InvalidMessage("choice vector length mismatch"));
         }
@@ -441,6 +549,7 @@ impl IkmpReceiver {
         let mut seed_cts = Vec::with_capacity(KAPPA);
         let mut u_cols = Vec::with_capacity(KAPPA);
         let mut t_rows = Vec::with_capacity(KAPPA);
+        let mut t1_rows = Vec::with_capacity(KAPPA);
         for i in 0..KAPPA {
             let mut k0 = [0u8; SEED_BYTES];
             let mut k1 = [0u8; SEED_BYTES];
@@ -458,11 +567,35 @@ impl IkmpReceiver {
                 .collect();
             u_cols.push(u);
             t_rows.push(t);
+            t1_rows.push(t_prime);
             k0.zeroize();
             k1.zeroize();
         }
+        // ALSZ15 consistency check: commit to all four hashes for every
+        // column pair before the sender reveals its messages.
+        let mut consistency = Vec::with_capacity(KAPPA * (KAPPA - 1) / 2 * 4 * CHECK_HASH_BYTES);
+        for alpha in 0..KAPPA {
+            for beta in (alpha + 1)..KAPPA {
+                for (ta, tb) in [
+                    (&t_rows[alpha], &t_rows[beta]),
+                    (&t_rows[alpha], &t1_rows[beta]),
+                    (&t1_rows[alpha], &t_rows[beta]),
+                    (&t1_rows[alpha], &t1_rows[beta]),
+                ] {
+                    let x = xor_mask(ta, tb);
+                    consistency.extend_from_slice(&check_hash(alpha, beta, &x));
+                }
+            }
+        }
+        for row in &mut t1_rows {
+            row.zeroize();
+        }
         self.t_rows = t_rows;
-        Ok(IkmpMsg3 { seed_cts, u_cols })
+        Ok(IkmpMsg3 {
+            seed_cts,
+            u_cols,
+            consistency,
+        })
     }
 
     /// The receiver's choice bits `r_j` (fixed at [`Self::start`]).
@@ -530,8 +663,21 @@ pub fn extend_ot(
     pairs: &[(Vec<u8>, Vec<u8>)],
 ) -> Result<(OtSenderOutput, OtReceiverOutput)> {
     let n_ots = pairs.len();
-    let (receiver, msg1) = IkmpReceiver::start(n_ots, l_bytes)?;
-    let (sender, receiver) = extend_ot_inner(l_bytes, pairs, msg1, receiver)?;
+    let total = n_ots.max(MIN_IKNP_OTS);
+    let mut padded = Vec::with_capacity(total);
+    padded.extend_from_slice(pairs);
+    for _ in n_ots..total {
+        let mut m0 = vec![0u8; l_bytes];
+        let mut m1 = vec![0u8; l_bytes];
+        random_bytes(&mut m0)?;
+        random_bytes(&mut m1)?;
+        padded.push((m0, m1));
+    }
+    let (receiver, msg1) = IkmpReceiver::start(total, l_bytes)?;
+    let (mut sender, mut receiver) = extend_ot_inner(l_bytes, &padded, msg1, receiver)?;
+    sender.pairs.truncate(n_ots);
+    receiver.choices.truncate(n_ots);
+    receiver.messages.truncate(n_ots);
     Ok((sender, receiver))
 }
 
@@ -547,8 +693,29 @@ pub fn extend_ot_with_choices(
     choices: Vec<bool>,
 ) -> Result<(OtSenderOutput, OtReceiverOutput)> {
     let n_ots = pairs.len();
-    let (receiver, msg1) = IkmpReceiver::start_with_choices(n_ots, l_bytes, choices)?;
-    let (sender, receiver) = extend_ot_inner(l_bytes, pairs, msg1, receiver)?;
+    if choices.len() != n_ots {
+        return Err(OtError::InvalidMessage("choice vector length mismatch"));
+    }
+    let total = n_ots.max(MIN_IKNP_OTS);
+    let mut padded_pairs = Vec::with_capacity(total);
+    padded_pairs.extend_from_slice(pairs);
+    let mut padded_choices = Vec::with_capacity(total);
+    padded_choices.extend_from_slice(&choices);
+    for _ in n_ots..total {
+        let mut m0 = vec![0u8; l_bytes];
+        let mut m1 = vec![0u8; l_bytes];
+        random_bytes(&mut m0)?;
+        random_bytes(&mut m1)?;
+        padded_pairs.push((m0, m1));
+        let mut b = [0u8; 1];
+        random_bytes(&mut b)?;
+        padded_choices.push(b[0] & 1 == 1);
+    }
+    let (receiver, msg1) = IkmpReceiver::start_with_choices(total, l_bytes, padded_choices)?;
+    let (mut sender, mut receiver) = extend_ot_inner(l_bytes, &padded_pairs, msg1, receiver)?;
+    sender.pairs.truncate(n_ots);
+    receiver.choices.truncate(n_ots);
+    receiver.messages.truncate(n_ots);
     Ok((sender, receiver))
 }
 
@@ -986,6 +1153,191 @@ pub fn authenticated_bits_two_party_with_key(
     })
 }
 
+/// One party's share of a two-party authenticated daBit: a random bit that is
+/// authenticated in both MAC domains (Boolean `GF(2^64)` degree-1 Shamir
+/// layout and `Z_q` degree-1 Shamir layout).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AuthDaBitShare {
+    /// Boolean-domain share (`bit` XOR share and `GF(2^64)` MAC share).
+    pub boolean: AuthBitShare,
+    /// Arithmetic-domain share over `Z_q` (`val` share and `Z_q` MAC share).
+    pub arith: ZqAuth,
+}
+
+/// Key material for two-party authenticated daBit generation: one
+/// [`AuthKey`] pair for the Boolean domain and the two `Z_q` key shares for
+/// the arithmetic domain.
+pub struct AuthDaBitKey {
+    /// Boolean-domain `GF(2^64)` MAC key pair.
+    pub boolean: AuthKey,
+    /// Party 0's `Z_q` MAC key share `Δ0`.
+    pub zq_delta0: u32,
+    /// Party 1's `Z_q` MAC key share `Δ1`.
+    pub zq_delta1: u32,
+}
+
+fn random_mod(modulus: u32) -> Result<u32> {
+    let mut buf = [0u8; 4];
+    random_bytes(&mut buf)?;
+    Ok(u32::from_le_bytes(buf) % modulus)
+}
+
+impl AuthDaBitKey {
+    /// Sample a fresh key: random Boolean [`AuthKey`] plus random `Z_q` key
+    /// shares modulo the odd `modulus`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for a zero/even modulus, or
+    /// [`OtError::Randomness`] on RNG failure.
+    pub fn random(modulus: u32) -> Result<Self> {
+        if modulus < 3 || modulus.is_multiple_of(2) {
+            return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+        }
+        Ok(Self {
+            boolean: AuthKey::random()?,
+            zq_delta0: random_mod(modulus)?,
+            zq_delta1: random_mod(modulus)?,
+        })
+    }
+
+    /// Degree-1 `Z_q` alpha shares matching the
+    /// [`super::zq_spdz::ZqContext`] invariant `α_q = 2α0 − α1`:
+    /// `α0 = Δ0/2`, `α1 = −Δ1`, so `2α0 − α1 = Δ0 + Δ1 = α_q`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for a zero/even modulus.
+    pub fn zq_alpha_shares(&self, modulus: u32) -> Result<[u32; 2]> {
+        if modulus < 3 || modulus.is_multiple_of(2) {
+            return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+        }
+        let inv2 = modulus.div_ceil(2); // 2^{-1} mod odd modulus
+        Ok([
+            zq_mul(inv2, self.zq_delta0, modulus),
+            sub_mod(0, self.zq_delta1, modulus),
+        ])
+    }
+}
+
+/// Generate `count` two-party authenticated daBits from OT, modulo the odd
+/// `modulus` `q`.
+///
+/// The bit is the Boolean-authenticated bit from \(see [`authenticated_bits_two_party_with_key`]);
+/// its arithmetic shares are `a0 = x0` (party 0's Boolean share) and
+/// `a1 = x1·(1 − 2x0)` delivered to party 1 by OT, so
+/// `a0 + a1 = x0 ⊕ x1 (mod q)`. The `Z_q` MAC shares hold
+/// `2m0 − m1 = α_q · d (mod q)` with `α_q = Δ0 + Δ1`, using two
+/// additive-correlation OTs for the cross domain terms. Callers can feed the
+/// alpha shares into [`super::zq_spdz::ZqContext`] /
+/// [`super::spdz::SpdzContext`].
+///
+/// # Errors
+///
+/// Returns [`OtError`] from the COT/IKNP rounds or for an invalid modulus.
+pub fn authenticated_dabits_two_party(
+    count: usize,
+    modulus: u32,
+) -> Result<(AuthDaBitKey, Vec<AuthDaBitShare>, Vec<AuthDaBitShare>)> {
+    let key = AuthDaBitKey::random(modulus)?;
+    let (party0, party1) = authenticated_dabits_two_party_with_key(count, modulus, &key)?;
+    Ok((key, party0, party1))
+}
+
+/// [`authenticated_dabits_two_party`] under a caller-held [`AuthDaBitKey`],
+/// so the daBits share the Boolean and `Z_q` MAC keys of the caller's
+/// authenticated triples and alpha shares.
+///
+/// # Errors
+///
+/// Returns [`OtError`] from the COT/IKNP rounds or for an invalid modulus.
+pub fn authenticated_dabits_two_party_with_key(
+    count: usize,
+    modulus: u32,
+    key: &AuthDaBitKey,
+) -> Result<(Vec<AuthDaBitShare>, Vec<AuthDaBitShare>)> {
+    if modulus < 3 || modulus.is_multiple_of(2) {
+        return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+    }
+    let bits = authenticated_bits_two_party_with_key(count, &key.boolean)?;
+    let inv2 = modulus.div_ceil(2);
+
+    // OT 1 (P0 sender, P1 choice x1): delivers a1 = x1 * (1 - 2*x0) mod q.
+    let mut arith_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(count);
+    let mut choices_x1: Vec<bool> = Vec::with_capacity(count);
+    for j in 0..count {
+        let x0 = bits.party0[j].bit;
+        let x1 = bits.party1[j].bit;
+        let m1 = if x0 { modulus - 1 } else { 1 };
+        arith_pairs.push((0u32.to_le_bytes().to_vec(), m1.to_le_bytes().to_vec()));
+        choices_x1.push(x1);
+    }
+    let (_s1, r_arith) = extend_ot_with_choices(4, &arith_pairs, choices_x1.clone())?;
+
+    // OT 2 (P1 sender, P0 choice x0): delivers Δ1 * x0 to P0.
+    let d1_pair = (
+        0u32.to_le_bytes().to_vec(),
+        key.zq_delta1.to_le_bytes().to_vec(),
+    );
+    let ot2_pairs = vec![d1_pair; count];
+    let choices_x0: Vec<bool> = (0..count).map(|j| bits.party0[j].bit).collect();
+    let (_s2, r_m0_cross) = extend_ot_with_choices(4, &ot2_pairs, choices_x0)?;
+
+    // OT 3 (P0 sender, P1 choice x1): delivers Δ0 * a1 to P1.
+    let mut ot3_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(count);
+    let mut choices_x1_3: Vec<bool> = Vec::with_capacity(count);
+    for j in 0..count {
+        let x0 = bits.party0[j].bit;
+        let x1 = bits.party1[j].bit;
+        let val = if x0 {
+            sub_mod(0, key.zq_delta0, modulus)
+        } else {
+            key.zq_delta0
+        };
+        ot3_pairs.push((0u32.to_le_bytes().to_vec(), val.to_le_bytes().to_vec()));
+        choices_x1_3.push(x1);
+    }
+    let (_s3, r_m1_cross) = extend_ot_with_choices(4, &ot3_pairs, choices_x1_3)?;
+
+    let mut party0 = Vec::with_capacity(count);
+    let mut party1 = Vec::with_capacity(count);
+    for j in 0..count {
+        let x0 = bits.party0[j].bit;
+        let a1 = u32::from_le_bytes(
+            r_arith.messages[j]
+                .as_slice()
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad daBit OT payload"))?,
+        );
+        let cross0 = u32::from_le_bytes(
+            r_m0_cross.messages[j]
+                .as_slice()
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad daBit OT payload"))?,
+        );
+        let cross1 = u32::from_le_bytes(
+            r_m1_cross.messages[j]
+                .as_slice()
+                .try_into()
+                .map_err(|_| OtError::InvalidMessage("bad daBit OT payload"))?,
+        );
+        let a0 = u32::from(x0);
+        let direct0 = if x0 { key.zq_delta0 } else { 0 };
+        let m0 = zq_mul(inv2, zq_add(direct0, cross0, modulus), modulus);
+        let m1_inside = zq_add(zq_mul(key.zq_delta1, a1, modulus), cross1, modulus);
+        let m1 = sub_mod(0, m1_inside, modulus);
+        party0.push(AuthDaBitShare {
+            boolean: bits.party0[j],
+            arith: ZqAuth { val: a0, mac: m0 },
+        });
+        party1.push(AuthDaBitShare {
+            boolean: bits.party1[j],
+            arith: ZqAuth { val: a1, mac: m1 },
+        });
+    }
+    Ok((party0, party1))
+}
+
 fn u64_from_msg(msg: &[u8]) -> Result<u64> {
     Ok(u64::from_le_bytes(msg.try_into().map_err(|_| {
         OtError::InvalidMessage("bad 64-bit OT payload")
@@ -1120,10 +1472,25 @@ pub fn authenticated_triples_two_party(
     count: usize,
 ) -> Result<(Vec<AuthTripleShare>, Vec<AuthTripleShare>, AuthKey)> {
     let key = AuthKey::random()?;
-    let bits = authenticated_bits_two_party_with_key(2 * count, &key)?;
+    let (p0, p1) = authenticated_triples_two_party_with_key(count, &key)?;
+    Ok((p0, p1, key))
+}
+
+/// [`authenticated_triples_two_party`] under a caller-held [`AuthKey`], so
+/// the triples can be combined with other authenticated bits, daBits and
+/// triples under the same MAC key.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the COT/IKNP rounds.
+pub fn authenticated_triples_two_party_with_key(
+    count: usize,
+    key: &AuthKey,
+) -> Result<(Vec<AuthTripleShare>, Vec<AuthTripleShare>)> {
+    let bits = authenticated_bits_two_party_with_key(2 * count, key)?;
     let (a0, b0) = bits.party0.split_at(count);
     let (a1, b1) = bits.party1.split_at(count);
-    let (c0, c1) = authenticated_and_two_party(&key, a0, a1, b0, b1)?;
+    let (c0, c1) = authenticated_and_two_party(key, a0, a1, b0, b1)?;
     let mut p0 = Vec::with_capacity(count);
     let mut p1 = Vec::with_capacity(count);
     for i in 0..count {
@@ -1138,21 +1505,16 @@ pub fn authenticated_triples_two_party(
             c: c1[i],
         });
     }
-    Ok((p0, p1, key))
+    Ok((p0, p1))
 }
 
 /// Pack `triple_words` 64-lane authenticated Boolean triples into the
-/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout,
-/// together with the matching degree-1 alpha shares.
-///
-/// # Errors
-///
-/// Propagates [`OtError`] from the triple generation.
-pub fn lane_triples_two_party(
+/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout.
+fn pack_lane_triples(
     triple_words: usize,
-) -> Result<([Vec<AuthLaneBeaverShare>; 2], [u64; 2])> {
-    let lanes = triple_words * 64;
-    let (t0, t1, key) = authenticated_triples_two_party(lanes)?;
+    t0: &[AuthTripleShare],
+    t1: &[AuthTripleShare],
+) -> [Vec<AuthLaneBeaverShare>; 2] {
     let pack_lane = |bits: &[AuthBitShare]| -> AuthLane {
         let mut val = 0u64;
         let mut macs = [0u64; 64];
@@ -1179,7 +1541,171 @@ pub fn lane_triples_two_party(
             })
             .collect()
     };
-    Ok(([pack_party(&t0), pack_party(&t1)], key.alpha_shares()))
+    [pack_party(t0), pack_party(t1)]
+}
+
+/// Pack `triple_words` 64-lane authenticated Boolean triples into the
+/// [`super::spdz::SpdzContext`] per-party [`AuthLaneBeaverShare`] layout,
+/// together with the matching degree-1 alpha shares.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the triple generation.
+pub fn lane_triples_two_party(
+    triple_words: usize,
+) -> Result<([Vec<AuthLaneBeaverShare>; 2], [u64; 2])> {
+    let lanes = triple_words * 64;
+    let (t0, t1, key) = authenticated_triples_two_party(lanes)?;
+    Ok((
+        pack_lane_triples(triple_words, &t0, &t1),
+        key.alpha_shares(),
+    ))
+}
+
+/// [`lane_triples_two_party`] under a caller-held [`AuthKey`].
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the triple generation.
+pub fn lane_triples_two_party_with_key(
+    triple_words: usize,
+    key: &AuthKey,
+) -> Result<[Vec<AuthLaneBeaverShare>; 2]> {
+    let lanes = triple_words * 64;
+    let (t0, t1) = authenticated_triples_two_party_with_key(lanes, key)?;
+    Ok(pack_lane_triples(triple_words, &t0, &t1))
+}
+
+/// Complete two-party OT-preprocessing bundle under one shared pair of MAC
+/// keys: authenticated 64-lane Boolean Beaver triples, authenticated daBits
+/// in both MAC domains, and the degree-1 alpha shares for
+/// [`super::spdz::SpdzContext`] and [`super::zq_spdz::ZqContext`].
+///
+/// Productionised replacement for the OS-RNG trusted preprocessor: every
+/// piece is generated from base OT + IKNP extension + COT under one Boolean
+/// [`AuthKey`] (`alpha = Δ0 ⊕ Δ1`) and one `Z_q` key pair (`α_q = Δ0 + Δ1`),
+/// so all material is mutually consistent.
+pub struct TwoPartyPreprocessing {
+    /// Boolean `GF(2^64)` MAC key pair.
+    pub boolean_key: AuthKey,
+    /// Party 0's `Z_q` MAC key share.
+    pub zq_delta0: u32,
+    /// Party 1's `Z_q` MAC key share.
+    pub zq_delta1: u32,
+    /// Per-party 64-lane authenticated Beaver triples.
+    pub party_triples: [Vec<AuthLaneBeaverShare>; 2],
+    /// Per-party authenticated daBits (Boolean bit + `Z_q` value per entry).
+    pub party_dabits: [Vec<AuthDaBitShare>; 2],
+}
+
+impl Drop for TwoPartyPreprocessing {
+    fn drop(&mut self) {
+        self.boolean_key = AuthKey {
+            delta0: 0,
+            delta1: 0,
+        };
+        self.zq_delta0 = 0;
+        self.zq_delta1 = 0;
+        for party in &mut self.party_triples {
+            for t in party.iter_mut() {
+                t.zeroize();
+            }
+        }
+    }
+}
+
+impl TwoPartyPreprocessing {
+    /// Degree-1 Boolean alpha shares for
+    /// [`super::spdz::SpdzContext::from_preprocessed_two_party`].
+    #[must_use]
+    pub fn spdz_alpha_shares(&self) -> [u64; 2] {
+        self.boolean_key.alpha_shares()
+    }
+
+    /// Degree-1 `Z_q` alpha shares for
+    /// [`super::zq_spdz::ZqContext::from_preprocessed_two_party`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OtError::InvalidMessage`] for a zero/even modulus.
+    pub fn zq_alpha_shares(&self, modulus: u32) -> Result<[u32; 2]> {
+        if modulus < 3 || modulus.is_multiple_of(2) {
+            return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+        }
+        let inv2 = modulus.div_ceil(2);
+        Ok([
+            zq_mul(inv2, self.zq_delta0, modulus),
+            sub_mod(0, self.zq_delta1, modulus),
+        ])
+    }
+
+    /// Build the two-party [`super::spdz::SpdzContext`] from this bundle's
+    /// triples and Boolean alpha shares.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`super::BooleanMpcError`] from
+    /// [`super::spdz::SpdzContext::from_preprocessed_two_party`].
+    pub fn spdz_context(
+        &self,
+    ) -> std::result::Result<super::spdz::SpdzContext, super::BooleanMpcError> {
+        super::spdz::SpdzContext::from_preprocessed_two_party(
+            self.spdz_alpha_shares(),
+            self.party_triples.clone(),
+        )
+    }
+
+    /// Build the two-party [`super::zq_spdz::ZqContext`] from this bundle's
+    /// `Z_q` alpha shares.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`super::BooleanMpcError::Ot`] for an invalid modulus or
+    /// propagates [`super::zq_spdz::ZqContext::from_preprocessed_two_party`].
+    pub fn zq_context(
+        &self,
+        modulus: u32,
+    ) -> std::result::Result<super::zq_spdz::ZqContext, super::BooleanMpcError> {
+        let shares = self
+            .zq_alpha_shares(modulus)
+            .map_err(|e| super::BooleanMpcError::Ot(e.to_string()))?;
+        super::zq_spdz::ZqContext::from_preprocessed_two_party(shares, modulus)
+    }
+}
+
+/// Generate a complete [`TwoPartyPreprocessing`] bundle from OT:
+/// `triple_words` 64-lane authenticated Boolean triples and `dabit_count`
+/// authenticated daBits modulo the odd `modulus`, under one shared Boolean
+/// [`AuthKey`] and `Z_q` key pair.
+///
+/// # Errors
+///
+/// Returns [`OtError`] from the OT rounds or for an invalid modulus.
+pub fn preprocess_two_party(
+    triple_words: usize,
+    dabit_count: usize,
+    modulus: u32,
+) -> Result<TwoPartyPreprocessing> {
+    if modulus < 3 || modulus.is_multiple_of(2) {
+        return Err(OtError::InvalidMessage("daBit modulus must be odd >= 3"));
+    }
+    let boolean_key = AuthKey::random()?;
+    let zq_delta0 = random_mod(modulus)?;
+    let zq_delta1 = random_mod(modulus)?;
+    let party_triples = lane_triples_two_party_with_key(triple_words, &boolean_key)?;
+    let dabit_key = AuthDaBitKey {
+        boolean: boolean_key,
+        zq_delta0,
+        zq_delta1,
+    };
+    let (p0, p1) = authenticated_dabits_two_party_with_key(dabit_count, modulus, &dabit_key)?;
+    Ok(TwoPartyPreprocessing {
+        boolean_key,
+        zq_delta0,
+        zq_delta1,
+        party_triples,
+        party_dabits: [p0, p1],
+    })
 }
 
 fn sub_mod(a: u32, b: u32, modulus: u32) -> u32 {
@@ -1229,6 +1755,95 @@ mod tests {
             };
             assert_eq!(&receiver.messages[j], want, "OT {j}");
         }
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_tampered_u_columns() {
+        let m = MIN_IKNP_OTS;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let mut msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        // A malicious receiver commits to the honest check hashes but then
+        // flips a bit in one u column (an inconsistent implicit choice vector).
+        msg3.u_cols[0][0] ^= 1;
+        let err = sender
+            .handle_msg3(&msg3)
+            .expect_err("tampered u column must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_forged_hashes() {
+        let m = MIN_IKNP_OTS;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        // The sender checks two of the four hashes per column pair — the
+        // entries indexed by (s_α, s_β) and (1−s_α, 1−s_β). Flip each checked
+        // entry of the first pair and expect rejection.
+        let s = sender.correlation();
+        let sa = usize::from(bit_get(&s, 0));
+        let sb = usize::from(bit_get(&s, 1));
+        for idx in [sa * 2 + sb, (1 - sa) * 2 + (1 - sb)] {
+            let mut tampered = msg3.clone();
+            tampered.consistency[idx * CHECK_HASH_BYTES] ^= 1;
+            assert!(
+                sender.handle_msg3(&tampered).is_err(),
+                "forged checked hash {idx} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_duplicate_u_columns() {
+        let m = MIN_IKNP_OTS;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let mut msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        // Two identical u columns break the sender's check.
+        msg3.u_cols[1] = msg3.u_cols[0].clone();
+        let err = sender
+            .handle_msg3(&msg3)
+            .expect_err("duplicate u columns must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+    }
+
+    #[test]
+    fn iknp_consistency_check_rejects_malformed_blob_and_shape() {
+        let m = MIN_IKNP_OTS;
+        let l = 16usize;
+        let (mut receiver, msg1) = IkmpReceiver::start(m, l).expect("receiver");
+        let (mut sender, msg2) = IkmpSender::start(m, l, &msg1).expect("sender");
+        let mut msg3 = receiver.handle_msg2(&msg2).expect("msg3");
+        let expected = KAPPA * (KAPPA - 1) / 2 * 4 * CHECK_HASH_BYTES;
+        assert_eq!(msg3.consistency.len(), expected);
+        msg3.consistency.pop();
+        assert!(sender.handle_msg3(&msg3).is_err());
+    }
+
+    #[test]
+    fn iknp_round_api_rejects_instances_below_the_consistency_minimum() {
+        let l = 16usize;
+        let err = IkmpReceiver::start(MIN_IKNP_OTS - 1, l)
+            .err()
+            .expect("short IKNP instance must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+        let (_, msg1) = IkmpReceiver::start(MIN_IKNP_OTS, l).expect("receiver");
+        let err = IkmpSender::start(MIN_IKNP_OTS - 1, l, &msg1)
+            .err()
+            .expect("short IKNP sender instance must be rejected");
+        assert!(matches!(err, OtError::InvalidMessage(_)));
+        let choices = vec![false; 4];
+        let pairs: Vec<(Vec<u8>, Vec<u8>)> = vec![(vec![1u8], vec![2u8]); 4];
+        assert!(extend_ot_with_choices(1, &pairs, vec![false; 3]).is_err());
+        // A short explicit-choice request is padded to MIN_IKNP_OTS and
+        // returns only the requested prefix.
+        let (_s, r) = extend_ot_with_choices(1, &pairs, choices).expect("padded choices");
+        assert_eq!(r.choices.len(), 4);
+        assert_eq!(r.messages.len(), 4);
     }
 
     #[test]
@@ -1371,6 +1986,193 @@ mod tests {
         let opened = ctx.open_and_record(&shares);
         ctx.verify_mac_batch()
             .expect("MAC check with distributed triple");
+        assert_eq!(opened, xs[0] & ys[0]);
+    }
+
+    #[test]
+    fn authenticated_dabits_from_ot_match_in_both_domains() {
+        use crate::boolean_mpc::spdz::gf2_64_mul as gmul;
+        use crate::boolean_mpc::zq_spdz::sub_mod as zq_sub;
+        let q = 8_380_417u32;
+        let count = 24usize;
+        let (key, p0, p1) = authenticated_dabits_two_party(count, q).expect("dabits");
+        let zq_alpha_shares = key.zq_alpha_shares(q).expect("zq alpha");
+        // Z_q interpolation (λ0 = 2, λ1 = -1): α = 2α0 − α1 = Δ0 + Δ1.
+        let alpha_q = {
+            let two_a0 = zq_add(zq_alpha_shares[0], zq_alpha_shares[0], q);
+            zq_sub(two_a0, zq_alpha_shares[1], q)
+        };
+        assert_eq!(alpha_q, zq_add(key.zq_delta0, key.zq_delta1, q));
+        let alpha_b = key.boolean.alpha();
+        let mut ones = 0usize;
+        for j in 0..count {
+            let d_bool = p0[j].boolean.bit ^ p1[j].boolean.bit;
+            let d_arith = zq_add(p0[j].arith.val, p1[j].arith.val, q);
+            assert_eq!(d_arith, u32::from(d_bool), "daBit {j} domain mismatch");
+            // Z_q MAC invariant: 2m0 − m1 = α_q · d.
+            let two_m0 = zq_add(p0[j].arith.mac, p0[j].arith.mac, q);
+            let lhs_q = zq_sub(two_m0, p1[j].arith.mac, q);
+            let rhs_q = if d_bool { alpha_q } else { 0 };
+            assert_eq!(lhs_q, rhs_q, "Z_q MAC invariant {j}");
+            // Boolean MAC invariant: 2m0 ⊕ m1 = 3 α_B d.
+            let lhs_b = gmul(2, p0[j].boolean.mac) ^ p1[j].boolean.mac;
+            let rhs_b = if d_bool { gmul(3, alpha_b) } else { 0 };
+            assert_eq!(lhs_b, rhs_b, "Boolean MAC invariant {j}");
+            if d_bool {
+                ones += 1;
+            }
+        }
+        assert!(ones > 0 && ones < count, "daBits must be random bits");
+    }
+
+    #[test]
+    fn authenticated_dabits_validate_against_spdz_and_zq_contexts() {
+        use crate::boolean_mpc::spdz::SpdzContext;
+        use crate::boolean_mpc::zq_spdz::ZqContext;
+        let q = 8_380_417u32;
+        // One full 64-lane Boolean word of daBits.
+        let count = 64usize;
+        let (key, p0, p1) = authenticated_dabits_two_party(count, q).expect("dabits");
+
+        // Boolean domain: pack the 64 boolean shares into AuthLane words and
+        // open through a SpdzContext built from the distributed alpha shares.
+        let mut spdz =
+            SpdzContext::from_preprocessed_two_party(key.boolean.alpha_shares(), [vec![], vec![]])
+                .expect("spdz ctx");
+        let pack = |party: &[AuthDaBitShare]| -> AuthLane {
+            let mut val = 0u64;
+            let mut macs = [0u64; 64];
+            for (lane, d) in party.iter().enumerate() {
+                if d.boolean.bit {
+                    val |= 1u64 << lane;
+                }
+                macs[lane] = d.boolean.mac;
+            }
+            AuthLane { val, macs }
+        };
+        let lane0 = pack(&p0);
+        let lane1 = pack(&p1);
+        let opened_bool = spdz.open_and_record(&[lane0, lane1]);
+        spdz.verify_mac_batch()
+            .expect("Boolean MAC check of daBits");
+        let mut expect_bool = 0u64;
+        for (lane, (a, b)) in p0.iter().zip(p1.iter()).enumerate() {
+            if a.boolean.bit ^ b.boolean.bit {
+                expect_bool |= 1u64 << lane;
+            }
+        }
+        assert_eq!(opened_bool, expect_bool);
+
+        // Z_q domain: open each arithmetic daBit share through a ZqContext.
+        let mut zq =
+            ZqContext::from_preprocessed_two_party(key.zq_alpha_shares(q).expect("zq alpha"), q)
+                .expect("zq ctx");
+        for (j, (a, b)) in p0.iter().zip(p1.iter()).enumerate() {
+            let opened = zq.open_and_record(&[a.arith, b.arith]);
+            let want = u32::from(a.boolean.bit ^ b.boolean.bit);
+            assert_eq!(opened, want, "Z_q open of daBit {j}");
+        }
+        zq.verify_mac_batch().expect("Z_q MAC check of daBits");
+    }
+
+    #[test]
+    fn preprocess_two_party_bundle_validates_in_both_mac_domains() {
+        use crate::boolean_mpc::spdz::gf2_64_mul;
+        let q = 8_380_417u32;
+        let count = 64usize;
+        let pp = preprocess_two_party(1, count, q).expect("bundle");
+        let alpha_b = pp.boolean_key.alpha();
+        assert_eq!(pp.spdz_alpha_shares(), pp.boolean_key.alpha_shares());
+
+        // Z_q alpha shares interpolate to delta0 + delta1.
+        let zq_shares = pp.zq_alpha_shares(q).expect("zq alpha");
+        let two_a0 = zq_add(zq_shares[0], zq_shares[0], q);
+        let alpha_q = sub_mod(two_a0, zq_shares[1], q);
+        assert_eq!(alpha_q, zq_add(pp.zq_delta0, pp.zq_delta1, q));
+
+        // Boolean domain: open the packed daBit word through the SpdzContext
+        // built from the bundle's triples and alpha shares.
+        let mut spdz = pp.spdz_context().expect("spdz ctx");
+        let pack = |party: &[AuthDaBitShare]| -> AuthLane {
+            let mut val = 0u64;
+            let mut macs = [0u64; 64];
+            for (lane, d) in party.iter().enumerate() {
+                if d.boolean.bit {
+                    val |= 1u64 << lane;
+                }
+                macs[lane] = d.boolean.mac;
+            }
+            AuthLane { val, macs }
+        };
+        let opened = spdz.open_and_record(&[pack(&pp.party_dabits[0]), pack(&pp.party_dabits[1])]);
+        spdz.verify_mac_batch()
+            .expect("Boolean MAC check of bundle daBits");
+        let mut expect_bool = 0u64;
+        for (lane, (a, b)) in pp.party_dabits[0]
+            .iter()
+            .zip(pp.party_dabits[1].iter())
+            .enumerate()
+        {
+            if a.boolean.bit ^ b.boolean.bit {
+                expect_bool |= 1u64 << lane;
+            }
+        }
+        assert_eq!(opened, expect_bool);
+
+        // Z_q domain: open each arithmetic daBit share through the ZqContext.
+        let mut zq = pp.zq_context(q).expect("zq ctx");
+        for (j, (a, b)) in pp.party_dabits[0]
+            .iter()
+            .zip(pp.party_dabits[1].iter())
+            .enumerate()
+        {
+            let value = zq.open_and_record(&[a.arith, b.arith]);
+            assert_eq!(value, u32::from(a.boolean.bit ^ b.boolean.bit));
+            let lhs = {
+                let two_m0 = zq_add(a.arith.mac, a.arith.mac, q);
+                sub_mod(two_m0, b.arith.mac, q)
+            };
+            assert_eq!(lhs, if value == 1 { alpha_q } else { 0 }, "Z_q daBit {j}");
+        }
+        zq.verify_mac_batch()
+            .expect("Z_q MAC check of bundle daBits");
+
+        // The triples share the same Boolean alpha: check the lane MAC
+        // invariant for every bit of the 64-lane word.
+        let t0 = &pp.party_triples[0][0];
+        let t1 = &pp.party_triples[1][0];
+        let av = t0.a.val ^ t1.a.val;
+        let bv = t0.b.val ^ t1.b.val;
+        let cv = t0.c.val ^ t1.c.val;
+        assert_eq!(cv, av & bv, "triple value shares");
+        for bit in 0..64 {
+            for (name, val, m0, m1) in [
+                ("a", av, t0.a.macs[bit], t1.a.macs[bit]),
+                ("b", bv, t0.b.macs[bit], t1.b.macs[bit]),
+                ("c", cv, t0.c.macs[bit], t1.c.macs[bit]),
+            ] {
+                let rhs = if (val >> bit) & 1 == 1 {
+                    gf2_64_mul(3, alpha_b)
+                } else {
+                    0
+                };
+                assert_eq!(gf2_64_mul(2, m0) ^ m1, rhs, "triple {name} MAC bit {bit}");
+            }
+        }
+    }
+
+    #[test]
+    fn spdz_generate_distributed_two_party_runs_an_online_gate() {
+        use crate::boolean_mpc::spdz::SpdzContext;
+        let mut ctx = SpdzContext::generate_distributed_two_party(1).expect("distributed spdz ctx");
+        let xs = [0x0123_4567_89ab_cdefu64];
+        let ys = [0xf0f0_f0f0_f0f0_f0f0u64];
+        let xa = ctx.authenticate_lanes(&xs).expect("auth x");
+        let ya = ctx.authenticate_lanes(&ys).expect("auth y");
+        let za = ctx.and_auth_lanes(&xa, &ya).expect("and");
+        let shares: Vec<AuthLane> = (0..2).map(|p| za[p][0]).collect();
+        let opened = ctx.open_and_record(&shares);
+        ctx.verify_mac_batch().expect("MAC check with OT triples");
         assert_eq!(opened, xs[0] & ys[0]);
     }
 }

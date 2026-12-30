@@ -15,6 +15,61 @@ use confium_tc::error;
 /// [`confium_tc::Error::SchemeInternalError`].
 pub const ML_DSA_ERROR_BASE: u32 = 0x2200;
 
+/// Base for identifiable MAC-check abort codes inside
+/// [`confium_tc::Error::SchemeInternalError`]. The low bits carry the
+/// identified corrupt party index plus one; the bare base means the abort
+/// is unattributable. Decode with [`mac_check_failed_parties`].
+pub const MAC_ABORT_CODE_BASE: u32 = ML_DSA_ERROR_BASE | 0x40;
+
+/// Scheme-error code for a MAC-check abort with the given identified corrupt
+/// party (`None` for an unattributable abort).
+#[must_use]
+pub fn mac_abort_code(offender: Option<usize>) -> u32 {
+    match offender {
+        Some(party) => MAC_ABORT_CODE_BASE + 1 + u32::try_from(party).unwrap_or(u32::MAX - 1),
+        None => MAC_ABORT_CODE_BASE,
+    }
+}
+
+/// Decode a [`MAC_ABORT_CODE_BASE`]-based scheme-error code: `Some(vec![])`
+/// for an unattributable abort, `Some(vec![p])` when party `p` is
+/// identified, `None` for any other code.
+#[must_use]
+pub fn decode_mac_abort_code(code: u32) -> Option<Vec<usize>> {
+    if code < MAC_ABORT_CODE_BASE {
+        return None;
+    }
+    let offset = code - MAC_ABORT_CODE_BASE;
+    if offset == 0 {
+        Some(Vec::new())
+    } else {
+        Some(vec![(offset - 1) as usize])
+    }
+}
+
+/// Decode the party list carried by a threshold ML-DSA MAC-check abort:
+/// `Some(vec![])` for an unattributable abort, `Some(vec![p])` when party
+/// `p` is identified, `None` for any other error.
+#[must_use]
+pub fn mac_check_failed_parties(err: &confium_tc::Error) -> Option<Vec<usize>> {
+    match err {
+        confium_tc::Error::SchemeInternalError { code, .. } => decode_mac_abort_code(*code),
+        _ => None,
+    }
+}
+
+/// Party list of an [`Error::MacCheckFailed`] raised inside this crate
+/// (`Some(vec![])` when unattributable), or decoded from a framework error
+/// that carried a MAC-abort code; `None` for any other error.
+#[must_use]
+pub fn mac_check_failed_parties_of(err: &Error) -> Option<Vec<usize>> {
+    match err {
+        Error::MacCheckFailed { parties } => Some(parties.clone()),
+        Error::Framework { code } => decode_mac_abort_code(*code),
+        _ => None,
+    }
+}
+
 /// Threshold ML-DSA failure modes. Each variant maps to a distinct
 /// sub-code so a failure cause is identifiable by number.
 #[derive(Debug, thiserror::Error)]
@@ -166,6 +221,11 @@ pub enum Error {
         parties: Vec<usize>,
     },
 
+    /// An internal invariant of the networked session scheme was violated
+    /// (a bug, not an input error).
+    #[error("internal error: {0}")]
+    Internal(&'static str),
+
     /// A framework-level (session driver) error surfaced through the
     /// scheme boundary; the numeric code identifies the cause.
     #[error("framework error code {code}")]
@@ -222,6 +282,8 @@ pub mod code {
     pub const FRAMEWORK: u32 = 0x15;
     /// SPDZ MAC check failure (active corruption).
     pub const MAC_CHECK_FAILED: u32 = 0x16;
+    /// Internal invariant violation.
+    pub const INTERNAL: u32 = 0x17;
 }
 
 impl Error {
@@ -251,6 +313,7 @@ impl Error {
             Self::MissingKeyMaterial => c(code::MISSING_KEY_MATERIAL),
             Self::InvalidKeyLength { .. } => c(code::INVALID_KEY_LENGTH),
             Self::MacCheckFailed { .. } => c(code::MAC_CHECK_FAILED),
+            Self::Internal(_) => c(code::INTERNAL),
             Self::Randomness(_) => c(code::RANDOMNESS),
             Self::UnsupportedParameterSet(_) => c(code::UNSUPPORTED_PARAMETER_SET),
             Self::Framework { .. } => c(code::FRAMEWORK),
@@ -259,10 +322,22 @@ impl Error {
 
     /// Convert into the framework's `SchemeInternalError` with this
     /// scheme's code in the low bits. Used at every session → framework
-    /// boundary.
+    /// boundary. A [`Error::MacCheckFailed`] that identified a single
+    /// corrupt party (or an unattributable one) is encoded through
+    /// [`mac_abort_code`] so the session driver can decode
+    /// [`mac_check_failed_parties`].
     #[must_use]
     pub fn framework(self) -> confium_tc::Error {
-        error::SchemeInternalSnafu { code: self.code() }.build()
+        match &self {
+            Self::MacCheckFailed { parties } if parties.len() <= 1 => {
+                let offender = parties.first().copied();
+                error::SchemeInternalSnafu {
+                    code: mac_abort_code(offender),
+                }
+                .build()
+            }
+            _ => error::SchemeInternalSnafu { code: self.code() }.build(),
+        }
     }
 }
 

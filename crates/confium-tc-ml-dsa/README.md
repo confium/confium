@@ -32,9 +32,14 @@ per attempt are opened. `mpc::sign` is the semi-honest XOR-sharing
 reference path; `mpc::sign_authenticated` runs the same circuits on the
 shared SPDZ/TinyOT `GF(2^64)` Boolean MAC layer and the SPDZ `Z_q`
 arithmetic MAC layer (linked by authenticated daBits) and aborts on
-active tampering.
-Both are in-process simulators with OS-seeded preprocessing — see
-`docs/FULL-MPC-RESEARCH.md` for the protocol, cost model and staged
+active tampering. `mpc::sign_networked` runs the same circuits over the
+framework session engine as the registered `Full-MPC-ML-DSA-44/65/87`
+schemes (one session per signing attempt, one framework round per gate,
+opening or MAC-check batch; identifiable abort for three or more parties).
+`mpc::sign` / `mpc::sign_authenticated` are in-process simulators with
+OS-seeded preprocessing; the networked scheme takes trusted-dealer
+preprocessing blobs per attempt (`mpc::network::preprocess_attempt`) —
+see `docs/FULL-MPC-RESEARCH.md` for the protocol, cost model and staged
 plan, and `SECURITY.md` for the trust model.
 
 ## Verify without Confium

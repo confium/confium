@@ -21,13 +21,21 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
 | Full-MPC ML-DSA-44 (research) | FIPS 204 | 28,318 | 2420 B | 211 ms | computation (full-MPC research prototype #628; in-process simulator, semi-honest) |
 | Full-MPC ML-DSA-65 (research) | FIPS 204 | 38,441 | 3309 B | 550 ms | computation (full-MPC research prototype #628; in-process simulator, semi-honest) |
 | Full-MPC ML-DSA-87 (research) | FIPS 204 | 51,448 | 4627 B | 229 ms | computation (full-MPC research prototype #628; in-process simulator, semi-honest) |
+| Full-MPC ML-DSA-44-SPDZ (research) | FIPS 204 | 28,318 | 2420 B | 2643 ms | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, 2^-64 soundness; in-process, trusted preprocessing) |
+| Full-MPC ML-DSA-65-SPDZ (research) | FIPS 204 | 38,441 | 3309 B | 1230 ms | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, 2^-64 soundness; in-process, trusted preprocessing) |
+| Full-MPC ML-DSA-87-SPDZ (research) | FIPS 204 | 51,448 | 4627 B | 1630 ms | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, 2^-64 soundness; in-process, trusted preprocessing) |
+| Full-MPC ML-DSA-44 networked (3-party) | FIPS 204 | 16,629 | 2420 B | 68056 ms | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, identifiable abort; framework session engine, trusted preprocessing) |
+| Full-MPC ML-DSA-65 networked (3-party) | FIPS 204 | 22,656 | 3309 B | 37537 ms | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, identifiable abort; framework session engine, trusted preprocessing) |
+| Full-MPC ML-DSA-87 networked (3-party) | FIPS 204 | 30,343 | 4627 B | 27802 ms | active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, identifiable abort; framework session engine, trusted preprocessing) |
 | MPC-FO ML-KEM-512 | FIPS 203 | 24 | 32 B | 446 ms | dealer-less DKG + computation (MPC-over-FO) |
 | MPC-FO ML-KEM-768 | FIPS 203 | 24 | 32 B | 309 ms | dealer-less DKG + computation (MPC-over-FO) |
 | MPC-FO ML-KEM-1024 | FIPS 203 | 24 | 32 B | 525 ms | dealer-less DKG + computation (MPC-over-FO) |
 | SPDZ GF(2^64) Keccak SHA3-512 (3-party) | FIPS 202 / SPDZ | 25 | 64 B | 1045 ms | active malicious security (2^-64 soundness) |
+| SPDZ-KECCAK-MPC session (2-party) | FIPS 202 / SPDZ | 26 | 13,000 B | 201 ms | active malicious security (SPDZ GF(2^64), batch MAC check per permutation; identifiable abort for n >= 3; framework round engine) |
 | Threshold MAYO-1 | NIST Round 3 | 4 | 464 B | 799 ms | computation (4-round GF(16) Beaver solve) |
 | SLH-DSA-SHAKE-128f MPC-PRF_msg | FIPS 205 | 24 | 16 B | 0.3 ms | computation (PRAWNS/Aker Boolean-MPC PRF) |
 | SLH-DSA-SHAKE-128f top-XMSS SPDZ (research) | FIPS 205 | 97,440 | 608 B | 475700 ms | active malicious security (SPDZ GF(2^64), 2^-64 soundness; in-process, trusted preprocessing; one top XMSS tree) |
+| SLH-DSA-SHAKE-128f top-XMSS session (2-of-3) | FIPS 205 | 105,840 | 17,088 B | 225000 ms | active malicious security (SPDZ GF(2^64), per-permutation framework sessions, identifiable abort for n >= 3; trusted preprocessing) |
 | FROST-Ed448 | RFC 8032 | 2 | 114 B | 433 ms | DKG + computation (2-round FROST) |
 | CMP20-ECDSA-P256 | FIPS 186-5 | 4 | 64 B | 296 ms | DKG + computation (MtA + identifiable abort) |
 | CMP20-ECDSA-P384 | FIPS 186-5 | 4 | 96 B | 228 ms | DKG + computation (MtA + identifiable abort) |
@@ -49,6 +57,19 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
   (same gate counts, one extra batch MAC-check round per opening phase,
   abort on tampering); the latency column is the semi-honest reference
   path.
+- **Networked Full-MPC ML-DSA rows.** The `Full-MPC-ML-DSA-44/65/87`
+  scheme is registry-registered and runs one framework `Session` per FIPS
+  204 signing attempt. The round figure is the framework broadcast rounds
+  of the accepted attempt — one round per AND-gate batch, opening batch
+  and MAC-check contribution (`d` and `e` openings, Boolean/Z_q batch
+  checks); the latency covers preprocessing and every rejection attempt.
+- **SLH-DSA top-XMSS session row.** Every `Keccak-f[1600]` permutation of
+  the top XMSS tree runs as one `SPDZ-KECCAK-MPC` framework `Session`
+  (26 rounds hidden, 27 when a public WOTS+ element or chain endpoint
+  opens): 3,780 hidden sessions × 26 + 280 opening sessions × 27 =
+  105,840 framework rounds. The row is produced by the heavy `#[ignore]`
+  test (`nist_mpts_slh_dsa_top_xmss_session_row`) and its latency was
+  measured in the release profile.
 - **Artifact** — the size of the standard wire artifact produced: the
   signature, the ML-KEM shared secret, the SPDZ digest, or the PRF
   output.
@@ -66,4 +87,7 @@ FIPS 205, the NIST Round 3 MAYO verifier, RFC 8032, FIPS 186-5.
 ```sh
 cargo test -p confium-it --test mpts_pqc_evaluation -- --nocapture
 # optimized numbers: add --release
+# heavy SLH-DSA top-XMSS session row (~4.1k sequential SPDZ sessions):
+cargo test -p confium-it --release --test mpts_pqc_evaluation \
+  nist_mpts_slh_dsa_top_xmss_session_row -- --ignored --nocapture
 ```

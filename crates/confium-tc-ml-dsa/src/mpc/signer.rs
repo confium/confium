@@ -39,7 +39,7 @@
 //! authenticated daBits; it aborts with [`crate::Error::MacCheckFailed`] on
 //! active tampering. See `SECURITY.md` and `docs/FULL-MPC-RESEARCH.md`.
 
-use confium_tc::boolean_mpc::spdz::{ActiveFaultInjection, SpdzContext};
+use confium_tc::boolean_mpc::spdz::{ActiveFaultInjection, AuthLane, SpdzContext};
 use confium_tc::boolean_mpc::zq_spdz::{ZqContext, ZqFaultInjection};
 use ml_dsa::{MlDsaParams, Signature, VerifyingKey};
 use zeroize::Zeroize;
@@ -50,9 +50,10 @@ use crate::error::{Error, Result};
 use crate::hash::{shake256, shake256_64};
 use crate::lagrange::lagrange_coefficients;
 use crate::mpc::arith::{
-    a2b_polys_auth, authenticate_key_polyvec, open_auth_polyvec, sample_mask_shares_auth,
+    AuthDaBitSource, a2b_polys_auth, authenticate_key_polyvec, open_auth_polyvec,
+    sample_mask_shares_auth,
 };
-use crate::mpc::backend::BooleanBackend;
+use crate::mpc::backend::{ArithBackend, BooleanBackend};
 use crate::mpc::beaver::{DaBitPool, LaneBeaverPool};
 use crate::mpc::circuit::{mpc_and_all_lanes, mpc_sum_lanes_le, open_lanes};
 use crate::mpc::decompose::{
@@ -64,7 +65,7 @@ use crate::sampling::{expand_a, mul_by_ntt_challenge, sample_in_ball};
 use crate::talus::{compute_mu, mul_matrix_vec};
 
 /// Maximum signing attempts before the ceremony gives up.
-const MAX_SIGN_ATTEMPTS: u32 = 256;
+pub(crate) const MAX_SIGN_ATTEMPTS: u32 = 256;
 
 /// One participant's additive-share view for the full-MPC protocol.
 ///
@@ -190,6 +191,37 @@ impl MpcKeyShare {
         Ok(out)
     }
 
+    /// Build an additive key share from already-additive share material
+    /// (the dealer-less DKG wiring scales Shamir shares to additive shares
+    /// and fills `t0` from the MPC key derivation).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn from_additive_parts(
+        params: Params,
+        threshold: u32,
+        party_index: u16,
+        public_key: Vec<u8>,
+        tr: [u8; 64],
+        s1: Vec<Poly>,
+        s2: Vec<Poly>,
+        t0: Vec<Poly>,
+    ) -> Self {
+        Self {
+            params,
+            threshold,
+            party_index,
+            public_key,
+            tr,
+            s1,
+            s2,
+            t0,
+        }
+    }
+
+    /// Replace the additive `t0` share (filled by the full-MPC key derivation).
+    pub(crate) fn set_t0(&mut self, t0: Vec<Poly>) {
+        self.t0 = t0;
+    }
+
     /// 1-based Shamir party index this share came from.
     #[must_use]
     pub fn party_index(&self) -> u16 {
@@ -212,6 +244,22 @@ impl MpcKeyShare {
     #[must_use]
     pub fn params(&self) -> Params {
         self.params
+    }
+
+    /// Additive shares of `s1` (used by the full-MPC key derivation).
+    pub(crate) fn s1_additive(&self) -> &[Poly] {
+        &self.s1
+    }
+
+    /// Additive shares of `s2` (used by the full-MPC key derivation).
+    pub(crate) fn s2_additive(&self) -> &[Poly] {
+        &self.s2
+    }
+
+    /// Additive shares of `t0` (used by the full-MPC key derivation and the
+    /// networked preprocessing).
+    pub(crate) fn t0_additive(&self) -> &[Poly] {
+        &self.t0
     }
 }
 
@@ -426,13 +474,24 @@ fn sign_with<P: MlDsaParams, B: BooleanBackend>(
     }
 }
 
-fn sign_authenticated_with_faults<P: MlDsaParams>(
-    keys: &[MpcKeyShare],
-    message: &[u8],
-    ctx: &[u8],
-    bool_fault: Option<ActiveFaultInjection>,
-    zq_fault: Option<ZqFaultInjection>,
-) -> Result<MpcSignature> {
+/// Inputs shared by every attempt of one authenticated signing run.
+pub(crate) struct SigningContext<'a> {
+    params: Params,
+    /// The first participant (public-key / parameter reference).
+    first: &'a MpcKeyShare,
+    message: &'a [u8],
+    ctx: &'a [u8],
+    a_hat: Vec<Vec<Poly>>,
+    mu: [u8; 64],
+}
+
+/// Validate `keys` and precompute the public inputs of an authenticated
+/// full-MPC signing run (`A = ExpandA(rho)`, `μ = H(tr ‖ 0x00 ‖ |ctx| ‖ ctx ‖ M)`).
+pub(crate) fn signing_context<'a, P: MlDsaParams>(
+    keys: &'a [MpcKeyShare],
+    message: &'a [u8],
+    ctx: &'a [u8],
+) -> Result<SigningContext<'a>> {
     let params = Params::of::<P>();
     if ctx.len() > 255 {
         return Err(Error::MalformedMessage(
@@ -440,14 +499,152 @@ fn sign_authenticated_with_faults<P: MlDsaParams>(
         ));
     }
     let first = validate_signing_keys(keys, &params)?;
-
-    let n = keys.len();
     let a_hat = expand_a(&first.public_key[..32], params.k, params.l);
     let mu = compute_mu(&first.tr, message, ctx);
+    Ok(SigningContext {
+        params,
+        first,
+        message,
+        ctx,
+        a_hat,
+        mu,
+    })
+}
+
+/// One FIPS 204 full-MPC signing attempt on the authenticated backends:
+/// returns `Ok(Some(signature))` when the attempt is accepted and
+/// `Ok(None)` after a (MAC-checked) rejection.
+///
+/// `keys[p]` is participant `p`'s additive key share; `pool` and `zq` are
+/// the per-attempt Boolean and `Z_q` authenticated backends (fresh
+/// preprocessing per attempt). The in-process simulator passes every
+/// party's share; the networked session driver passes the same vector
+/// shape with only this party's slot populated (backends read slot `p` only).
+///
+/// # Errors
+///
+/// Returns [`Error::MacCheckFailed`] on detected active corruption and
+/// [`Error::AggregateVerificationFailed`] if the assembled signature does
+/// not verify under the unmodified FIPS 204 verifier.
+pub(crate) fn sign_authenticated_attempt<P, B, A>(
+    sc: &SigningContext<'_>,
+    keys: &[MpcKeyShare],
+    pool: &mut B,
+    zq: &mut A,
+    dabits: &mut usize,
+    triples: &mut usize,
+    source: &mut AuthDaBitSource<'_>,
+) -> Result<Option<Vec<u8>>>
+where
+    P: MlDsaParams,
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
+    let params = &sc.params;
+    let a_hat = &sc.a_hat;
+    let message = sc.message;
+    let ctx = sc.ctx;
+
+    // Authenticate the participants' additive key shares over Z_q.
+    let s1_polys: Vec<&[Poly]> = keys.iter().map(|k| k.s1.as_slice()).collect();
+    let s2_polys: Vec<&[Poly]> = keys.iter().map(|k| k.s2.as_slice()).collect();
+    let t0_polys: Vec<&[Poly]> = keys.iter().map(|k| k.t0.as_slice()).collect();
+    let s1_auth = authenticate_key_polyvec(zq, &s1_polys)?;
+    let s2_auth = authenticate_key_polyvec(zq, &s2_polys)?;
+    let t0_auth = authenticate_key_polyvec(zq, &t0_polys)?;
+
+    // Distributed exact mask, authenticated over Z_q.
+    let y_auth = sample_mask_shares_auth(params, pool, zq, dabits, source)?;
+
+    // w = A·y (Z_q-linear map on the shares and the MAC shares).
+    let w_auth = y_auth.map_polyvec(|polys| mul_matrix_vec(a_hat, polys));
+
+    // w1 = HighBits(w), opened; the LowBits(w) shares are discarded.
+    let w_chunks = a2b_polys_auth(&w_auth, pool, zq, dabits, source)?;
+    let mut w1_chunks = Vec::with_capacity(w_chunks.len());
+    for chunk in &w_chunks {
+        let (r1, _r0) = decompose_64(chunk, params, pool)?;
+        w1_chunks.push(r1);
+    }
+    drop(w_chunks);
+    let w1 = open_polys(&w1_chunks, params.w1_bits, params.k, pool);
+    pool.verify_opens()?;
+    drop(w1_chunks);
+
+    let w1_encoded = encode_w1(params, &w1);
+    let mut c_tilde = vec![0u8; params.c_tilde_bytes];
+    shake256(&[&sc.mu, &w1_encoded], &mut c_tilde);
+    let c_hat = ntt(&sample_in_ball(&c_tilde, params.tau));
+
+    // Linear, authenticated share arithmetic: z = y + c·s1,
+    // r = w − c·s2, u = r + c·t0.
+    let z_auth = y_auth.add(&s1_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
+    let r_auth = w_auth.sub(&s2_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
+    let u_auth = r_auth.add(&t0_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
+
+    // r0 norm check and hint bits in MPC.
+    let r_chunks = a2b_polys_auth(&r_auth, pool, zq, dabits, source)?;
+    let u_chunks = a2b_polys_auth(&u_auth, pool, zq, dabits, source)?;
+    let mut r0_ok = Vec::with_capacity(r_chunks.len());
+    let mut hint_planes = Vec::with_capacity(r_chunks.len());
+    for (rc, uc) in r_chunks.iter().zip(&u_chunks) {
+        let (r1_r, r0) = decompose_64(rc, params, pool)?;
+        let (r1_u, _u0) = decompose_64(uc, params, pool)?;
+        r0_ok.push(norm_bound_64(&r0, params.gamma2_minus_beta, pool)?);
+        hint_planes.push(hint_64(&r1_r, &r1_u, pool)?);
+    }
+    drop(r_chunks);
+    drop(u_chunks);
+
+    // z norm check in MPC.
+    let z_chunks = a2b_polys_auth(&z_auth, pool, zq, dabits, source)?;
+    let mut z_ok = Vec::with_capacity(z_chunks.len());
+    for zc in &z_chunks {
+        z_ok.push(norm_bound_64(zc, params.gamma1_minus_beta, pool)?);
+    }
+    drop(z_chunks);
+
+    // Acceptance predicate: ‖r0‖∞ < γ2 − β ∧ ‖z‖∞ < γ1 − β ∧ wt(h) ≤ ω.
+    let r0_all = mpc_and_all_lanes(&r0_ok, pool)?;
+    let z_all = mpc_and_all_lanes(&z_ok, pool)?;
+    let weight_ok = mpc_sum_lanes_le(
+        &hint_planes,
+        u64::try_from(params.omega).expect("omega fits u64"),
+        pool,
+    )?;
+    let norms = pool.and_one(&r0_all, &z_all)?;
+    let pass = pool.and_one(&norms, &weight_ok)?;
+    *triples += pool.consumed();
+    let accept = open_lanes(&pass, pool);
+    pool.verify_opens()?;
+    if accept & 1 == 0 {
+        return Ok(None);
+    }
+
+    // Accepted: open z (Z_q MAC-checked) and h (Boolean SPDZ checked),
+    // assemble and self-verify the signature.
+    let z = open_auth_polyvec(&z_auth, zq)?;
+    let h = open_hint(&hint_planes, params.k, pool);
+    pool.verify_opens()?;
+    let signature = encode_signature(params, &c_tilde, &z, &h);
+    verify_signature::<P>(&sc.first.public_key, message, ctx, &signature)?;
+    Ok(Some(signature))
+}
+
+fn sign_authenticated_with_faults<P: MlDsaParams>(
+    keys: &[MpcKeyShare],
+    message: &[u8],
+    ctx: &[u8],
+    bool_fault: Option<ActiveFaultInjection>,
+    zq_fault: Option<ZqFaultInjection>,
+) -> Result<MpcSignature> {
+    let n = keys.len();
+    let sc = signing_context::<P>(keys, message, ctx)?;
 
     let mut attempts = 0u32;
     let mut triples = 0usize;
     let mut dabits = 0usize;
+    let mut dab_source = AuthDaBitSource::Trusted;
     loop {
         attempts += 1;
         if attempts > MAX_SIGN_ATTEMPTS {
@@ -463,90 +660,18 @@ fn sign_authenticated_with_faults<P: MlDsaParams>(
         if let Some(fault) = zq_fault {
             zq.inject_fault(fault);
         }
-
-        // Authenticate the participants' additive key shares over Z_q.
-        let s1_polys: Vec<&[Poly]> = keys.iter().map(|k| k.s1.as_slice()).collect();
-        let s2_polys: Vec<&[Poly]> = keys.iter().map(|k| k.s2.as_slice()).collect();
-        let t0_polys: Vec<&[Poly]> = keys.iter().map(|k| k.t0.as_slice()).collect();
-        let s1_auth = authenticate_key_polyvec(&zq, &s1_polys)?;
-        let s2_auth = authenticate_key_polyvec(&zq, &s2_polys)?;
-        let t0_auth = authenticate_key_polyvec(&zq, &t0_polys)?;
-
-        // Distributed exact mask, authenticated over Z_q.
-        let y_auth = sample_mask_shares_auth(&params, &pool, &zq, &mut dabits)?;
-
-        // w = A·y (Z_q-linear map on the shares and the MAC shares).
-        let w_auth = y_auth.map_polyvec(|polys| mul_matrix_vec(&a_hat, polys));
-
-        // w1 = HighBits(w), opened; the LowBits(w) shares are discarded.
-        let w_chunks = a2b_polys_auth(&w_auth, &mut pool, &mut zq, &mut dabits)?;
-        let mut w1_chunks = Vec::with_capacity(w_chunks.len());
-        for chunk in &w_chunks {
-            let (r1, _r0) = decompose_64(chunk, &params, &mut pool)?;
-            w1_chunks.push(r1);
-        }
-        drop(w_chunks);
-        let w1 = open_polys(&w1_chunks, params.w1_bits, params.k, &mut pool);
-        pool.verify_opens()?;
-        drop(w1_chunks);
-
-        let w1_encoded = encode_w1(&params, &w1);
-        let mut c_tilde = vec![0u8; params.c_tilde_bytes];
-        shake256(&[&mu, &w1_encoded], &mut c_tilde);
-        let c_hat = ntt(&sample_in_ball(&c_tilde, params.tau));
-
-        // Linear, authenticated share arithmetic: z = y + c·s1,
-        // r = w − c·s2, u = r + c·t0.
-        let z_auth = y_auth.add(&s1_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
-        let r_auth = w_auth.sub(&s2_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
-        let u_auth = r_auth.add(&t0_auth.map_polyvec(|p| scale_challenge(&c_hat, p)));
-
-        // r0 norm check and hint bits in MPC.
-        let r_chunks = a2b_polys_auth(&r_auth, &mut pool, &mut zq, &mut dabits)?;
-        let u_chunks = a2b_polys_auth(&u_auth, &mut pool, &mut zq, &mut dabits)?;
-        let mut r0_ok = Vec::with_capacity(r_chunks.len());
-        let mut hint_planes = Vec::with_capacity(r_chunks.len());
-        for (rc, uc) in r_chunks.iter().zip(&u_chunks) {
-            let (r1_r, r0) = decompose_64(rc, &params, &mut pool)?;
-            let (r1_u, _u0) = decompose_64(uc, &params, &mut pool)?;
-            r0_ok.push(norm_bound_64(&r0, params.gamma2_minus_beta, &mut pool)?);
-            hint_planes.push(hint_64(&r1_r, &r1_u, &mut pool)?);
-        }
-        drop(r_chunks);
-        drop(u_chunks);
-
-        // z norm check in MPC.
-        let z_chunks = a2b_polys_auth(&z_auth, &mut pool, &mut zq, &mut dabits)?;
-        let mut z_ok = Vec::with_capacity(z_chunks.len());
-        for zc in &z_chunks {
-            z_ok.push(norm_bound_64(zc, params.gamma1_minus_beta, &mut pool)?);
-        }
-        drop(z_chunks);
-
-        // Acceptance predicate: ‖r0‖∞ < γ2 − β ∧ ‖z‖∞ < γ1 − β ∧ wt(h) ≤ ω.
-        let r0_all = mpc_and_all_lanes(&r0_ok, &mut pool)?;
-        let z_all = mpc_and_all_lanes(&z_ok, &mut pool)?;
-        let weight_ok = mpc_sum_lanes_le(
-            &hint_planes,
-            u64::try_from(params.omega).expect("omega fits u64"),
+        let Some(signature) = sign_authenticated_attempt::<P, _, _>(
+            &sc,
+            keys,
             &mut pool,
-        )?;
-        let norms = pool.and_one(&r0_all, &z_all)?;
-        let pass = pool.and_one(&norms, &weight_ok)?;
-        triples += pool.consumed();
-        let accept = open_lanes(&pass, &mut pool);
-        pool.verify_opens()?;
-        if accept & 1 == 0 {
+            &mut zq,
+            &mut dabits,
+            &mut triples,
+            &mut dab_source,
+        )?
+        else {
             continue;
-        }
-
-        // Accepted: open z (Z_q MAC-checked) and h (Boolean SPDZ checked),
-        // assemble and self-verify the signature.
-        let z = open_auth_polyvec(&z_auth, &mut zq)?;
-        let h = open_hint(&hint_planes, params.k, &mut pool);
-        pool.verify_opens()?;
-        let signature = encode_signature(&params, &c_tilde, &z, &h);
-        verify_signature::<P>(&first.public_key, message, ctx, &signature)?;
+        };
         return Ok(MpcSignature {
             signature,
             attempts,

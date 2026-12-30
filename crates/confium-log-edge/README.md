@@ -43,12 +43,19 @@ npx wrangler d1 execute confium-log --remote --file=./schema.sql
 # 3. Set secrets.
 npx wrangler secret put API_TOKEN_SALT
 
-# 4. Deploy.
-npx wrangler deploy
-
-# 5. (Optional) Point log.confium.org at the Worker via the
-#    Cloudflare dashboard.
+# 4. Deploy. A plain `wrangler deploy` publishes on *.workers.dev; the
+#    production environment binds the log.confium.org/* route (its
+#    zone_name = "confium.org" requires the zone in the same Cloudflare
+#    account).
+npx wrangler deploy --env production
 ```
+
+The production custom domain (`log.confium.org`) needs the `confium.org`
+zone in the Cloudflare account that owns the Worker. `confium.org` is
+currently delegated to GoDaddy; the exact nameserver/DNS records to add
+(or mirror) are listed in the deployment runbook in
+[`docs/use-cases/public-log-pure-edge.mdx`](../../docs/use-cases/public-log-pure-edge.mdx#production-deployment-and-owner-action-list).
+
 
 ## API
 

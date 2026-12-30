@@ -5,5 +5,11 @@
 //! end-to-end without any real cryptographic math.
 
 pub mod mock;
+pub mod ot_preprocessing;
+pub mod spdz_and_layer;
+pub mod spdz_keccak;
 
 pub use mock::MockTcSigScheme;
+pub use ot_preprocessing::OtPreprocessing2pcScheme;
+pub use spdz_and_layer::SpdzAndLayerScheme;
+pub use spdz_keccak::SpdzKeccakScheme;

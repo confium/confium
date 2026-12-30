@@ -6,7 +6,7 @@ title: Confium Plugin Registry
 # Confium Plugin Registry
 
 Welcome to the official static catalog of Confium plugins, hosted at
-`registry.confium.org`. This site lists every plugin the project vouches
+`www.confium.org/registry/`. This site lists every plugin the project vouches
 for, along with the manifests, publisher keys, and trust roots needed to
 install and verify them.
 

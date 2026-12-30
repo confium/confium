@@ -230,9 +230,18 @@ Not implemented (deliberately out of scope for the research prototype):
 3. **Distributed preprocessing.** `daBits` and triples are OS-random in
    the simulator; a deployed protocol needs OT-extension-based generation
    and a correlated-randomness check.
-4. **Distributed key generation.** Key material still comes from the
-   trusted dealer (`dealer_keygen` / `dkg_dealerless`). Full-MPC DKG would
-   run the same circuits for `A·s1 + s2` and the commitments.
+4. **Distributed key generation (dealer-less VSS wired in).**
+   `mpc::dkg::derive_t_from_s1_s2` evaluates `t = A·s1 + s2` inside the
+   full-MPC pipeline: authenticated `Z_q` shares → `A2B` → bit-sliced FIPS 204
+   `Power2Round` → opens **only** `t1` (matches the public key) and returns
+   additive shares of `t0` via the authenticated daBit B2A conversion.
+   The dealer-less Feldman VSS ceremony now feeds the full-MPC path:
+   `dkg_dealerless::run_dealerless_mpc_dkg_inprocess` returns Shamir
+   `(s1, s2)` shares (`MpcDkgShare`), and `mpc::keys_from_dealerless_dkg`
+   scales a qualifying subset by its Lagrange coefficients, runs the MPC
+   derivation for `t0`, checks the opened `t1` against the DKG public key,
+   and returns `MpcKeyShare`s ready for `mpc::sign_authenticated`.
+   The SLH-DSA `PK.root` analogue is `mpc_spdz_prf::spdz_pk_root`.
 5. **Formal proof and constant time.** No UC/simulation proof; the
    circuits branch on public lengths only, but the simulator is not
    constant-time or hardened.
@@ -251,9 +260,24 @@ Not implemented (deliberately out of scope for the research prototype):
 1. **This prototype** — circuits, driver, end-to-end tests, documentation. (#628) — **done**
 2. **Shared Boolean-MPC layer** — one `boolean_mpc` module (pool +
    SPDZ authenticated lanes) used by ML-KEM, ML-DSA and SLH-DSA (#676,
-   #678) — **done**; the round-counting driver that turns the in-process
+   #678) — **done**. The round-counting driver that turns the in-process
    simulator into a networked session on the `confium-tc-core` session
-   registry and `confium-net-noise` is still open.
+   registry is **done for full-MPC signing** (`mpc::network`, #663):
+   `Full-MPC-ML-DSA-44/65/87` are registered `Signature` schemes that run
+   the same circuits round by round — one session per FIPS 204 signing
+   attempt, one framework round per AND-gate batch, opening batch and
+   batch MAC check, with per-party shares only (no participant holds any
+   other party's share). `mpc::network::sign_networked` drives the
+   rejection loop over the framework session engine with fresh
+   preprocessing per attempt (`mpc::network::preprocess_attempt`) and
+   returns a standard signature verified by the unmodified `ml_dsa`
+   verifier; the Boolean and `Z_q` batch checks identify a single
+   corrupt party for `n >= 3` (`mac_abort_code` scheme error codes). The
+   session round counter was widened from `u8` to `u32` for the ≈ 17k
+   rounds per ML-DSA-44 attempt; a full attempt is ≈ 1.8 s wall over the
+   in-process framework driver (three worker threads). Wiring the
+   per-exchange driver to `confium-net-noise` (as the `SPDZ-KECCAK-MPC`
+   session e2e test does) is still open.
 3. **Active security** — SPDZ MAC shares over `GF(2^64)` for the Boolean
    layer and SPDZ `Z_q` MACs for the additive shares: **done in-process**
    as `mpc::sign_authenticated` (#663) with authenticated daBits linking
@@ -264,19 +288,65 @@ Not implemented (deliberately out of scope for the research prototype):
    generation; offline phase can be shared with TALUS presignature
    generation. **In progress**: `confium_tc_core::boolean_mpc::ot` now
    provides a real OT stack — Chou–Orlandi base OT (P-256), IKNP OT
-   extension (κ = 128, serializable four-round messages, exercised over
-   the `confium-net-noise` transport), COT/ROT, two-party semi-honest
+   extension (κ = 128, serializable four-round messages with the ALSZ15
+   malicious-receiver consistency check over all column pairs — round-based
+   instances require at least κ extended OTs so the statistical `u`-column
+   distinctness check never rejects an honest receiver, shorter requests are
+   padded — exercised over the `confium-net-noise` transport), COT/ROT, two-party semi-honest
    64-lane Beaver triple and daBit generation, COT-based authenticated bits,
    and OT-based authenticated AND gates / 64-lane triples matching the
    `SpdzContext` degree-1 MAC layout — consumed through
    `SpdzContext::from_preprocessed_two_party` instead of the OS-RNG
-   generator (which stays as the trusted mode for multi-party tests).
-   Remaining: authenticated daBits wired into the `Z_q` arithmetic layer,
-   n > 2 parties, the IKNP malicious-receiver consistency check, and
-   replacing the default generator for all party counts.
-5. **DKG + audit** — run key generation and `t1 = A·s1 + s2` derivation in
-   the same MPC; external review before any production claim (see the RNP
-   scope statement in SECURITY.md).
+   generator (which stays as the trusted mode for multi-party tests) — and
+   OT-generated authenticated daBits valid in both MAC domains
+   (`authenticated_dabits_two_party`, consumed through
+   `ZqContext::from_preprocessed_two_party` / `SpdzContext`, two parties).
+   `ot::preprocess_two_party` produces the complete two-party bundle under
+   one shared Boolean [`AuthKey`] and `Z_q` key pair — 64-lane triples,
+   daBits in both domains, and the matching `SpdzContext` / `ZqContext`
+   alpha shares (`spdz_context()` / `zq_context()`), i.e. one consistent
+   distributed-preprocessing run instead of per-primitive fresh keys. The
+   arithmetic layer consumes OT-generated daBits through
+   `AuthDaBitSource::Ot` (the `fresh_auth_dabits` seam, covered by an
+   A2B/B2A round-trip test over the bundle's daBits); the workspace dev
+   profile builds the P-256 base-OT crates with `opt-level = 3` so the OT
+   tests run in seconds.
+   The IKNP exchange is also exposed as a registry-registered
+   `SessionImpl` setup scheme (`OT-Preprocessing-2PC`, 5 framework rounds,
+   serde JSON payloads) in `confium-tc`. `SpdzContext::generate_distributed_two_party`
+   is the distributed two-party constructor (the OS-RNG `generate` remains the
+   trusted mode for tests and multi-party runs).
+   The online Boolean layer has its first registry-registered piece: the
+   3-round `SPDZ-AND-2PC` setup session (`confium-tc`) executes one
+   degree-1-MAC-authenticated 64-lane SPDZ AND gate over the session round
+   engine — masked opening `d = x ⊕ a`, `e = y ⊕ b`, then a Fiat-Shamir
+   batch MAC contribution checked by the degree-1 relation
+   `σ₁ = 2·σ₀` — and is exercised end to end over `confium-net-noise`
+   (`confium-it/tests/spdz_and_layer_noise_e2e.rs`).
+   The same round engine now carries a full active-secure Keccak
+   permutation: the `SPDZ-KECCAK-MPC` setup session (`confium-tc`)
+   executes one SPDZ-authenticated `Keccak-f[1600]` across `n >= 2`
+   parties in 26 framework rounds (one 400-byte opening broadcast per
+   Keccak round, then the batch MAC-check share and verification rounds),
+   aborts on tampering and identifies a corrupted MAC share for `n >= 3`
+   (exercised in-process for 2/3 parties and end to end over
+   `confium-net-noise` against plain `keccak::f1600`); it uses the same
+   Fiat-Shamir MAC-check derivation as `SpdzContext::verify_mac_batch`.
+   A one-byte session message may request opening the first `k` output
+   lanes through the MAC-checked opening path (27 rounds; the noise e2e
+   opens a 16-byte single-block SHAKE256 digest).
+   `spdz::trusted_preprocessing` / `spdz::share_lanes_trusted` expose the
+   trusted-dealer input seam for session blobs.
+   Remaining: n > 2 parties, replacing the default generator for all
+   party counts, and wiring the two-party OT bundle into the networked
+   full-MPC scheme (`mpc::network` currently takes trusted-dealer
+   preprocessing blobs from `preprocess_attempt`).
+5. **DKG + audit** — the dealer-less VSS shares are wired into the
+   `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
+   full-MPC signing path runs without a trusted dealer; remaining: run the
+   Feldman VSS commitment verification and `rho` sampling inside the same
+   MPC, and external review before any production claim (see the RNP scope
+   statement in SECURITY.md).
 
 ## 8. Relationship to the other threshold ML-DSA modes in this crate
 

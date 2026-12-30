@@ -196,12 +196,34 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   or `n = 2`). The remaining trust boundary is preprocessing: MAC keys,
   Beaver triples and daBits still come from the OS RNG (trusted
   preprocessor).
-- **What a deployed protocol still needs.** A networked round-by-round
-  engine on the session registry, OT-based distributed preprocessing,
-  full-MPC DKG, constant-time hardening and external review; the staged
-  plan is in `docs/FULL-MPC-RESEARCH.md` §7.
+- **Networked session scheme (`mpc::network`, #663).**
+  `Full-MPC-ML-DSA-44/65/87` are registry-registered `Signature` schemes
+  that run the same full-MPC circuits round by round over the framework
+  session engine: each participant holds only its own share of every wire,
+  and every AND-gate batch, opening batch and batch MAC check is one
+  framework round of broadcast messages. One session is one FIPS 204
+  signing attempt (result `0x01 ‖ signature` on acceptance, `0x00` on
+  rejection); `mpc::network::sign_networked` drives the rejection loop
+  with fresh preprocessing per attempt and returns a standard signature
+  verified by the unmodified `ml_dsa` verifier. Boolean and `Z_q` batch
+  MAC checks reveal one Fiat-Shamir contribution `σ_p` per party and check
+  the degree-1 line through the origin, identifying a single corrupt MAC
+  share for `n >= 3` (scheme error code `mac_abort_code`, decoded by
+  `error::mac_check_failed_parties`); corrupted opened values and `n = 2`
+  abort unattributed. Preprocessing (`mpc::network::preprocess_attempt`)
+  is still a trusted-dealer blob (key shares, `alpha` shares, Beaver
+  triples, authenticated key-input rows and daBit batches — ≈ 45 MB per
+  party per ML-DSA-44 attempt); the session's randomness comes from that
+  preprocessing, not from OS RNG at signing time.
+- **What a deployed protocol still needs.** OT-based distributed
+  preprocessing wired into the networked scheme (the two-party OT bundle
+  exists; multi-party OT preprocessing is open), full-MPC DKG, constant-
+  time hardening and external review; the staged plan is in
+  `docs/FULL-MPC-RESEARCH.md` §7.
 - **Status.** Research prototype for #628; active security for the Boolean
-  and `Z_q` layers (`sign_authenticated`) for #663. The registered
+  and `Z_q` layers (`sign_authenticated`) and the networked framework
+  session scheme (`mpc::network::sign_networked`, `Full-MPC-ML-DSA-*`) for
+  #663. The registered
   `Threshold-ML-DSA-44/65/87` schemes are still the masked-aggregation
   protocol described above, and production claims remain out of scope.
 

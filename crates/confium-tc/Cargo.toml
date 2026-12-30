@@ -30,7 +30,9 @@ hmac = { workspace = true }
 inventory = { workspace = true }
 sha2 = { workspace = true }
 snafu = { workspace = true }
+getrandom = { workspace = true }
 serde = { workspace = true }
+shake = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 jiff = { workspace = true }
@@ -42,3 +44,4 @@ rand_core = { workspace = true }
 
 [dev-dependencies]
 p256 = { workspace = true, features = ["ecdsa", "arithmetic"] }
+keccak = { workspace = true }

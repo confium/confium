@@ -33,7 +33,8 @@ fn recv_bytes(conn: &mut dyn Transport) -> Vec<u8> {
 
 #[test]
 fn iknp_extension_over_noise_transport() {
-    let n_ots = 16usize;
+    // The IKNP consistency check needs at least KAPPA extended OTs.
+    let n_ots = 128usize;
     let l_bytes = 8usize;
     let pairs: Vec<(Vec<u8>, Vec<u8>)> = (0..n_ots)
         .map(|j| {

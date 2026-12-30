@@ -12,7 +12,7 @@ the artifact in the local plugin directory.
 ## Prerequisites
 
 - The `confium` CLI installed (see the main repository README).
-- A working network connection to `registry.confium.org` (or a configured
+- A working network connection to `www.confium.org/registry/` (or a configured
   mirror).
 
 ## Install a specific version

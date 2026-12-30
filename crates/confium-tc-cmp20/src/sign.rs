@@ -426,7 +426,7 @@ where
     fn round(&mut self, incoming: &[Message]) -> Result<RoundResult> {
         self.round_done = self.round_done.checked_add(1).ok_or_else(|| {
             confium_tc::error::RoundOverflowSnafu {
-                round: self.round_done,
+                round: u32::from(self.round_done),
             }
             .build()
         })?;
@@ -435,7 +435,10 @@ where
             2 => self.round2_reveal(incoming),
             3 => self.round3_partial(incoming),
             4 => self.round4_combine(incoming),
-            other => Err(confium_tc::error::RoundOverflowSnafu { round: other }.build()),
+            other => Err(confium_tc::error::RoundOverflowSnafu {
+                round: u32::from(other),
+            }
+            .build()),
         }
     }
 

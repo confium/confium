@@ -192,6 +192,33 @@ impl ZqContext {
         })
     }
 
+    /// Build a two-party context from distributed preprocessing key shares
+    /// (degree-1 `Z_q` alpha shares, e.g. from
+    /// [`super::ot::authenticated_dabits_two_party`] via
+    /// [`super::ot::AuthDaBitKey::zq_alpha_shares`]) instead of the OS-RNG
+    /// generator [`Self::generate`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::PartyCountZero`] for a zero modulus.
+    pub fn from_preprocessed_two_party(
+        alpha_shares: [u32; 2],
+        modulus: u32,
+    ) -> Result<Self, BooleanMpcError> {
+        if modulus == 0 {
+            return Err(BooleanMpcError::PartyCountZero);
+        }
+        Ok(Self {
+            n_parties: 2,
+            modulus,
+            alpha_shares: alpha_shares.to_vec(),
+            opened_vals: Vec::new(),
+            opened_macs: Vec::new(),
+            opens: 0,
+            fault: ZqFaultInjection::default(),
+        })
+    }
+
     /// Install a fault-injection hook for active-security tests.
     pub fn inject_fault(&mut self, fault: ZqFaultInjection) {
         self.fault = fault;
@@ -521,6 +548,85 @@ fn locate_zq_fault(m_acc: &[u32], target: u32, q: u32) -> Option<Vec<usize>> {
         }
     }
     Some(Vec::new())
+}
+
+/// Per-party Fiat–Shamir batch MAC-check contribution
+/// `σ_p = M_p − α_p · V (mod q)`: `M_p` is the party's weighted MAC-share sum
+/// over its opened-value transcript (`own_macs` aligned with the public
+/// opened values `vals`), `V` the weighted sum of the opened values, and
+/// `alpha_share` the party's degree-1 `Z_q` MAC key share (`α_p = α + s·x_p`).
+///
+/// The Fiat–Shamir coefficients are derived from `vals` exactly as in
+/// [`ZqContext::verify_mac_batch`]. Honest contributions lie on a degree-1
+/// line through the origin (`σ_p = s · x_p`, `x_p = p + 1`); check the
+/// revealed contributions of all parties with [`check_zq_sigma_line`].
+#[must_use]
+pub fn zq_mac_check_sigma(vals: &[u32], own_macs: &[u32], alpha_share: u32, modulus: u32) -> u32 {
+    use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
+    debug_assert_eq!(vals.len(), own_macs.len());
+    let q = modulus;
+    let mut h = Sha3_256::new();
+    sha3::Digest::update(&mut h, b"confium-spdz-zq-mac-check-v2");
+    for v in vals {
+        sha3::Digest::update(&mut h, v.to_le_bytes());
+    }
+    let seed = h.finalize();
+    let mut xof = shake::Shake256::default();
+    xof.update(&seed);
+    let mut reader = xof.finalize_xof();
+    let mut buf = [0u8; 8];
+    let mut v_acc = 0u32;
+    let mut m_acc = 0u32;
+    for (&x, &mac) in vals.iter().zip(own_macs) {
+        reader.read(&mut buf);
+        let r = (u64::from_le_bytes(buf) % u64::from(q)) as u32;
+        v_acc = add_mod(v_acc, mul_mod(r, x, q), q);
+        m_acc = add_mod(m_acc, mul_mod(r, mac, q), q);
+    }
+    sub_mod(m_acc, mul_mod(alpha_share, v_acc, q), q)
+}
+
+/// Check the `n` revealed `Z_q` MAC-check contributions `σ_p` against the
+/// degree-1 line through the origin `σ_p = s · x_p (mod q)` (`x_p = p + 1`).
+///
+/// On failure returns `Err(Some(p))` when party `p` is the single located
+/// offender (`n >= 3`), `Err(None)` when the fault is unattributable
+/// (`n = 2`, a corrupted opened value, or several corrupt shares).
+///
+/// # Errors
+///
+/// Returns `Err(offender)` describing the located corrupt party, if any.
+pub fn check_zq_sigma_line(sigmas: &[u32], modulus: u32) -> std::result::Result<(), Option<usize>> {
+    let q = modulus;
+    let n = sigmas.len();
+    if n < 2 {
+        return Err(None);
+    }
+    if n == 2 {
+        if mul_mod(2, sigmas[0], q) == sigmas[1] {
+            return Ok(());
+        }
+        return Err(None);
+    }
+    for i in 0..n {
+        for j in (i + 1)..n {
+            // Collinear with the origin: σ_i · x_j == σ_j · x_i (mod q).
+            if mul_mod(sigmas[i], q_point(j), q) != mul_mod(sigmas[j], q_point(i), q) {
+                continue;
+            }
+            let slope = mul_mod(sigmas[i], inv_mod(q_point(i), q), q);
+            let offenders: Vec<usize> = (0..n)
+                .filter(|&p| sigmas[p] != mul_mod(slope, q_point(p), q))
+                .collect();
+            if offenders.is_empty() {
+                return Ok(());
+            }
+            if offenders.len() == 1 {
+                return Err(Some(offenders[0]));
+            }
+        }
+    }
+    Err(None)
 }
 
 #[cfg(test)]

@@ -8,7 +8,10 @@
 //!   polynomial `X^64 + X^4 + X^3 + X + 1`, where `alpha` is the secret
 //!   global MAC key). MAC shares are degree-1 Shamir/Reed-Solomon evaluations
 //!   at public points `x_p = p + 1`, so a failed batch check can identify a
-//!   single corrupt party for `n >= 3` (`MacCheckFailed { parties }`).
+//!   single corrupt party for `n >= 3` (`MacCheckFailed { parties }`): the
+//!   known zero constant term of the sigma polynomial disambiguates the
+//!   degree-1 line at `n = 3`, while a generic `[n, 2]` RS code needs `n >= 4`
+//!   to correct one error (`n = 2` aborts without attribution).
 //! - Linear operations on lanes (`xor`, `xor_public`, `and_public`,
 //!   `rotate_left`) preserve the MAC invariant locally with zero interaction.
 //! - Every Beaver AND gate records its opened `(d_open, e_open)` values along
@@ -58,6 +61,34 @@ pub const fn gf2_64_mul(a: u64, b: u64) -> u64 {
     let folded = (lo as u128) ^ hi128 ^ (hi128 << 1) ^ (hi128 << 3) ^ (hi128 << 4);
     let top = (folded >> 64) as u64;
     (folded as u64) ^ top ^ (top << 1) ^ (top << 3) ^ (top << 4)
+}
+
+/// Multiply by `X` in `GF(2^64)` (shift and conditional reduction).
+#[inline]
+const fn gf2_64_xtime(a: u64) -> u64 {
+    let hi = a >> 63;
+    (a << 1) ^ (0x1b & 0u64.wrapping_sub(hi))
+}
+
+/// Multiplication in `GF(2^64)` by a small evaluation point `x_p = p + 1`
+/// (`O(log x_p)` double-and-add with [`gf2_64_xtime`] instead of the full
+/// 64-step carryless loop): used when sharing MACs at the small party
+/// points during preprocessing.
+#[inline]
+const fn gf2_64_mul_point(a: u64, point: u64) -> u64 {
+    let mut res = 0u64;
+    let mut acc = a;
+    let mut k = point;
+    while k != 0 {
+        if k & 1 == 1 {
+            res ^= acc;
+        }
+        k >>= 1;
+        if k != 0 {
+            acc = gf2_64_xtime(acc);
+        }
+    }
+    res
 }
 
 /// Multiplicative inverse in `GF(2^64)` (`0` maps to `0`): `a^(2^64 − 2)`
@@ -219,6 +250,24 @@ impl Zeroize for AuthLaneBeaverShare {
     }
 }
 
+impl AuthLaneBeaverShare {
+    /// Recombine one party's output share of an authenticated AND gate from
+    /// the public opened operands `d = x ⊕ a` and `e = y ⊕ b`:
+    /// `z = (d ∧ b) ⊕ (e ∧ a) ⊕ c ⊕ (d ∧ e)`, where `d ∧ e` is applied to
+    /// party 0 together with this party's `alpha_share` correction.
+    ///
+    /// This is the local step of the SPDZ/TinyOT Beaver online protocol;
+    /// [`SpdzContext::and_auth_lanes`] and networked session schemes use
+    /// the same recombination.
+    #[must_use]
+    pub fn and_share(&self, d: u64, e: u64, is_party_zero: bool, alpha_share: u64) -> AuthLane {
+        let db = self.b.and_public(d);
+        let ea = self.a.and_public(e);
+        let sum = db.xor(&ea).xor(&self.c);
+        sum.xor_public(d & e, is_party_zero, alpha_share)
+    }
+}
+
 /// Optional fault-injection hook for testing active malicious security.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ActiveFaultInjection {
@@ -319,7 +368,7 @@ fn share_auth_lane(
         let gamma = alpha & 0u64.wrapping_sub((val >> bit) & 1);
         let slope = rng.next().expect("rng");
         for (p, slot) in out.iter_mut().enumerate() {
-            slot.macs[bit] = gamma ^ gf2_64_mul(slope, party_point(p));
+            slot.macs[bit] = gamma ^ gf2_64_mul_point(slope, party_point(p));
         }
     }
     out
@@ -328,6 +377,158 @@ fn share_auth_lane(
 /// Authenticated triples are refilled in chunks of this size when a circuit
 /// outgrows the context's initial allocation.
 const REFILL_AUTH_TRIPLES: usize = 4096;
+
+/// Output of the trusted-preprocessor generator ([`trusted_preprocessing`]):
+/// the plaintext global MAC key `alpha`, its degree-1 per-party shares and
+/// per-party authenticated lane Beaver triples.
+///
+/// This models a trusted dealer that hands each party exactly its own share
+/// rows; networked session schemes consume those per-party rows as their
+/// input blobs (the in-process simulator keeps them inside one
+/// [`SpdzContext`]). Production deployments replace it with OT-based
+/// preprocessing (`super::ot`).
+pub struct TrustedPreprocessing {
+    /// Plaintext global MAC key `alpha` (known to the dealer only).
+    pub alpha: u64,
+    /// Degree-1 shares `alpha_p = alpha ⊕ slope · x_p` at `x_p = p + 1`.
+    pub alpha_shares: Vec<u64>,
+    /// Per-party authenticated lane Beaver triples (`triples[party]`).
+    pub triples: Vec<Vec<AuthLaneBeaverShare>>,
+}
+
+/// Trusted-preprocessor generator: sample a fresh degree-1 `alpha` sharing
+/// and `triple_count` authenticated 64-lane Beaver triples across
+/// `n_parties` from the OS RNG.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn trusted_preprocessing(
+    n_parties: usize,
+    triple_count: usize,
+) -> Result<TrustedPreprocessing, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    let alpha_rands = fill_u64s(2)?;
+    let alpha = alpha_rands[0];
+    let alpha_slope = alpha_rands[1];
+    let alpha_shares: Vec<u64> = (0..n_parties)
+        .map(|p| alpha ^ gf2_64_mul_point(alpha_slope, party_point(p)))
+        .collect();
+    let triples = trusted_triples(alpha, n_parties, triple_count)?;
+    Ok(TrustedPreprocessing {
+        alpha,
+        alpha_shares,
+        triples,
+    })
+}
+
+/// Trusted-preprocessor triple generator under a **caller-held** global MAC
+/// key `alpha`: samples `triple_count` fresh authenticated 64-lane Beaver
+/// triples across `n_parties`, authenticated under the same `alpha` as an
+/// earlier [`trusted_preprocessing`] call.
+///
+/// Networked session drivers that chain several `SPDZ-KECCAK-MPC` sessions
+/// under one global MAC key (a SHAKE sponge / F-chain / XMSS tree evaluated
+/// permutation by permutation) call this to preprocess the triples for each
+/// session while reusing the original `alpha` and its degree-1 shares.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn trusted_triples(
+    alpha: u64,
+    n_parties: usize,
+    triple_count: usize,
+) -> Result<Vec<Vec<AuthLaneBeaverShare>>, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    sample_auth_triples(n_parties, triple_count, alpha)
+}
+
+/// Share a 64-lane word owned by a single party `owner` under a caller-held
+/// global MAC key `alpha` (the dealer's owner-input sharing step): the
+/// owner's value share carries `word`, every other value share is zero, and
+/// every party receives a fresh random MAC share so the MACs lie on degree-1
+/// polynomials with constant term `alpha · bit`.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`,
+/// [`BooleanMpcError::PartyCountMismatch`] when `owner >= n_parties`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn share_owned_lane_trusted(
+    alpha: u64,
+    n_parties: usize,
+    owner: usize,
+    word: u64,
+) -> Result<Vec<AuthLane>, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    if owner >= n_parties {
+        return Err(BooleanMpcError::PartyCountMismatch {
+            expected: n_parties,
+            got: owner + 1,
+        });
+    }
+    let slopes = fill_u64s(64)?;
+    let mut out = vec![AuthLane::default(); n_parties];
+    out[owner].val = word;
+    for (bit, &slope) in slopes.iter().enumerate() {
+        let gamma = alpha & 0u64.wrapping_sub((word >> bit) & 1);
+        for (p, slot) in out.iter_mut().enumerate() {
+            slot.macs[bit] = gamma ^ gf2_64_mul_point(slope, party_point(p));
+        }
+    }
+    Ok(out)
+}
+
+/// Share `lanes` plaintext 64-lane words across `n_parties` as
+/// [`AuthLane`]s under a caller-held global MAC key `alpha` (the dealer's
+/// input-sharing step): value shares XOR to the lane, and every bit's MAC
+/// shares are evaluations of a fresh degree-1 polynomial with constant term
+/// `alpha · bit` at `x_p = p + 1`.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn share_lanes_trusted(
+    alpha: u64,
+    n_parties: usize,
+    lanes: &[u64],
+) -> Result<Vec<Vec<AuthLane>>, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    let rands = fill_u64s(lanes.len() * (n_parties - 1 + 64))?;
+    let mut iter = rands.into_iter();
+    let mut per_party = vec![Vec::with_capacity(lanes.len()); n_parties];
+    for &lane in lanes {
+        let sh = share_auth_lane(lane, alpha, n_parties, &mut iter);
+        for p in 0..n_parties {
+            per_party[p].push(sh[p]);
+        }
+    }
+    Ok(per_party)
+}
 
 fn sample_auth_triples(
     n_parties: usize,
@@ -380,24 +581,38 @@ impl SpdzContext {
                 got: n_parties,
             });
         }
-        let alpha_rands = fill_u64s(2)?;
-        let alpha = alpha_rands[0];
-        let alpha_slope = alpha_rands[1];
-        let alpha_shares: Vec<u64> = (0..n_parties)
-            .map(|p| alpha ^ gf2_64_mul(alpha_slope, party_point(p)))
-            .collect();
-        let triples = sample_auth_triples(n_parties, triple_count, alpha)?;
+        let pre = trusted_preprocessing(n_parties, triple_count)?;
 
         Ok(Self {
             n_parties,
-            alpha_shares,
-            triples,
+            alpha_shares: pre.alpha_shares,
+            triples: pre.triples,
             cursor: 0,
             total_consumed: 0,
             opened: OpenedTranscript::new(n_parties),
             gates_evaluated: 0,
             fault: ActiveFaultInjection::default(),
         })
+    }
+
+    /// Build a two-party context whose initial triples come from the OT
+    /// preprocessing stack ([`super::ot::lane_triples_two_party`]) instead of
+    /// the OS-RNG trusted-preprocessor generator [`Self::generate`].
+    ///
+    /// The supplied `triple_words` 64-lane triples are generated from base OT,
+    /// IKNP extension, COT and OT-based authenticated AND gates; the degree-1
+    /// MAC key shares come from the same OT run. If the circuit consumes more
+    /// than `triple_words` triples the pool falls back to the trusted
+    /// generator (with the distributed alpha), so callers wanting pure OT
+    /// preprocessing should size `triple_words` to the circuit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::Ot`] if the OT preprocessing fails.
+    pub fn generate_distributed_two_party(triple_words: usize) -> Result<Self, BooleanMpcError> {
+        let (party_triples, alpha_shares) = super::ot::lane_triples_two_party(triple_words)
+            .map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+        Self::from_preprocessed_two_party(alpha_shares, party_triples)
     }
 
     /// Build a two-party context from distributed preprocessing material
@@ -488,24 +703,7 @@ impl SpdzContext {
         owner: usize,
         word: u64,
     ) -> Result<Vec<AuthLane>, BooleanMpcError> {
-        let n = self.n_parties;
-        if owner >= n {
-            return Err(BooleanMpcError::PartyCountMismatch {
-                expected: n,
-                got: owner + 1,
-            });
-        }
-        let alpha = self.alpha_total();
-        let slopes = fill_u64s(64)?;
-        let mut out = vec![AuthLane::default(); n];
-        out[owner].val = word;
-        for (bit, &slope) in slopes.iter().enumerate() {
-            let gamma = alpha & 0u64.wrapping_sub((word >> bit) & 1);
-            for (p, slot) in out.iter_mut().enumerate() {
-                slot.macs[bit] = gamma ^ gf2_64_mul(slope, party_point(p));
-            }
-        }
-        Ok(out)
+        share_owned_lane_trusted(self.alpha_total(), self.n_parties, owner, word)
     }
 
     /// Configure an active fault injection (for testing malicious corruption detection).
@@ -553,16 +751,7 @@ impl SpdzContext {
         plain_lanes: &[u64],
     ) -> Result<Vec<Vec<AuthLane>>, BooleanMpcError> {
         let alpha = self.alpha_total();
-        let rands = fill_u64s(plain_lanes.len() * (self.n_parties - 1 + 64))?;
-        let mut iter = rands.into_iter();
-        let mut per_party = vec![Vec::with_capacity(plain_lanes.len()); self.n_parties];
-        for &lane in plain_lanes {
-            let sh = share_auth_lane(lane, alpha, self.n_parties, &mut iter);
-            for p in 0..self.n_parties {
-                per_party[p].push(sh[p]);
-            }
-        }
-        Ok(per_party)
+        share_lanes_trusted(alpha, self.n_parties, plain_lanes)
     }
 
     /// Evaluate `width` parallel authenticated 64-bit Beaver AND gates,
@@ -631,10 +820,7 @@ impl SpdzContext {
             for (i, dst) in party_out.iter_mut().enumerate() {
                 let t = &self.triples[p][start + i];
                 // [z] = (d & [b]) ^ (e & [a]) ^ [c] ^ (d & e)
-                let db = t.b.and_public(d_open[i]);
-                let ea = t.a.and_public(e_open[i]);
-                let sum = db.xor(&ea).xor(&t.c);
-                *dst = sum.xor_public(d_open[i] & e_open[i], p == 0, alpha_p);
+                *dst = t.and_share(d_open[i], e_open[i], p == 0, alpha_p);
             }
         }
 
@@ -779,6 +965,89 @@ fn locate_mac_fault(m_acc: &[u64], target: u64) -> Option<Vec<usize>> {
     Some(Vec::new())
 }
 
+/// Per-party Fiat–Shamir batch MAC-check contribution
+/// `σ_p = M_p ⊕ α_p · V` over a party's own opened-value transcript
+/// (`vals`: opened 64-bit words; `own_macs`: the same party's 64-bit MAC
+/// shares for each opened word; `alpha_share`: its degree-1 `alpha` share).
+///
+/// The Fiat–Shamir coefficients are derived from the opened values exactly
+/// as in [`SpdzContext::verify_mac_batch`]. Honest contributions lie on a
+/// degree-1 line through the origin (`σ_p = s · x_p`, `x_p = p + 1`); check
+/// the revealed contributions of all parties with [`check_sigma_line`].
+/// This is the per-party networking form of the batch check used by session
+/// schemes that never hold the global `alpha` in one place.
+#[must_use]
+pub fn mac_check_sigma(vals: &[u64], own_macs: &[[u64; 64]], alpha_share: u64) -> u64 {
+    use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
+    debug_assert_eq!(vals.len(), own_macs.len());
+    let mut h = Sha3_256::new();
+    sha3::Digest::update(&mut h, b"confium-spdz-gf2-64-mac-check-v3");
+    for v in vals {
+        sha3::Digest::update(&mut h, v.to_le_bytes());
+    }
+    let seed = h.finalize();
+    let mut xof = shake::Shake256::default();
+    xof.update(&seed);
+    let mut reader = xof.finalize_xof();
+    let mut coef_bytes = [0u8; 64 * 8];
+    let mut coefs = [0u64; 64];
+    let mut v_acc = 0u64;
+    let mut m_acc = 0u64;
+    for (v, macs) in vals.iter().zip(own_macs) {
+        reader.read(&mut coef_bytes);
+        for (dst, chunk) in coefs.iter_mut().zip(coef_bytes.as_chunks::<8>().0) {
+            *dst = u64::from_le_bytes(*chunk);
+        }
+        for (bit, &mac) in macs.iter().enumerate() {
+            let r = coefs[bit];
+            v_acc ^= r & 0u64.wrapping_sub((v >> bit) & 1);
+            m_acc ^= gf2_64_mul(r, mac);
+        }
+    }
+    m_acc ^ gf2_64_mul(alpha_share, v_acc)
+}
+
+/// Check the `n` revealed MAC-check contributions `σ_p` against the band
+/// degree-1 line **through the origin** `σ_p = s · x_p` (`x_p = p + 1`).
+///
+/// Honest sharing yields a common slope. On failure returns
+/// `Err(Some(p))` when party `p` is the single located offender (`n >= 3`),
+/// `Err(None)` when the fault is unattributable (`n = 2`, a corrupted
+/// opened value, or several corrupt shares).
+///
+/// # Errors
+///
+/// Returns `Err(offender)` describing the located corrupt party, if any.
+pub fn check_sigma_line(sigmas: &[u64]) -> std::result::Result<(), Option<usize>> {
+    let n = sigmas.len();
+    if n < 2 {
+        return Err(None);
+    }
+    if n == 2 {
+        if gf2_64_mul(2, sigmas[0]) == sigmas[1] {
+            return Ok(());
+        }
+        return Err(None);
+    }
+    let on_line = |slope: u64, p: usize| sigmas[p] == gf2_64_mul(slope, party_point(p));
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if gf2_64_mul(sigmas[i], party_point(j)) != gf2_64_mul(sigmas[j], party_point(i)) {
+                continue;
+            }
+            let slope = gf2_64_mul(sigmas[i], gf2_64_inv(party_point(i)));
+            let offenders: Vec<usize> = (0..n).filter(|&p| !on_line(slope, p)).collect();
+            if offenders.is_empty() {
+                return Ok(());
+            }
+            if offenders.len() == 1 {
+                return Err(Some(offenders[0]));
+            }
+        }
+    }
+    Err(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -807,6 +1076,20 @@ mod tests {
         }
         acc = gf2_64_mul(acc, acc);
         assert_eq!(gf2_64_mul(a, acc), 1);
+    }
+
+    #[test]
+    fn gf2_64_mul_point_matches_full_multiplication() {
+        let mut state = 0x0123_4567_89ab_cdefu64;
+        for _ in 0..64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            for point in 1..=16u64 {
+                assert_eq!(gf2_64_mul_point(state, point), gf2_64_mul(state, point));
+            }
+        }
+        assert_eq!(gf2_64_mul_point(0xdead_beef, 1), 0xdead_beef);
     }
 
     #[test]
