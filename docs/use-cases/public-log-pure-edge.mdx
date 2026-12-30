@@ -198,8 +198,96 @@ Don't choose pure edge when:
 | Architecture design | ✅ this doc |
 | Cloudflare Workers scaffold | ✅ `crates/confium-log-edge/` |
 | Activation-delay policy docs | ✅ |
-| Production deployment to log.confium.org | ⏳ operational |
+| Production deployment to log.confium.org | ⏳ owner DNS + Cloudflare credentials required — runbook below |
+| Registry deployment to registry.confium.org | ⏳ owner DNS required — runbook in `sites/registry/README.md` |
 | Migration from Tier 1 (SQLite) to Tier 4 (edge) | ⏳ in progress |
+
+## Production deployment and owner action list
+
+The code side is complete: the Worker (`crates/confium-log-edge/`), its D1
+schema (`schema.sql`) and the static plugin registry (`sites/registry/`).
+Two owner-only resources remain: the `confium.org` DNS zone is delegated to
+GoDaddy (`ns71.domaincontrol.com` / `ns72.domaincontrol.com`) and is not in
+the accessible Cloudflare account, and no Cloudflare API credentials are
+available to the repository.
+
+### 1. log.confium.org — Cloudflare Workers + D1 + KV
+
+Cloudflare Workers custom domains and routes require the `confium.org` zone
+in Cloudflare. Add the zone, mirror the existing records, then switch the
+nameservers at GoDaddy:
+
+1. Cloudflare dashboard → **Add a site** → `confium.org`. Cloudflare assigns
+   two nameservers.
+2. In the Cloudflare DNS for `confium.org`, recreate the existing GitHub
+   Pages records (plus the registry record from step 2 below):
+
+```text
+A      @        185.199.108.153
+A      @        185.199.109.153
+A      @        185.199.110.153
+A      @        185.199.111.153
+CNAME  www      confium.github.io
+CNAME  registry confium.github.io
+```
+
+3. At GoDaddy (`confium.org` → Nameservers → Change), replace
+   `ns71.domaincontrol.com` and `ns72.domaincontrol.com` with the
+   Cloudflare-assigned nameservers.
+
+Then deploy the Worker with a Cloudflare-account credential:
+
+```sh
+cd crates/confium-log-edge
+npx wrangler login                        # or export CLOUDFLARE_API_TOKEN=...
+npx wrangler d1 create confium-log        # paste database_id into wrangler.toml
+npx wrangler kv namespace create CACHE    # paste the id into wrangler.toml
+npx wrangler d1 execute confium-log --file=./schema.sql
+npx wrangler d1 execute confium-log --remote --file=./schema.sql
+npx wrangler secret put API_TOKEN_SALT    # e.g. openssl rand -hex 32
+npx wrangler deploy --env production      # binds the log.confium.org/* route
+```
+
+`wrangler.toml` `[env.production]` carries the `log.confium.org/*` route
+(`zone_name = "confium.org"`); a plain `npx wrangler deploy` publishes the
+Worker on `*.workers.dev` instead. Verify with
+`curl -s https://log.confium.org/v1/health`.
+
+### 2. registry.confium.org — GitHub Pages
+
+The registry is a Jekyll static site in `sites/registry/` with its Pages
+deploy workflow (`sites/registry/.github/workflows/deploy.yml`). Pages on
+`confium/confium` already serve the RustDoc site at `www.confium.org/confium/`,
+so the registry needs its own repository (the split the workflow header
+already anticipates):
+
+```sh
+# 1. Add the DNS record (GoDaddy or Cloudflare):
+#      CNAME  registry  confium.github.io
+# 2. Create the repository and copy the registry content to its root,
+#    lifting sites/registry/.github/workflows/deploy.yml to
+#    .github/workflows/deploy.yml (drop working-directory: sites/registry
+#    from the Jekyll build and upload-pages-artifact steps):
+gh repo create confium/registry --public \
+  --description "Confium plugin registry (registry.confium.org)"
+# 3. Enable GitHub Actions as the Pages source:
+gh api -X POST repos/confium/registry/pages -f build_type=workflow
+# 4. After DNS resolves, set the custom domain:
+gh api -X PUT repos/confium/registry/pages -f cname=registry.confium.org
+```
+
+Push to `main` then deploys the site on every registry change; verify with
+`curl -sI https://registry.confium.org/`.
+
+### 3. DNS record summary
+
+| Name | Type | Value | Purpose |
+|---|---|---|---|
+| `@` | A (×4) | `185.199.108.153` … `185.199.111.153` | GitHub Pages apex (existing) |
+| `www` | CNAME | `confium.github.io` | www.confium.org site (existing) |
+| `registry` | CNAME | `confium.github.io` | registry.confium.org GitHub Pages |
+| `log` | — | Cloudflare Worker route `log.confium.org/*` | no CNAME; requires the zone in Cloudflare |
+| `confium.org` | NS | Cloudflare-assigned pair | replaces GoDaddy NS so the Worker route can bind |
 
 ## See also
 
