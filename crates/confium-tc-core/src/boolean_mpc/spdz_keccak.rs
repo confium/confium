@@ -62,22 +62,25 @@ pub const KECCAK_TRIPLES: usize = KECCAK_ROUNDS * KECCAK_LANES;
 ///
 /// `party` is the zero-based roster index and `alpha_share` that party's
 /// `GF(2^64)` MAC-key share (party 0 carries the public `~` constant of the
-/// `chi` non-linearity). Returns `(b, lhs, rhs)`: `b` is the state after
-/// `theta`/`rho`/`pi`, and `lhs[idx] = ~B[x+1, y]`, `rhs[idx] = B[x+2, y]`
-/// for lane `idx = x + 5y`.
+/// `chi` non-linearity). Writes `b` (the state after `theta`/`rho`/`pi`) and
+/// the chi operands `lhs[idx] = ~B[x+1, y]`, `rhs[idx] = B[x+2, y]` for lane
+/// `idx = x + 5y`.
 ///
 /// The networked `SPDZ-KECCAK-MPC` session scheme (`confium-tc`) runs the
 /// same linear step per party round by round.
-#[must_use]
+///
+/// # Panics
+///
+/// Panics if `b`, `lhs` or `rhs` is not [`KECCAK_LANES`] long.
 pub fn linear_round(
     state: &[AuthLane; KECCAK_LANES],
     party: usize,
     alpha_share: u64,
-) -> (
-    [AuthLane; KECCAK_LANES],
-    [AuthLane; KECCAK_LANES],
-    [AuthLane; KECCAK_LANES],
+    b: &mut [AuthLane],
+    lhs: &mut [AuthLane],
+    rhs: &mut [AuthLane],
 ) {
+    assert!(b.len() == KECCAK_LANES && lhs.len() == KECCAK_LANES && rhs.len() == KECCAK_LANES);
     let is_zero = party == 0;
     let mut c = [AuthLane::default(); 5];
     for x in 0..5 {
@@ -91,7 +94,6 @@ pub fn linear_round(
     for x in 0..5 {
         d[x] = c[(x + 4) % 5].xor(&c[(x + 1) % 5].rotate_left(1));
     }
-    let mut b = [AuthLane::default(); KECCAK_LANES];
     for y in 0..5 {
         for (x, dx) in d.iter().enumerate() {
             let idx = x + 5 * y;
@@ -102,8 +104,6 @@ pub fn linear_round(
         }
     }
     // Chi inputs: lhs = ~B[x+1, y] (XOR public u64::MAX), rhs = B[x+2, y].
-    let mut lhs = [AuthLane::default(); KECCAK_LANES];
-    let mut rhs = [AuthLane::default(); KECCAK_LANES];
     for y in 0..5 {
         for x in 0..5 {
             let idx = x + 5 * y;
@@ -113,7 +113,6 @@ pub fn linear_round(
             rhs[idx] = b2;
         }
     }
-    (b, lhs, rhs)
 }
 
 /// Apply the `iota` round-constant XOR of round `round` (0-based) to party
@@ -121,13 +120,8 @@ pub fn linear_round(
 ///
 /// # Panics
 ///
-/// Panics if `round >= KECCAK_ROUNDS`.
-pub fn apply_iota(
-    state: &mut [AuthLane; KECCAK_LANES],
-    party: usize,
-    alpha_share: u64,
-    round: usize,
-) {
+/// Panics if `state` is shorter than [`KECCAK_LANES`] or `round >= KECCAK_ROUNDS`.
+pub fn apply_iota(state: &mut [AuthLane], party: usize, alpha_share: u64, round: usize) {
     let rc = RC[round];
     state[0] = state[0].xor_public(rc, party == 0, alpha_share);
 }
@@ -158,10 +152,15 @@ pub fn keccak_f1600(
 
     for round in 0..KECCAK_ROUNDS {
         for p in 0..n {
-            let (b, l, r) = linear_round(&states[p], p, ctx.alpha_share(p));
-            b_states[p] = b;
-            lhs[p] = l.to_vec();
-            rhs[p] = r.to_vec();
+            let alpha_share = ctx.alpha_share(p);
+            linear_round(
+                &states[p],
+                p,
+                alpha_share,
+                &mut b_states[p],
+                &mut lhs[p],
+                &mut rhs[p],
+            );
         }
 
         let prod = ctx.and_auth_lanes(&lhs, &rhs)?;
