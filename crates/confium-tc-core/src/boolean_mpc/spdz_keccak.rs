@@ -163,7 +163,10 @@ pub fn keccak_f1600(
             );
         }
 
-        let prod = ctx.and_auth_lanes(&lhs, &rhs)?;
+        let prod = match ctx.and_auth_lanes(&lhs, &rhs) {
+            Ok(prod) => prod,
+            Err(err) => return Err(err),
+        };
 
         for p in 0..n {
             for idx in 0..25 {
