@@ -41,7 +41,7 @@ use crate::share::Share;
 /// driver gives up. Real protocols (FROST, CMP20, GG18) top out at 4;
 /// the bound exists to fail loudly on a misbehaving scheme rather than
 /// spin forever.
-const MAX_ROUNDS: u8 = 8;
+const MAX_ROUNDS: u32 = 8;
 
 /// Drive a registered DKG scheme to completion in-process.
 ///

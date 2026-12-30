@@ -260,9 +260,24 @@ Not implemented (deliberately out of scope for the research prototype):
 1. **This prototype** — circuits, driver, end-to-end tests, documentation. (#628) — **done**
 2. **Shared Boolean-MPC layer** — one `boolean_mpc` module (pool +
    SPDZ authenticated lanes) used by ML-KEM, ML-DSA and SLH-DSA (#676,
-   #678) — **done**; the round-counting driver that turns the in-process
+   #678) — **done**. The round-counting driver that turns the in-process
    simulator into a networked session on the `confium-tc-core` session
-   registry and `confium-net-noise` is still open.
+   registry is **done for full-MPC signing** (`mpc::network`, #663):
+   `Full-MPC-ML-DSA-44/65/87` are registered `Signature` schemes that run
+   the same circuits round by round — one session per FIPS 204 signing
+   attempt, one framework round per AND-gate batch, opening batch and
+   batch MAC check, with per-party shares only (no participant holds any
+   other party's share). `mpc::network::sign_networked` drives the
+   rejection loop over the framework session engine with fresh
+   preprocessing per attempt (`mpc::network::preprocess_attempt`) and
+   returns a standard signature verified by the unmodified `ml_dsa`
+   verifier; the Boolean and `Z_q` batch checks identify a single
+   corrupt party for `n >= 3` (`mac_abort_code` scheme error codes). The
+   session round counter was widened from `u8` to `u32` for the ≈ 17k
+   rounds per ML-DSA-44 attempt; a full attempt is ≈ 1.8 s wall over the
+   in-process framework driver (three worker threads). Wiring the
+   per-exchange driver to `confium-net-noise` (as the `SPDZ-KECCAK-MPC`
+   session e2e test does) is still open.
 3. **Active security** — SPDZ MAC shares over `GF(2^64)` for the Boolean
    layer and SPDZ `Z_q` MACs for the additive shares: **done in-process**
    as `mpc::sign_authenticated` (#663) with authenticated daBits linking
@@ -322,8 +337,10 @@ Not implemented (deliberately out of scope for the research prototype):
    opens a 16-byte single-block SHAKE256 digest).
    `spdz::trusted_preprocessing` / `spdz::share_lanes_trusted` expose the
    trusted-dealer input seam for session blobs.
-   Remaining: n > 2 parties and replacing the default generator for all
-   party counts.
+   Remaining: n > 2 parties, replacing the default generator for all
+   party counts, and wiring the two-party OT bundle into the networked
+   full-MPC scheme (`mpc::network` currently takes trusted-dealer
+   preprocessing blobs from `preprocess_attempt`).
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
    full-MPC signing path runs without a trusted dealer; remaining: run the

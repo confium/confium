@@ -214,7 +214,7 @@ impl SessionImpl for MockTcSigSession {
     fn round(&mut self, incoming: &[Message]) -> Result<RoundResult> {
         self.round_done = self.round_done.checked_add(1).ok_or_else(|| {
             crate::error::RoundOverflowSnafu {
-                round: self.round_done,
+                round: u32::from(self.round_done),
             }
             .build()
         })?;
@@ -222,7 +222,10 @@ impl SessionImpl for MockTcSigSession {
             1 => self.round0(),
             2 => self.round1(incoming),
             3 => self.round2(incoming),
-            other => Err(crate::error::RoundOverflowSnafu { round: other }.build()),
+            other => Err(crate::error::RoundOverflowSnafu {
+                round: u32::from(other),
+            }
+            .build()),
         }
     }
 

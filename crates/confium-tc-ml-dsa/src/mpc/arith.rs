@@ -25,11 +25,11 @@
 //!   checks it before the signature is assembled.
 
 use confium_tc::boolean_mpc::ot::AuthDaBitShare;
-use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
-use confium_tc::boolean_mpc::zq_spdz::{ZqAuth, ZqContext};
+use confium_tc::boolean_mpc::spdz::AuthLane;
+use confium_tc::boolean_mpc::zq_spdz::ZqAuth;
 
 use crate::error::{Error, Result};
-use crate::mpc::backend::BooleanBackend;
+use crate::mpc::backend::{ArithBackend, BooleanBackend};
 use crate::mpc::circuit::{Q_BITS, SlicedBits, mpc_add, mpc_mux, mpc_sub_const, zero_sliced};
 use crate::mpc::decompose::CHUNKS_PER_POLY;
 use crate::params::Params;
@@ -140,7 +140,7 @@ impl AuthPolyVec {
 
     /// Add a public constant `c` to every coefficient: party 0's value share
     /// grows by `c` and every party's MAC share by `α_p · c`.
-    pub(crate) fn add_const(&self, zq: &ZqContext, c: u32) -> Self {
+    pub(crate) fn add_const<A: ArithBackend>(&self, zq: &A, c: u32) -> Self {
         let c = c % Q;
         let mut out = self.clone();
         for (p, party_val) in out.val.iter_mut().enumerate() {
@@ -173,8 +173,8 @@ impl AuthPolyVec {
 ///
 /// Returns [`Error::RosterConfig`] or [`Error::MalformedShare`] on shape
 /// mismatches, or [`Error::Randomness`] on RNG failure.
-pub(crate) fn authenticate_key_polyvec(
-    zq: &ZqContext,
+pub(crate) fn authenticate_key_polyvec<A: ArithBackend>(
+    zq: &mut A,
     key_polys: &[&[Poly]],
 ) -> Result<AuthPolyVec> {
     let n = key_polys.len();
@@ -277,12 +277,16 @@ impl<'a> AuthDaBitSource<'a> {
 /// Returns [`Error::RosterConfig`] on a party-count mismatch (OT daBits are
 /// two-party only), [`Error::MalformedShare`] when the OT pool is exhausted
 /// or malformed, or [`Error::Randomness`] on RNG failure.
-pub(crate) fn fresh_auth_dabits(
+pub(crate) fn fresh_auth_dabits<B, A>(
     width: usize,
-    ctx_b: &SpdzContext,
-    zq: &ZqContext,
+    ctx_b: &B,
+    zq: &mut A,
     source: &mut AuthDaBitSource<'_>,
-) -> Result<AuthDaBits> {
+) -> Result<AuthDaBits>
+where
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
     let n = ctx_b.party_count();
     if zq.party_count() != n {
         return Err(Error::RosterConfig("party count mismatch"));
@@ -386,13 +390,17 @@ pub(crate) fn fresh_auth_dabits(
 /// Returns [`Error::RosterConfig`] / [`Error::MalformedShare`] on shape
 /// mismatches, or propagates Boolean-backend errors and
 /// [`crate::Error::MacCheckFailed`] on a failed `Z_q` MAC check.
-pub(crate) fn a2b_64_auth(
+pub(crate) fn a2b_64_auth<B, A>(
     x: &[Vec<ZqAuth>],
-    ctx_b: &mut SpdzContext,
-    zq: &mut ZqContext,
+    ctx_b: &mut B,
+    zq: &mut A,
     dabits: &mut usize,
     source: &mut AuthDaBitSource<'_>,
-) -> Result<SlicedBits<AuthLane>> {
+) -> Result<SlicedBits<AuthLane>>
+where
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
     let n = ctx_b.party_count();
     if x.len() != n || zq.party_count() != n {
         return Err(Error::RosterConfig("party count mismatch"));
@@ -414,11 +422,11 @@ pub(crate) fn a2b_64_auth(
             });
         }
     }
+    let openings: Vec<Vec<ZqAuth>> = (0..64)
+        .map(|lane| (0..n).map(|p| c_shares[p][lane]).collect())
+        .collect();
     let mut c_open = [0u32; 64];
-    for (lane, slot) in c_open.iter_mut().enumerate() {
-        let shares: Vec<ZqAuth> = (0..n).map(|p| c_shares[p][lane]).collect();
-        *slot = zq.open_and_record(&shares);
-    }
+    c_open.copy_from_slice(&zq.open_batch(&openings));
     zq.verify_mac_batch()?;
 
     // Public constant planes of the opened masked differences.
@@ -452,13 +460,17 @@ pub(crate) fn a2b_64_auth(
 /// # Errors
 ///
 /// Propagates [`a2b_64_auth`] errors.
-pub(crate) fn a2b_polys_auth(
+pub(crate) fn a2b_polys_auth<B, A>(
     x: &AuthPolyVec,
-    ctx_b: &mut SpdzContext,
-    zq: &mut ZqContext,
+    ctx_b: &mut B,
+    zq: &mut A,
     dabits: &mut usize,
     source: &mut AuthDaBitSource<'_>,
-) -> Result<Vec<SlicedBits<AuthLane>>> {
+) -> Result<Vec<SlicedBits<AuthLane>>>
+where
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
     let n = x.party_count();
     if n != ctx_b.party_count() || n != zq.party_count() {
         return Err(Error::RosterConfig("party count mismatch"));
@@ -495,13 +507,17 @@ pub(crate) fn a2b_polys_auth(
 ///
 /// Returns [`Error::RosterConfig`] on a party-count mismatch, or propagates
 /// daBit generation errors.
-pub(crate) fn sample_mask_shares_auth(
+pub(crate) fn sample_mask_shares_auth<B, A>(
     params: &Params,
-    ctx_b: &SpdzContext,
-    zq: &ZqContext,
+    ctx_b: &B,
+    zq: &mut A,
     dabits: &mut usize,
     source: &mut AuthDaBitSource<'_>,
-) -> Result<AuthPolyVec> {
+) -> Result<AuthPolyVec>
+where
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
     let n = ctx_b.party_count();
     if zq.party_count() != n {
         return Err(Error::RosterConfig("party count mismatch"));
@@ -531,24 +547,31 @@ pub(crate) fn sample_mask_shares_auth(
 ///
 /// Returns [`Error::RosterConfig`] on a party-count mismatch, or
 /// [`crate::Error::MacCheckFailed`] on a failed `Z_q` MAC check.
-pub(crate) fn open_auth_polyvec(x: &AuthPolyVec, zq: &mut ZqContext) -> Result<Vec<Poly>> {
+pub(crate) fn open_auth_polyvec<A: ArithBackend>(x: &AuthPolyVec, zq: &mut A) -> Result<Vec<Poly>> {
     let n = x.party_count();
     if n != zq.party_count() {
         return Err(Error::RosterConfig("party count mismatch"));
     }
     let polys = x.poly_count();
     let mut out = vec![[0u32; N]; polys];
-    let mut shares = Vec::with_capacity(n);
-    for (i, poly) in out.iter_mut().enumerate() {
-        for (j, dst) in poly.iter_mut().enumerate() {
-            shares.clear();
-            for p in 0..n {
-                shares.push(ZqAuth {
-                    val: x.val[p][i][j],
-                    mac: x.mac[p][i][j],
-                });
-            }
-            *dst = zq.open_and_record(&shares);
+    let mut openings: Vec<Vec<ZqAuth>> = Vec::with_capacity(polys * N);
+    for i in 0..polys {
+        for j in 0..N {
+            openings.push(
+                (0..n)
+                    .map(|p| ZqAuth {
+                        val: x.val[p][i][j],
+                        mac: x.mac[p][i][j],
+                    })
+                    .collect(),
+            );
+        }
+    }
+    let opened = zq.open_batch(&openings);
+    let mut iter = opened.into_iter();
+    for poly in out.iter_mut() {
+        for dst in poly.iter_mut() {
+            *dst = iter.next().expect("opened coefficient");
         }
     }
     zq.verify_mac_batch()?;
@@ -565,13 +588,17 @@ pub(crate) fn open_auth_polyvec(x: &AuthPolyVec, zq: &mut ZqContext) -> Result<V
 ///
 /// Returns [`Error::RosterConfig`] / [`Error::MalformedShare`] on shape
 /// mismatch, or propagates backend errors.
-pub(crate) fn b2a_64_auth(
+pub(crate) fn b2a_64_auth<B, A>(
     bits: &SlicedBits<AuthLane>,
-    ctx_b: &mut SpdzContext,
-    zq: &mut ZqContext,
+    ctx_b: &mut B,
+    zq: &mut A,
     dabits: &mut usize,
     source: &mut AuthDaBitSource<'_>,
-) -> Result<Vec<Vec<ZqAuth>>> {
+) -> Result<Vec<Vec<ZqAuth>>>
+where
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
     let n = ctx_b.party_count();
     if zq.party_count() != n {
         return Err(Error::RosterConfig("party count mismatch"));
@@ -614,14 +641,18 @@ pub(crate) fn b2a_64_auth(
 /// # Errors
 ///
 /// Propagates [`b2a_64_auth`] errors.
-pub(crate) fn b2a_polys_auth(
+pub(crate) fn b2a_polys_auth<B, A>(
     chunks: &[SlicedBits<AuthLane>],
     polys: usize,
-    ctx_b: &mut SpdzContext,
-    zq: &mut ZqContext,
+    ctx_b: &mut B,
+    zq: &mut A,
     dabits: &mut usize,
     source: &mut AuthDaBitSource<'_>,
-) -> Result<AuthPolyVec> {
+) -> Result<AuthPolyVec>
+where
+    B: BooleanBackend<Word = AuthLane>,
+    A: ArithBackend,
+{
     let n = ctx_b.party_count();
     if chunks.len() != polys * CHUNKS_PER_POLY {
         return Err(Error::MalformedShare("b2a chunk count mismatch"));
@@ -648,6 +679,8 @@ mod tests {
     use super::*;
     use crate::mpc::backend::BooleanBackend;
     use crate::mpc::circuit::{open_planes, unpack_values};
+    use confium_tc::boolean_mpc::spdz::SpdzContext;
+    use confium_tc::boolean_mpc::zq_spdz::ZqContext;
     use ml_dsa::MlDsa44;
 
     #[test]
@@ -656,10 +689,10 @@ mod tests {
         let gamma1 = i64::from(params.gamma1);
         for n in [2usize, 3] {
             let ctx_b = SpdzContext::generate(n, 0).expect("bool ctx");
-            let zq = ZqContext::generate(n, Q).expect("zq ctx");
+            let mut zq = ZqContext::generate(n, Q).expect("zq ctx");
             let mut dabits = 0usize;
             let mut source = AuthDaBitSource::Trusted;
-            let y = sample_mask_shares_auth(&params, &ctx_b, &zq, &mut dabits, &mut source)
+            let y = sample_mask_shares_auth(&params, &ctx_b, &mut zq, &mut dabits, &mut source)
                 .expect("mask");
             assert_eq!(dabits, params.l * N * params.z_bits);
             let mut negatives = 0usize;
@@ -797,8 +830,8 @@ mod tests {
 
         // Exhausted pool is rejected instead of falling back to OS randomness.
         let mut used = AuthDaBitSource::ot(&pp.party_dabits[0], &pp.party_dabits[1]);
-        let _ = fresh_auth_dabits(A2B_MASK_BITS, &ctx_b, &zq, &mut used).expect("first batch");
-        let _ = fresh_auth_dabits(Q_BITS, &ctx_b, &zq, &mut used).expect("second batch");
-        assert!(fresh_auth_dabits(1, &ctx_b, &zq, &mut used).is_err());
+        let _ = fresh_auth_dabits(A2B_MASK_BITS, &ctx_b, &mut zq, &mut used).expect("first batch");
+        let _ = fresh_auth_dabits(Q_BITS, &ctx_b, &mut zq, &mut used).expect("second batch");
+        assert!(fresh_auth_dabits(1, &ctx_b, &mut zq, &mut used).is_err());
     }
 }

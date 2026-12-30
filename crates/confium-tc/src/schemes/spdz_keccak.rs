@@ -61,12 +61,12 @@
 //! [`mac_abort_code`]; [`mac_check_failed_parties`] decodes the identified
 //! corrupt party (`vec![]` when unattributable, `vec![p]` for party `p`).
 
-use confium_tc_core::boolean_mpc::spdz::{AuthLane, AuthLaneBeaverShare, gf2_64_inv, gf2_64_mul};
+use confium_tc_core::boolean_mpc::spdz::{
+    AuthLane, AuthLaneBeaverShare, check_sigma_line, mac_check_sigma,
+};
 use confium_tc_core::boolean_mpc::spdz_keccak::{
     KECCAK_LANES, KECCAK_ROUNDS, KECCAK_TRIPLES, apply_iota, linear_round,
 };
-use sha3::{Digest as _, Sha3_256};
-use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
 use zeroize::Zeroize;
 
 use crate::Result;
@@ -275,71 +275,6 @@ fn parse_opens(payload: &[u8]) -> Result<([u64; KECCAK_LANES], [u64; KECCAK_LANE
         e[idx] = u64::from_le_bytes(payload[base + 8..base + 16].try_into().expect("8B"));
     }
     Ok((d, e))
-}
-
-/// Batch MAC-check contribution `σ = M ⊕ α · V` over the flat opened
-/// transcript, with the Fiat–Shamir coefficients derived exactly as in
-/// [`SpdzContext::verify_mac_batch`].
-fn mac_check_sigma(vals: &[u64], own_macs: &[[u64; 64]], alpha: u64) -> u64 {
-    let mut h = Sha3_256::new();
-    sha3::Digest::update(&mut h, b"confium-spdz-gf2-64-mac-check-v3");
-    for v in vals {
-        sha3::Digest::update(&mut h, v.to_le_bytes());
-    }
-    let seed = h.finalize();
-    let mut xof = shake::Shake256::default();
-    xof.update(&seed);
-    let mut reader = xof.finalize_xof();
-    let mut coef_bytes = [0u8; 64 * 8];
-    let mut coefs = [0u64; 64];
-    let mut v_acc = 0u64;
-    let mut m_acc = 0u64;
-    for (v, macs) in vals.iter().zip(own_macs) {
-        reader.read(&mut coef_bytes);
-        for (dst, chunk) in coefs.iter_mut().zip(coef_bytes.as_chunks::<8>().0) {
-            *dst = u64::from_le_bytes(*chunk);
-        }
-        for (bit, &mac) in macs.iter().enumerate() {
-            let r = coefs[bit];
-            v_acc ^= r & 0u64.wrapping_sub((v >> bit) & 1);
-            m_acc ^= gf2_64_mul(r, mac);
-        }
-    }
-    m_acc ^ gf2_64_mul(alpha, v_acc)
-}
-
-/// Check the `n` revealed MAC-check contributions `σ_p` against the
-/// degree-1 line through the origin `σ_p = ŝ · x_p` (honest sharing gives
-/// `σ_p = (s + s_α · V) · x_p`, and `alpha_p · V` shifts exactly onto that
-/// line). On failure returns the identified corrupt party for `n >= 3`
-/// (`n = 2` mismatches and corrupted opened values are unattributable).
-fn check_sigma_line(sigmas: &[u64]) -> std::result::Result<(), Option<usize>> {
-    let n = sigmas.len();
-    if n == 2 {
-        if gf2_64_mul(2, sigmas[0]) == sigmas[1] {
-            return Ok(());
-        }
-        return Err(None);
-    }
-    let point = |p: usize| p as u64 + 1;
-    for i in 0..n {
-        for j in (i + 1)..n {
-            if gf2_64_mul(sigmas[i], point(j)) != gf2_64_mul(sigmas[j], point(i)) {
-                continue;
-            }
-            let slope = gf2_64_mul(sigmas[i], gf2_64_inv(point(i)));
-            let offenders: Vec<usize> = (0..n)
-                .filter(|&p| sigmas[p] != gf2_64_mul(slope, point(p)))
-                .collect();
-            if offenders.is_empty() {
-                return Ok(());
-            }
-            if offenders.len() == 1 {
-                return Err(Some(offenders[0]));
-            }
-        }
-    }
-    Err(None)
 }
 
 /// SPDZ-authenticated `Keccak-f[1600]` session scheme.
@@ -596,9 +531,10 @@ impl SpdzKeccakSession {
                     *word ^= share;
                 }
             }
-            for idx in 0..self.open_lanes {
-                self.transcript_vals.push(words[idx]);
-                self.transcript_macs.push(self.out_own_macs[idx]);
+            for (idx, &word) in words.iter().enumerate().take(self.open_lanes) {
+                let mac = self.out_own_macs[idx];
+                self.transcript_vals.push(word);
+                self.transcript_macs.push(mac);
             }
             self.opened_output = words;
             self.sigma = mac_check_sigma(&self.transcript_vals, &self.transcript_macs, self.alpha);

@@ -15,6 +15,7 @@
 
 use confium_tc::boolean_mpc::LaneBeaverPool;
 use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
+use confium_tc::boolean_mpc::zq_spdz::{ZqAuth, ZqContext};
 
 use crate::error::Result;
 
@@ -113,9 +114,26 @@ pub(crate) trait BooleanBackend {
     /// Propagates preprocessing failures.
     fn and_one(&mut self, x: &[Self::Word], y: &[Self::Word]) -> Result<Vec<Self::Word>>;
 
+    /// Authenticate public random 64-lane mask words into per-party shares
+    /// (the Boolean half of a daBit batch in `fresh_auth_dabits`). The
+    /// in-process backends share the supplied words; a networked backend
+    /// returns its preprocessed shares of the matching daBit batch.
+    ///
+    /// # Errors
+    ///
+    /// Propagates preprocessing failures.
+    fn authenticate_lanes(&self, plain_lanes: &[u64]) -> Result<Vec<Vec<Self::Word>>>;
+
     /// Open one shared 64-lane word (XOR of the shares; recorded for the
     /// batch MAC check on the authenticated backend).
     fn open_lane(&mut self, shares: &[Self::Word]) -> u64;
+
+    /// Open several shared 64-lane words in one batch (the default opens
+    /// them one at a time; networked backends override this to use one
+    /// exchange for the whole batch).
+    fn open_batch(&mut self, lanes: &[Vec<Self::Word>]) -> Vec<u64> {
+        lanes.iter().map(|l| self.open_lane(l)).collect()
+    }
 
     /// Verify every opening recorded since the last check; aborts on tamper
     /// on the authenticated backend, a no-op on the semi-honest backend.
@@ -161,6 +179,18 @@ impl BooleanBackend for LaneBeaverPool {
 
     fn and_one(&mut self, x: &[u64], y: &[u64]) -> Result<Vec<u64>> {
         Ok(LaneBeaverPool::and_one(self, x, y)?)
+    }
+
+    fn authenticate_lanes(&self, plain_lanes: &[u64]) -> Result<Vec<Vec<u64>>> {
+        let n = self.party_count();
+        Ok((0..n)
+            .map(|p| {
+                plain_lanes
+                    .iter()
+                    .map(|&v| if p == 0 { v } else { 0 })
+                    .collect()
+            })
+            .collect())
     }
 
     fn open_lane(&mut self, shares: &[u64]) -> u64 {
@@ -214,6 +244,10 @@ impl BooleanBackend for SpdzContext {
         Ok(z.into_iter().map(|v| v[0]).collect())
     }
 
+    fn authenticate_lanes(&self, plain_lanes: &[u64]) -> Result<Vec<Vec<AuthLane>>> {
+        Ok(SpdzContext::authenticate_lanes(self, plain_lanes)?)
+    }
+
     fn open_lane(&mut self, shares: &[AuthLane]) -> u64 {
         self.open_and_record(shares)
     }
@@ -224,6 +258,102 @@ impl BooleanBackend for SpdzContext {
 
     fn consumed(&self) -> usize {
         self.triples_consumed()
+    }
+}
+
+/// Gate and preprocessing backend for the `Z_q` authenticated additive-share
+/// layer (`arith.rs`).
+///
+/// - [`ZqContext`] — the in-process simulator (operations and openings on
+///   every party's shares at once; MAC checks via the shared `alpha_q`).
+/// - The networked per-party backend (`network`) — holds one party's shares
+///   and preprocessed material; openings and batch MAC checks exchange one
+///   message per phase over the framework session round engine.
+pub(crate) trait ArithBackend {
+    /// Number of parties.
+    fn party_count(&self) -> usize;
+    /// Party `party`'s share of the global `Z_q` MAC key.
+    fn alpha_share(&self, party: usize) -> u32;
+    /// Authenticated input sharing of values owned by `owner`
+    /// (`out[party][i]`): the in-process backend generates them from the OS
+    /// RNG; a networked backend returns its preprocessed rows.
+    ///
+    /// # Errors
+    ///
+    /// Propagates preprocessing failures.
+    fn authenticate_owned_many(&mut self, owner: usize, values: &[u32])
+    -> Result<Vec<Vec<ZqAuth>>>;
+    /// Fresh random authenticated additive shares of `values`
+    /// (`out[party][i]`): the in-process backend generates them from the OS
+    /// RNG; a networked backend returns its preprocessed (daBit) rows.
+    ///
+    /// # Errors
+    ///
+    /// Propagates preprocessing failures.
+    fn authenticate_random_many(&mut self, values: &[u32]) -> Result<Vec<Vec<ZqAuth>>>;
+    /// Open one authenticated value and record the opening + this party's
+    /// MAC share for the next batch check.
+    fn open_and_record(&mut self, shares: &[ZqAuth]) -> u32;
+    /// Open several authenticated values in one batch (the default opens
+    /// them one at a time; networked backends override this to use one
+    /// exchange for the whole batch).
+    fn open_batch(&mut self, openings: &[Vec<ZqAuth>]) -> Vec<u32> {
+        openings.iter().map(|s| self.open_and_record(s)).collect()
+    }
+    /// Run the batch MAC check over every recorded opening.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::MacCheckFailed`] on detected corruption.
+    fn verify_mac_batch(&mut self) -> Result<()>;
+    /// Linear addition of two authenticated values.
+    fn add(&self, a: &[ZqAuth], b: &[ZqAuth]) -> Vec<ZqAuth>;
+    /// Linear multiplication by a public scalar.
+    fn scale(&self, a: &[ZqAuth], c: u32) -> Vec<ZqAuth>;
+    /// Linear addition of a public constant (party 0's value share grows by
+    /// `c`; every party's MAC share by `alpha_p * c`).
+    fn add_const(&self, a: &[ZqAuth], c: u32) -> Vec<ZqAuth>;
+}
+
+impl ArithBackend for ZqContext {
+    fn party_count(&self) -> usize {
+        ZqContext::party_count(self)
+    }
+
+    fn alpha_share(&self, party: usize) -> u32 {
+        ZqContext::alpha_share(self, party)
+    }
+
+    fn authenticate_owned_many(
+        &mut self,
+        owner: usize,
+        values: &[u32],
+    ) -> Result<Vec<Vec<ZqAuth>>> {
+        Ok(ZqContext::authenticate_owned_many(self, owner, values)?)
+    }
+
+    fn authenticate_random_many(&mut self, values: &[u32]) -> Result<Vec<Vec<ZqAuth>>> {
+        Ok(ZqContext::authenticate_random_many(self, values)?)
+    }
+
+    fn open_and_record(&mut self, shares: &[ZqAuth]) -> u32 {
+        ZqContext::open_and_record(self, shares)
+    }
+
+    fn verify_mac_batch(&mut self) -> Result<()> {
+        Ok(ZqContext::verify_mac_batch(self)?)
+    }
+
+    fn add(&self, a: &[ZqAuth], b: &[ZqAuth]) -> Vec<ZqAuth> {
+        ZqContext::add(self, a, b)
+    }
+
+    fn scale(&self, a: &[ZqAuth], c: u32) -> Vec<ZqAuth> {
+        ZqContext::scale(self, a, c)
+    }
+
+    fn add_const(&self, a: &[ZqAuth], c: u32) -> Vec<ZqAuth> {
+        ZqContext::add_const(self, a, c)
     }
 }
 
