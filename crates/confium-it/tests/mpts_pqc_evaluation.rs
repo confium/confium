@@ -8,14 +8,19 @@
 //!    VSS DKG (`confium-tc-ml-dsa::dkg_dealerless` + `talus::sign_one_round`).
 //!    plus the **full-MPC ML-DSA research prototype** (#628,
 //!    `confium-tc-ml-dsa::mpc`): FIPS 204 rejection predicates under Boolean
-//!    MPC, round count = unbatched AND gates per attempt.
+//!    MPC, round count = unbatched AND gates per attempt. The networked
+//!    `Full-MPC-ML-DSA-*` framework session scheme (#663,
+//!    `mpc::network`) is measured the same way, one framework `Session` per
+//!    attempt.
 //! 2. **MPC-over-FO ML-KEM-512/768/1024** with dealer-less Module-LWE Feldman
 //!    VSS DKG (`confium-tc-ml-kem::dkg_dealerless` + `mpc_fo_decaps`) + SPDZ
 //!    `GF(2^64)` active MAC verification (`mpc_spdz`).
 //! 3. **Threshold MAYO-1/2/3/5** (NIST Round 3 multivariate, GF(16) Beaver
 //!    oblivious linear solve).
 //! 4. **Threshold SLH-DSA** (`Shake128f` control-grade + Boolean-MPC `PRF_msg`
-//!    / `PRF` computation-grade `mpc_prf`).
+//!    / `PRF` computation-grade `mpc_prf`, SPDZ top-XMSS tree, and the
+//!    networked top-XMSS-tree session driver `xmss_session` — the last one is
+//!    a heavy `#[ignore]` test).
 //! 5. **FROST Ed448** (RFC 8032 2-round threshold signatures).
 //! 6. **CMP20 ECDSA** (P-256 / P-384 / P-521 classical threshold baseline).
 
@@ -26,7 +31,8 @@ use confium_tc::boolean_mpc::spdz_keccak::{KECCAK_LANES, KECCAK_TRIPLES};
 use confium_tc::message::Message;
 use confium_tc::party::{Party, PartyList};
 use confium_tc::schemes::spdz_keccak::{
-    SCHEME_NAME as KECCAK_SCHEME, SESSION_ROUNDS as KECCAK_SESSION_ROUNDS, encode_party_blob,
+    OPEN_SESSION_ROUNDS as KECCAK_OPEN_SESSION_ROUNDS, SCHEME_NAME as KECCAK_SCHEME,
+    SESSION_ROUNDS as KECCAK_SESSION_ROUNDS, encode_party_blob,
 };
 use confium_tc::session::{Session, SessionParams};
 use confium_tc::share::Share;
@@ -59,6 +65,13 @@ struct EvalRow {
     online_rounds: u32,
     artifact_bytes: usize,
     elapsed_ms: f64,
+}
+
+fn print_row(r: &EvalRow) {
+    println!(
+        "{:<34} | {:<15} | {:>6} rds | {:>5} B | {:>8.2} ms | {}",
+        r.scheme, r.standard, r.online_rounds, r.artifact_bytes, r.elapsed_ms, r.trust_grade
+    );
 }
 
 /// TALUS online signing applies standard FIPS 204 rejection sampling on the
@@ -187,6 +200,118 @@ fn eval_full_mpc_spdz<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
     }
 }
 
+/// Drive the per-party sessions of one full-MPC ML-DSA attempt round by round
+/// over the framework `Session` round engine (broadcast delivery as in the
+/// scheme driver). Returns the common result bytes and the framework rounds
+/// the attempt took.
+fn drive_one_full_mpc_attempt(sessions: &mut [Session], ids: &[String]) -> (Vec<u8>, u32) {
+    let n = sessions.len();
+    let mut incoming: Vec<Vec<Message>> = vec![Vec::new(); n];
+    let mut rounds = 0u32;
+    loop {
+        if sessions.iter().all(Session::is_complete) {
+            break;
+        }
+        rounds += 1;
+        let mut outgoing: Vec<Vec<Message>> = vec![Vec::new(); n];
+        for (idx, sess) in sessions.iter_mut().enumerate() {
+            if sess.is_complete() {
+                continue;
+            }
+            let step = sess
+                .round_step(&incoming[idx])
+                .expect("full-MPC session round");
+            outgoing[idx] = step.outgoing;
+        }
+        let mut next: Vec<Vec<Message>> = vec![Vec::new(); n];
+        for (sender, outs) in outgoing.iter().enumerate() {
+            for m in outs {
+                for (recv, inbox) in next.iter_mut().enumerate() {
+                    if recv != sender && m.is_for(ids[recv].as_str()) {
+                        inbox.push(m.clone());
+                    }
+                }
+            }
+        }
+        incoming = next;
+    }
+    let results: Vec<Vec<u8>> = sessions
+        .iter()
+        .map(|s| s.result().expect("full-MPC session result"))
+        .collect();
+    assert!(
+        results.windows(2).all(|w| w[0] == w[1]),
+        "parties disagree on the signing outcome"
+    );
+    (results[0].clone(), rounds)
+}
+
+/// Full-MPC ML-DSA over the framework session engine (`mpc::network`, #663):
+/// the registered `Full-MPC-ML-DSA-*` scheme with one framework `Session` per
+/// FIPS 204 attempt (each party holds only its own preprocessing blob from
+/// `preprocess_attempt`), rejection-sampled until an attempt is accepted and
+/// verified with the unmodified `ml_dsa` verifier. `online_rounds` is the
+/// framework rounds of the accepted attempt (one broadcast round per AND-gate
+/// batch, opening batch and MAC-check contribution); latency covers
+/// preprocessing plus every attempt.
+fn eval_full_mpc_networked<P: ml_dsa::MlDsaParams>(label: &'static str) -> EvalRow {
+    let msg = b"NIST MPTC evaluation payload";
+    let ssk = ml_dsa::SigningKey::<P>::from_seed(&[7u8; 32].into());
+    #[allow(deprecated)]
+    let expanded = ssk.expanded_key().to_expanded().to_vec();
+    let dealt = confium_tc_ml_dsa::inprocess::dealer_keygen::<P>(&expanded, 2, 3).expect("dealer");
+    let blobs: Vec<&[u8]> = dealt.shares.iter().map(Vec::as_slice).collect();
+    let keys = mpc::MpcKeyShare::from_share_blobs::<P>(&blobs).expect("additive shares");
+    let n = keys.len();
+    let scheme =
+        mpc::network::scheme_name(&MlDsaParamsCfg::of::<P>()).expect("registered network scheme");
+    let ids: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+    let parties = PartyList::from_parties(ids.iter().map(|id| Party::inproc(id.clone())).collect());
+
+    let t0 = Instant::now();
+    let (signature, online_rounds) = loop {
+        let party_blobs = mpc::preprocess_attempt::<P>(&keys).expect("preprocess attempt");
+        assert_eq!(party_blobs.len(), n);
+        let mut sessions: Vec<Session> = party_blobs
+            .into_iter()
+            .enumerate()
+            .map(|(idx, blob)| {
+                Session::create(&SessionParams {
+                    scheme: scheme.to_string(),
+                    parties: parties.clone(),
+                    threshold: u32::try_from(n).expect("fits u32"),
+                    this_party_idx: idx,
+                    local_share: Some(Share::new(scheme, blob)),
+                    message: Some(msg.to_vec()),
+                })
+                .expect("session")
+            })
+            .collect();
+        let (out, rounds) = drive_one_full_mpc_attempt(&mut sessions, &ids);
+        match out.first().copied() {
+            Some(mpc::STATUS_ACCEPTED) => break (out[1..].to_vec(), rounds),
+            Some(mpc::STATUS_REJECTED) => continue,
+            _ => panic!("unexpected full-MPC session result status"),
+        }
+    };
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let enc_vk = EncodedVerifyingKey::<P>::try_from(dealt.public_key.as_slice()).expect("vk");
+    let vk = VerifyingKey::<P>::decode(&enc_vk);
+    let enc_sig = EncodedSignature::<P>::try_from(signature.as_slice()).expect("sig");
+    let sig = Signature::<P>::decode(&enc_sig).expect("decode");
+    assert!(vk.verify_with_context(msg, &[], &sig));
+
+    EvalRow {
+        scheme: label,
+        standard: "FIPS 204",
+        trust_grade: "active malicious security (SPDZ GF(2^64) Boolean + Z_q MACs, identifiable abort; framework session engine, trusted preprocessing)",
+        online_rounds,
+        artifact_bytes: signature.len(),
+        elapsed_ms,
+    }
+}
+
 fn eval_ml_kem(label: &'static str, set: MlKemSet) -> EvalRow {
     let (ek, shares) = mlkem_dkg::run_dealerless_dkg_inprocess(set, 2, 3).expect("dkg");
     let (ct, expected) = mlkem_std::encapsulate(set, &ek).expect("encap");
@@ -222,6 +347,11 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         eval_full_mpc_spdz::<MlDsa44>("Full-MPC-ML-DSA-44-SPDZ (2-of-3)"),
         eval_full_mpc_spdz::<MlDsa65>("Full-MPC-ML-DSA-65-SPDZ (2-of-3)"),
         eval_full_mpc_spdz::<MlDsa87>("Full-MPC-ML-DSA-87-SPDZ (2-of-3)"),
+        // 1c. Full-MPC ML-DSA over the framework session engine (#663): the
+        //     registered Full-MPC-ML-DSA-* scheme, one Session per attempt.
+        eval_full_mpc_networked::<MlDsa44>("Full-MPC-ML-DSA-44 networked (3-party)"),
+        eval_full_mpc_networked::<MlDsa65>("Full-MPC-ML-DSA-65 networked (3-party)"),
+        eval_full_mpc_networked::<MlDsa87>("Full-MPC-ML-DSA-87 networked (3-party)"),
         // 2. Dealer-less MPC-over-FO ML-KEM (512 / 768 / 1024)
         eval_ml_kem("MPC-FO-ML-KEM-512 (2-of-3)", MlKemSet::MlKem512),
         eval_ml_kem("MPC-FO-ML-KEM-768 (2-of-3)", MlKemSet::MlKem768),
@@ -447,11 +577,62 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         });
     }
 
-    assert_eq!(rows.len(), 21);
+    assert_eq!(rows.len(), 24);
     for r in &rows {
-        println!(
-            "{:<34} | {:<15} | {:>6} rds | {:>5} B | {:>8.2} ms | {}",
-            r.scheme, r.standard, r.online_rounds, r.artifact_bytes, r.elapsed_ms, r.trust_grade
-        );
+        print_row(r);
     }
+}
+
+/// SLH-DSA-SHAKE-128f full FIPS 205 signature with the top XMSS tree
+/// evaluated as `SPDZ-KECCAK-MPC` framework sessions (#664,
+/// `confium_tc_slh_dsa::xmss_session`): every `Keccak-f[1600]` permutation
+/// of the top layer is one 26-round framework `Session` (27 rounds when a
+/// public WOTS+ signature element or chain endpoint is opened) — ≈4.06k
+/// sequential sessions per signature, rejected sampling and MAC checks
+/// included. The signature is verified with the unmodified FIPS 205
+/// verifier. Heavy (minutes) — run with
+/// `cargo test -p confium-it --release --test mpts_pqc_evaluation -- --ignored --nocapture`.
+#[test]
+#[ignore = "heavy: ~4.1k sequential SPDZ-KECCAK-MPC sessions for the top XMSS tree"]
+fn nist_mpts_slh_dsa_top_xmss_session_row() {
+    let set = SlhSet::Shake128f;
+    let kp = slh_drv::keygen(set).expect("slh keygen");
+    let dealt = dealer_share(&kp.seed, &kp.verification_key, set, 2, 3).expect("deal");
+    let parsed: Vec<_> = dealt
+        .shares
+        .iter()
+        .map(|b| parse_share(b).expect("parse"))
+        .collect();
+    let subset = [&parsed[0], &parsed[2]];
+    let msg = b"NIST MPTC evaluation payload";
+    let t0 = Instant::now();
+    let out = confium_tc_slh_dsa::xmss_session::mpc_sign_shake_top_layer_session_spdz(
+        &subset,
+        msg,
+        &[],
+        None,
+    )
+    .expect("top-XMSS session signing");
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(out.signature.len(), set.signature_size());
+    slh_drv::verify(set, &kp.verification_key, msg, &out.signature).expect("standard verify");
+
+    // Each of the 2^{h'} = 8 top-tree leaves owns `wots_len` = 35 WOTS+
+    // chains; each chain opens exactly one public element (the `d = 0` PRF
+    // output or the `F^d` chain endpoint) through a 27-round session.
+    let opened_sessions = (8 * 35) as u32;
+    let permutations = u32::try_from(out.permutations()).expect("fits u32");
+    assert!(permutations > opened_sessions);
+    let hidden_sessions = permutations - opened_sessions;
+    let session_rounds = u32::try_from(KECCAK_SESSION_ROUNDS).expect("fits u32");
+    let open_rounds = u32::try_from(KECCAK_OPEN_SESSION_ROUNDS).expect("fits u32");
+    let online_rounds = hidden_sessions * session_rounds + opened_sessions * open_rounds;
+    print_row(&EvalRow {
+        scheme: "SLH-DSA-SHAKE-128f top-XMSS session (2-of-3)",
+        standard: "FIPS 205",
+        trust_grade: "active malicious security (SPDZ GF(2^64) per-permutation sessions, identifiable abort; trusted preprocessing)",
+        online_rounds,
+        artifact_bytes: out.signature.len(),
+        elapsed_ms,
+    });
 }
