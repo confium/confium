@@ -199,7 +199,7 @@ Don't choose pure edge when:
 | Cloudflare Workers scaffold | ✅ `crates/confium-log-edge/` |
 | Activation-delay policy docs | ✅ |
 | Production deployment to log.confium.org | ⏳ owner DNS + Cloudflare credentials required — runbook below |
-| Registry deployment to registry.confium.org | ⏳ owner DNS required — runbook in `sites/registry/README.md` |
+| Registry deployment | ✅ live at `www.confium.org/registry/` (`confium/registry`, GitHub Pages); `registry.confium.org` custom domain ⏳ owner DNS record required |
 | Migration from Tier 1 (SQLite) to Tier 4 (edge) | ⏳ in progress |
 
 ## Production deployment and owner action list
@@ -255,29 +255,27 @@ Worker on `*.workers.dev` instead. Verify with
 
 ### 2. registry.confium.org — GitHub Pages
 
-The registry is a Jekyll static site in `sites/registry/` with its Pages
-deploy workflow (`sites/registry/.github/workflows/deploy.yml`). Pages on
-`confium/confium` already serve the RustDoc site at `www.confium.org/confium/`,
-so the registry needs its own repository (the split the workflow header
-already anticipates):
+The registry is a Jekyll static site published from its own repository,
+[`confium/registry`](https://github.com/confium/registry), with the Pages
+deploy workflow at `.github/workflows/deploy.yml` (lifted from
+`sites/registry/.github/workflows/deploy.yml`; Pages source = GitHub
+Actions). The `confium/confium` Pages site already serves the RustDoc site
+at `www.confium.org/confium/`, so the registry is not part of that Pages
+site.
+
+The site is live at **https://www.confium.org/registry/** (the
+`confium.github.io/registry/` URL redirects there). Only the custom domain
+remains an owner action:
 
 ```sh
 # 1. Add the DNS record (GoDaddy or Cloudflare):
 #      CNAME  registry  confium.github.io
-# 2. Create the repository and copy the registry content to its root,
-#    lifting sites/registry/.github/workflows/deploy.yml to
-#    .github/workflows/deploy.yml (drop working-directory: sites/registry
-#    from the Jekyll build and upload-pages-artifact steps):
-gh repo create confium/registry --public \
-  --description "Confium plugin registry (registry.confium.org)"
-# 3. Enable GitHub Actions as the Pages source:
-gh api -X POST repos/confium/registry/pages -f build_type=workflow
-# 4. After DNS resolves, set the custom domain:
+# 2. After DNS resolves, set the Pages custom domain and add the CNAME file:
 gh api -X PUT repos/confium/registry/pages -f cname=registry.confium.org
+#    then commit a root CNAME file containing: registry.confium.org
 ```
 
-Push to `main` then deploys the site on every registry change; verify with
-`curl -sI https://registry.confium.org/`.
+Verify with `curl -sI https://registry.confium.org/`.
 
 ### 3. DNS record summary
 
