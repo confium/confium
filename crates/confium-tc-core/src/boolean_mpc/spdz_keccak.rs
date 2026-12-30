@@ -163,6 +163,11 @@ pub fn keccak_f1600(
             );
         }
 
+        // Rewritten from `ctx.and_auth_lanes(&lhs, &rhs)?`: rustc 1.98.0
+        // miscompiles the `?` form here at opt-level 3 (returns a garbage
+        // `Err` although the gate call succeeded); the explicit match is
+        // equivalent and correct on every toolchain.
+        #[allow(clippy::question_mark)]
         let prod = match ctx.and_auth_lanes(&lhs, &rhs) {
             Ok(prod) => prod,
             Err(err) => return Err(err),
