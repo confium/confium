@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MAC-checked output-lane opening in the SPDZ Keccak session by @[object]
+- Networked SPDZ Keccak-f[1600] session scheme by @[object]
+
+### Added
+
 - Consume OT-generated daBits in the arithmetic layer by @[object]
 
 ### Fixed
