@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Networked full-MPC signing over the framework session engine by @[object]
 
+### Other
+
+- Release v0.10.32 by @[object]
+
+### Added
+
+- Networked full-MPC signing over the framework session engine by @[object]
+
 ### Added
 
 - MAC-checked output-lane opening in the SPDZ Keccak session by @[object]
