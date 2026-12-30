@@ -74,6 +74,26 @@ layer described below for the SHAKE parameter sets:
   (XOR-shared secret, public prefix/padding) with `k = 2` and matches the
   `shake` crate's 16-byte digest.
 
+- **Networked top-XMSS-tree driver.** `confium_tc_slh_dsa::xmss_session`
+  runs the top XMSS layer permutation-by-permutation as `n`-party
+  `SPDZ-KECCAK-MPC` sessions over the framework round engine
+  (`Session::round_step`): each `PRF` and each `F` chain step is one
+  26-round session (27 with MAC-checked output-lane opening for the
+  public WOTS+ signature elements and chain endpoints), all sessions of
+  the tree share one global MAC key `alpha`, and a session's output state
+  share feeds directly into the next session under freshly preprocessed
+  triples (`spdz::trusted_triples` under the caller-held `alpha`). A
+  failed check aborts with `Error::MacCheckFailed { parties }`,
+  identifying the corrupt party for `n >= 3`. `SessionSponge` exposes the
+  chained sponge (`prf_sk`, `f_chain`),
+  `xmss_session::mpc_xmss_layer_session_spdz` evaluates one layer, and
+  `xmss_session::mpc_sign_shake_top_layer_session_spdz` produces the full
+  FIPS 205 signature with the top layer over sessions (verified by the
+  unmodified `slh-dsa` verifier and bit-identical to deterministic
+  signing). Because each permutation is its own session, the 26-round
+  session budget never accumulates across the tree's ≈ 4.2k sequential
+  permutations.
+
 Still open: OT-based distributed preprocessing (replacing the OS-RNG
 trusted preprocessor — the shared `confium_tc_core::boolean_mpc::ot`
 stack now provides Chou–Orlandi base OT, IKNP extension (with the ALSZ15
@@ -82,13 +102,12 @@ two-party semi-honest triple/daBit generation and OT-generated
 authenticated 64-lane triples and authenticated daBits for `SpdzContext` /
 `ZqContext` (`from_preprocessed_two_party`), with IKNP exercised over
 `confium-net-noise`; n > 2 authenticated preprocessing remains, and it is
-not yet wired into the SLH-DSA SPDZ signing), a networked multi-permutation
-tree session (the `SPDZ-KECCAK-MPC` session scheme runs one permutation in
-26 framework rounds over `confium-net-noise`; the framework's `Session`
-round counter is a `u8`, i.e. at most 255 rounds per session, while one
-top XMSS tree is ≈ 19 sequential permutations ≈ 456 online rounds — a
-tree-level session needs chained per-permutation sessions or a wider
-counter), SHA2 parameter sets, and distributed keygen.
+not yet wired into the SLH-DSA SPDZ signing), a single-session tree (the
+framework's `Session` round counter is a `u8`, i.e. at most 255 rounds
+per session; the networked driver instead chains per-permutation
+sessions), running the chained tree sessions over real network transports
+per session (the scheme itself is exercised over `confium-net-noise`),
+SHA2 parameter sets, and distributed keygen.
 `mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from the seed shares
 under the SPDZ top-XMSS-tree layer (MPC keygen derivation); cheater
 identification on abort is available for `n >= 3` (degree-1 Shamir/RS MAC
@@ -156,17 +175,19 @@ batched AND-gate openings per Keccak round.
 - **Online:** one AND-sharing round per Keccak round; each AND gate opens one
   bit; batch MAC check per permutation; abort with identifiable
   corruptor when a MAC check fails. — implemented in-process by
-  `mpc_spdz_prf` and as the networked `SPDZ-KECCAK-MPC` session scheme
-  for one permutation (26 framework rounds, active security with
-  single-cheater identification for `n >= 3`, over `confium-net-noise`);
-  wiring a full top XMSS tree (≈ 456 online rounds across its sequential
-  permutations) into single-session network rounds remains open because
-  the framework session round counter is a `u8`.
+  `mpc_spdz_prf`, as the networked `SPDZ-KECCAK-MPC` session scheme for
+  one permutation (26 framework rounds, active security with
+  single-cheater identification for `n >= 3`, over `confium-net-noise`),
+  and as the chained per-permutation top-XMSS-tree session driver
+  `xmss_session` (one framework `Session` per permutation; a full top
+  XMSS tree completes under the `u8` round counter because no session
+  exceeds 27 rounds).
 - **Output:** the same public leaf/chain digests and final standard
   SLH-DSA signature as `mpc_prf`, so unmodified FIPS 205 verifiers
   accept it. — byte-identical output verified against the semi-honest
-  layer; `mpc_sign_shake_top_layer_spdz` yields a standard-verifier
-  signature with the top tree under SPDZ.
+  layer; `mpc_sign_shake_top_layer_spdz` and the session-driven
+  `mpc_sign_shake_top_layer_session_spdz` yield standard-verifier
+  signatures with the top tree under SPDZ.
 
 ## Deliberate boundaries
 

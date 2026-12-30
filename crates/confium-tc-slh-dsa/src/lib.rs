@@ -54,6 +54,14 @@
 //!   authenticated lanes with a batch MAC check per Keccak permutation
 //!   (abort on tamper); byte-identical to the semi-honest layer. Still
 //!   in-process with trusted preprocessing.
+//! - **Networked top-XMSS-tree sessions ([`xmss_session`], #664)**: the top
+//!   hypertree layer evaluated permutation-by-permutation as `n`-party
+//!   `SPDZ-KECCAK-MPC` sessions over the framework round engine
+//!   (`Session::round_step`), chaining session output state shares under
+//!   one global MAC key `alpha`, opening public WOTS+ signature elements
+//!   and chain endpoints only through the scheme's MAC-checked output-lane
+//!   path (identifiable abort for `n >= 3`); byte-identical to the
+//!   in-process SPDZ layer.
 //!
 //! [`crate::SECURITY`] is the authoritative statement of both layers'
 //! boundaries, trust assumptions, and measured costs.
@@ -80,6 +88,10 @@
 //! - [`mpc_spdz_prf`] — the SPDZ/TinyOT `GF(2^64)` authenticated signing
 //!   layers (XMSS tree, FORS tree, `PRF_msg`, full signing; active
 //!   security with abort; #664).
+//! - [`xmss_session`] — the networked `SPDZ-KECCAK-MPC` session driver for
+//!   the top XMSS tree: one framework `Session` per Keccak permutation,
+//!   opened output lanes for WOTS+ signature elements, identifiable MAC
+//!   abort (#664).
 //! - [`scheme`] — the twenty-four `TcScheme` registrations (one signing
 //!   scheme and one dealer ceremony per set).
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),
@@ -142,6 +154,7 @@ pub mod scheme;
 pub mod session;
 pub mod shamir;
 pub mod sig;
+pub mod xmss_session;
 
 pub use crate::dealer::{DealerOutput, PartyShare, SHARE_MAGIC, SHARE_VERSION};
 pub use crate::error::{Error, Result, SLH_DSA_ERROR_BASE};

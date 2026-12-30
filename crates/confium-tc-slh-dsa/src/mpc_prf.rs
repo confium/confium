@@ -943,7 +943,19 @@ pub fn mpc_sign_shake_internal(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    mpc_sign_shake_internal_impl(shares, msg, opt_rand, false)
+    Ok(mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SemiHonest)?.0)
+}
+
+/// Engine for the top (last) XMSS hypertree layer of a signing run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TopLayerEngine {
+    /// Semi-honest in-process Boolean MPC simulator (default).
+    SemiHonest,
+    /// In-process SPDZ/TinyOT authenticated lanes ([`crate::mpc_spdz_prf`]).
+    InProcessSpdz,
+    /// Networked `SPDZ-KECCAK-MPC` sessions over the framework round engine
+    /// ([`crate::xmss_session`]).
+    SessionSpdz,
 }
 
 /// Same as [`mpc_sign_shake_internal`], but the **top XMSS tree** (the last
@@ -962,15 +974,33 @@ fn mpc_sign_shake_internal_top_spdz(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    mpc_sign_shake_internal_impl(shares, msg, opt_rand, true)
+    Ok(mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::InProcessSpdz)?.0)
+}
+
+/// Same as [`mpc_sign_shake_internal_top_spdz`], but the top XMSS tree runs
+/// permutation-by-permutation as `SPDZ-KECCAK-MPC` sessions over the
+/// framework round engine ([`crate::xmss_session`]). Returns the signature
+/// and the authenticated triples consumed by the session-evaluated layer.
+///
+/// # Errors
+///
+/// Same as [`mpc_sign_shake_internal`], plus
+/// [`Error::MacCheckFailed`] if active tampering is detected in the
+/// authenticated top layer.
+pub(crate) fn mpc_sign_shake_internal_top_session_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<(Vec<u8>, usize)> {
+    mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SessionSpdz)
 }
 
 fn mpc_sign_shake_internal_impl(
     shares: &[&PartyShare],
     msg: &[u8],
     opt_rand: Option<&[u8]>,
-    spdz_top_layer: bool,
-) -> Result<Vec<u8>> {
+    top_layer: TopLayerEngine,
+) -> Result<(Vec<u8>, usize)> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let params = xor_shares.params;
     let dims = ShakeDims::of(params)?;
@@ -1023,18 +1053,47 @@ fn mpc_sign_shake_internal_impl(
 
     // Step 4: Hypertree signing (layers 0..d) in Boolean MPC.
     let leaf_mask = (1u64 << dims.h_prime) - 1;
+    let mut session_triples = 0usize;
     for layer in 0..dims.d {
-        let (layer_sig, root) = if spdz_top_layer && layer + 1 == dims.d {
-            let mut spdz_ctx =
-                confium_tc::boolean_mpc::spdz::SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
-            crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx(
-                &tree_ctx,
-                layer as u32,
-                idx_tree,
-                idx_leaf,
-                &cur_msg,
-                &mut spdz_ctx,
-            )?
+        let (layer_sig, root) = if layer + 1 == dims.d {
+            match top_layer {
+                TopLayerEngine::SemiHonest => mpc_xmss_layer(
+                    &tree_ctx,
+                    layer as u32,
+                    idx_tree,
+                    idx_leaf,
+                    &cur_msg,
+                    &mut beaver,
+                )?,
+                TopLayerEngine::InProcessSpdz => {
+                    let mut spdz_ctx = confium_tc::boolean_mpc::spdz::SpdzContext::generate(
+                        xor_shares.sk_seed.len(),
+                        0,
+                    )?;
+                    crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx(
+                        &tree_ctx,
+                        layer as u32,
+                        idx_tree,
+                        idx_leaf,
+                        &cur_msg,
+                        &mut spdz_ctx,
+                    )?
+                }
+                TopLayerEngine::SessionSpdz => {
+                    let mut sponge =
+                        crate::xmss_session::SessionSponge::new(xor_shares.sk_seed.len())?;
+                    let out = crate::xmss_session::session_xmss_layer(
+                        &tree_ctx,
+                        layer as u32,
+                        idx_tree,
+                        idx_leaf,
+                        &cur_msg,
+                        &mut sponge,
+                    )?;
+                    session_triples = sponge.triples_consumed();
+                    out
+                }
+            }
         } else {
             mpc_xmss_layer(
                 &tree_ctx,
@@ -1052,7 +1111,7 @@ fn mpc_sign_shake_internal_impl(
     }
 
     debug_assert_eq!(sig.len(), params.signature_size());
-    Ok(sig)
+    Ok((sig, session_triples))
 }
 
 /// Computation-grade pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` over

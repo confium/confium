@@ -99,14 +99,26 @@ the shared authenticated `Keccak-f[1600]` permutation
   permutations (≈2.4M triples), a full 128f signature ~92k permutations
   (≈55M triples; `SpdzContext` reclaims consumed triple storage so memory
   stays bounded).
+- **Networked session driver (`xmss_session`, #664).** The top XMSS tree
+  runs permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC` sessions
+  over the framework round engine (`Session::round_step`, 26 rounds per
+  hidden permutation, 27 when opening output lanes): all sessions share
+  one global MAC key `alpha`, output state shares chain into the next
+  session, and only public WOTS+ signature elements / chain endpoints
+  open through the scheme's MAC-checked output-lane path. Active
+  tampering aborts; for `n >= 3` the corrupt party is identified
+  (`Error::MacCheckFailed { parties }`) from the scheme's per-party
+  MAC-check contribution code. One permutation session also runs over
+  `confium-net-noise` (`confium-it/tests/spdz_keccak_noise_e2e.rs`); the
+  tree driver itself currently drives all `n` framework `Session`s
+  in-process.
 - **Remaining boundaries.** Preprocessing (MAC key and authenticated
   triples) is OS-random — the simulator is the trusted preprocessor;
   `SK.seed` enters through the zero-round `GF(2^8)` Lagrange conversion of
   the Dealer shares; a failed MAC check identifies a single corrupt MAC
   share for `n >= 3` (`Error::MacCheckFailed { parties }`, degree-1
   Shamir/RS MAC sharing) and aborts with an empty party list otherwise;
-  there is no network round engine yet; SHA2 parameter sets are not
-  covered; not constant-time.
+  SHA2 parameter sets are not covered; not constant-time.
 
 ### The one-time-leak consideration
 
@@ -132,10 +144,11 @@ the same trust point the ML-KEM control-grade construction
   lattice counterpart. The `mpc_prf` layer above implements this
   computation for the six `SLH-DSA-SHAKE-*` sets as a research
   prototype; the SPDZ-authenticated top-XMSS-tree layer (`mpc_spdz_prf`,
-  #664) adds active security for one XMSS tree. SHA2 parameter sets,
-  network-distributed sessions, OT-based distributed preprocessing,
-  active security for the remaining layers, distributed keygen, and
-  performance remain open. The construction required for a first
+  #664) adds active security for one XMSS tree, and `xmss_session` runs
+  that top tree over the framework session layer as chained
+  `SPDZ-KECCAK-MPC` sessions. SHA2 parameter sets, OT-based distributed
+  preprocessing, active security for the remaining layers, distributed
+  keygen, and performance remain open. The construction required for a first
   network-distributed layer and a measured cost estimate are in
   [`docs/DISTRIBUTED-FEASIBILITY.md`](docs/DISTRIBUTED-FEASIBILITY.md).
 
