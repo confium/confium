@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Avoid rustc 1.98 miscompile of `?` on and_auth_lanes in keccak_f1600 by @[object]
+
+### Other
+
+- Allow clippy::question_mark on the keccak_f1600 match by @[object]
+
 ### Added
 
 - Networked full-MPC signing over the framework session engine by @[object]
