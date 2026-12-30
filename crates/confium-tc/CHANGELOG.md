@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Require KAPPA OTs for the IKNP consistency check by @[object]
 
+### Other
+
+- Release v0.10.29 by @[object]
+
+### Fixed
+
+- Require KAPPA OTs for the IKNP consistency check by @[object]
+
 ### Added
 
 - SPDZ-AND-2PC session scheme over the registry round engine by @[object]

@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Require KAPPA OTs for the IKNP consistency check by @[object]
 
+### Other
+
+- Release v0.10.29 by @[object]
+
+### Added
+
+- Consume OT-generated daBits in the arithmetic layer by @[object]
+
+### Fixed
+
+- Require KAPPA OTs for the IKNP consistency check by @[object]
+
 ### Added
 
 - Combined two-party OT preprocessing bundle with shared MAC keys by @[object]
