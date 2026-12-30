@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Networked full-MPC signing over the framework session engine by @[object]
+
+### Added
+
 - Networked top-XMSS-tree signing over SPDZ-KECCAK-MPC sessions by @[object]
 
 ### Added
