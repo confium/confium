@@ -366,7 +366,7 @@ pub(crate) fn mpc_sum_lanes_le<B: BooleanBackend>(
 /// Open a `SlicedBits` into public per-plane lane words (recorded for the
 /// batch MAC check on the authenticated backend).
 pub(crate) fn open_planes<B: BooleanBackend>(bits: &[Vec<B::Word>], be: &mut B) -> Vec<u64> {
-    bits.iter().map(|plane| be.open_lane(plane)).collect()
+    be.open_batch(bits)
 }
 
 /// Open one 1-bit lane vector into a public lane word.

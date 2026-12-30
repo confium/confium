@@ -48,15 +48,15 @@ pub struct SessionParams {
 enum RoundAdvance {
     /// The session already completed; no round may be run.
     Complete,
-    /// The counter would overflow `u8`.
+    /// The counter would overflow `u32`.
     Overflow,
     /// The new round number after a successful advance.
-    Advanced(u8),
+    Advanced(u32),
 }
 
 /// Pure round-counter transition for [`Session::round_step`]. Kept
 /// allocation-free so Kani can model-check the session lifecycle step.
-const fn advance_round(round: u8, complete: bool) -> RoundAdvance {
+const fn advance_round(round: u32, complete: bool) -> RoundAdvance {
     if complete {
         return RoundAdvance::Complete;
     }
@@ -76,7 +76,7 @@ pub struct Session {
     threshold: u32,
     this_party_idx: usize,
     party_count: usize,
-    round: u8,
+    round: u32,
     complete: bool,
     impl_: Box<dyn SessionImpl>,
 }
@@ -157,8 +157,8 @@ impl Session {
     }
 
     /// Current round number. Starts at 0 (no rounds run yet); after the
-    /// first [`Session::round`] call it is 1.
-    pub fn round(&self) -> u8 {
+    /// first [`Session::round_step`] call it is 1.
+    pub fn round(&self) -> u32 {
         self.round
     }
 
@@ -401,9 +401,12 @@ mod tests {
     fn advance_round_blocks_completed_and_overflow() {
         assert_eq!(advance_round(0, true), RoundAdvance::Complete);
         assert_eq!(advance_round(3, true), RoundAdvance::Complete);
-        assert_eq!(advance_round(255, false), RoundAdvance::Overflow);
+        assert_eq!(advance_round(u32::MAX, false), RoundAdvance::Overflow);
         assert_eq!(advance_round(0, false), RoundAdvance::Advanced(1));
-        assert_eq!(advance_round(254, false), RoundAdvance::Advanced(255));
+        assert_eq!(
+            advance_round(u32::MAX - 1, false),
+            RoundAdvance::Advanced(u32::MAX)
+        );
     }
 }
 
@@ -412,17 +415,17 @@ mod kani_proofs {
     use super::{RoundAdvance, advance_round};
 
     /// The session round transition is total: a completed session never
-    /// advances, the counter never wraps at `u8::MAX`, and any other
+    /// advances, the counter never wraps at `u32::MAX`, and any other
     /// state advances to exactly `round + 1` without setting completion.
     #[kani::proof]
     fn session_round_transition_is_total() {
-        let round: u8 = kani::any();
+        let round: u32 = kani::any();
         let complete: bool = kani::any();
         match advance_round(round, complete) {
             RoundAdvance::Complete => assert!(complete),
             RoundAdvance::Overflow => {
                 assert!(!complete);
-                assert_eq!(round, u8::MAX);
+                assert_eq!(round, u32::MAX);
             }
             RoundAdvance::Advanced(next) => {
                 assert!(!complete);

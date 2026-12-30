@@ -239,13 +239,18 @@ impl SessionImpl for DealerSession {
     fn round(&mut self, incoming: &[Message]) -> TcResult<RoundResult> {
         self.round_done = self.round_done.checked_add(1).ok_or_else(|| {
             confium_tc::error::RoundOverflowSnafu {
-                round: self.round_done,
+                round: u32::from(self.round_done),
             }
             .build()
         })?;
         let result = match self.round_done {
             1 | 2 => self.round1(incoming),
-            other => return Err(confium_tc::error::RoundOverflowSnafu { round: other }.build()),
+            other => {
+                return Err(confium_tc::error::RoundOverflowSnafu {
+                    round: u32::from(other),
+                }
+                .build());
+            }
         };
         result.map_err(RsaError::framework)
     }

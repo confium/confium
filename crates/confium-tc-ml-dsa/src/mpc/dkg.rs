@@ -135,8 +135,8 @@ pub fn derive_t_from_s1_s2<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<FullM
 
     let s1_slices: Vec<&[Poly]> = keys.iter().map(|k| k.s1_additive()).collect();
     let s2_slices: Vec<&[Poly]> = keys.iter().map(|k| k.s2_additive()).collect();
-    let s1_auth = authenticate_key_polyvec(&zq, &s1_slices)?;
-    let s2_auth = authenticate_key_polyvec(&zq, &s2_slices)?;
+    let s1_auth = authenticate_key_polyvec(&mut zq, &s1_slices)?;
+    let s2_auth = authenticate_key_polyvec(&mut zq, &s2_slices)?;
     let t_auth = s1_auth
         .map_polyvec(|polys| mul_matrix_vec(&a_hat, polys))
         .add(&s2_auth);

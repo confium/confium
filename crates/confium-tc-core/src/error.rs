@@ -115,7 +115,7 @@ pub enum Error {
     #[snafu(display("Round counter overflowed at round {}", round))]
     RoundOverflow {
         /// Round number where the overflow occurred.
-        round: u8,
+        round: u32,
         /// Backtrace captured at the error site.
         backtrace: Backtrace,
     },

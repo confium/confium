@@ -63,6 +63,34 @@ pub const fn gf2_64_mul(a: u64, b: u64) -> u64 {
     (folded as u64) ^ top ^ (top << 1) ^ (top << 3) ^ (top << 4)
 }
 
+/// Multiply by `X` in `GF(2^64)` (shift and conditional reduction).
+#[inline]
+const fn gf2_64_xtime(a: u64) -> u64 {
+    let hi = a >> 63;
+    (a << 1) ^ (0x1b & 0u64.wrapping_sub(hi))
+}
+
+/// Multiplication in `GF(2^64)` by a small evaluation point `x_p = p + 1`
+/// (`O(log x_p)` double-and-add with [`gf2_64_xtime`] instead of the full
+/// 64-step carryless loop): used when sharing MACs at the small party
+/// points during preprocessing.
+#[inline]
+const fn gf2_64_mul_point(a: u64, point: u64) -> u64 {
+    let mut res = 0u64;
+    let mut acc = a;
+    let mut k = point;
+    while k != 0 {
+        if k & 1 == 1 {
+            res ^= acc;
+        }
+        k >>= 1;
+        if k != 0 {
+            acc = gf2_64_xtime(acc);
+        }
+    }
+    res
+}
+
 /// Multiplicative inverse in `GF(2^64)` (`0` maps to `0`): `a^(2^64 − 2)`
 /// by square-and-multiply over the fixed exponent (branch-free).
 #[must_use]
@@ -340,7 +368,7 @@ fn share_auth_lane(
         let gamma = alpha & 0u64.wrapping_sub((val >> bit) & 1);
         let slope = rng.next().expect("rng");
         for (p, slot) in out.iter_mut().enumerate() {
-            slot.macs[bit] = gamma ^ gf2_64_mul(slope, party_point(p));
+            slot.macs[bit] = gamma ^ gf2_64_mul_point(slope, party_point(p));
         }
     }
     out
@@ -390,7 +418,7 @@ pub fn trusted_preprocessing(
     let alpha = alpha_rands[0];
     let alpha_slope = alpha_rands[1];
     let alpha_shares: Vec<u64> = (0..n_parties)
-        .map(|p| alpha ^ gf2_64_mul(alpha_slope, party_point(p)))
+        .map(|p| alpha ^ gf2_64_mul_point(alpha_slope, party_point(p)))
         .collect();
     let triples = trusted_triples(alpha, n_parties, triple_count)?;
     Ok(TrustedPreprocessing {
@@ -463,7 +491,7 @@ pub fn share_owned_lane_trusted(
     for (bit, &slope) in slopes.iter().enumerate() {
         let gamma = alpha & 0u64.wrapping_sub((word >> bit) & 1);
         for (p, slot) in out.iter_mut().enumerate() {
-            slot.macs[bit] = gamma ^ gf2_64_mul(slope, party_point(p));
+            slot.macs[bit] = gamma ^ gf2_64_mul_point(slope, party_point(p));
         }
     }
     Ok(out)
@@ -937,6 +965,89 @@ fn locate_mac_fault(m_acc: &[u64], target: u64) -> Option<Vec<usize>> {
     Some(Vec::new())
 }
 
+/// Per-party Fiat–Shamir batch MAC-check contribution
+/// `σ_p = M_p ⊕ α_p · V` over a party's own opened-value transcript
+/// (`vals`: opened 64-bit words; `own_macs`: the same party's 64-bit MAC
+/// shares for each opened word; `alpha_share`: its degree-1 `alpha` share).
+///
+/// The Fiat–Shamir coefficients are derived from the opened values exactly
+/// as in [`SpdzContext::verify_mac_batch`]. Honest contributions lie on a
+/// degree-1 line through the origin (`σ_p = s · x_p`, `x_p = p + 1`); check
+/// the revealed contributions of all parties with [`check_sigma_line`].
+/// This is the per-party networking form of the batch check used by session
+/// schemes that never hold the global `alpha` in one place.
+#[must_use]
+pub fn mac_check_sigma(vals: &[u64], own_macs: &[[u64; 64]], alpha_share: u64) -> u64 {
+    use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
+    debug_assert_eq!(vals.len(), own_macs.len());
+    let mut h = Sha3_256::new();
+    sha3::Digest::update(&mut h, b"confium-spdz-gf2-64-mac-check-v3");
+    for v in vals {
+        sha3::Digest::update(&mut h, v.to_le_bytes());
+    }
+    let seed = h.finalize();
+    let mut xof = shake::Shake256::default();
+    xof.update(&seed);
+    let mut reader = xof.finalize_xof();
+    let mut coef_bytes = [0u8; 64 * 8];
+    let mut coefs = [0u64; 64];
+    let mut v_acc = 0u64;
+    let mut m_acc = 0u64;
+    for (v, macs) in vals.iter().zip(own_macs) {
+        reader.read(&mut coef_bytes);
+        for (dst, chunk) in coefs.iter_mut().zip(coef_bytes.as_chunks::<8>().0) {
+            *dst = u64::from_le_bytes(*chunk);
+        }
+        for (bit, &mac) in macs.iter().enumerate() {
+            let r = coefs[bit];
+            v_acc ^= r & 0u64.wrapping_sub((v >> bit) & 1);
+            m_acc ^= gf2_64_mul(r, mac);
+        }
+    }
+    m_acc ^ gf2_64_mul(alpha_share, v_acc)
+}
+
+/// Check the `n` revealed MAC-check contributions `σ_p` against the band
+/// degree-1 line **through the origin** `σ_p = s · x_p` (`x_p = p + 1`).
+///
+/// Honest sharing yields a common slope. On failure returns
+/// `Err(Some(p))` when party `p` is the single located offender (`n >= 3`),
+/// `Err(None)` when the fault is unattributable (`n = 2`, a corrupted
+/// opened value, or several corrupt shares).
+///
+/// # Errors
+///
+/// Returns `Err(offender)` describing the located corrupt party, if any.
+pub fn check_sigma_line(sigmas: &[u64]) -> std::result::Result<(), Option<usize>> {
+    let n = sigmas.len();
+    if n < 2 {
+        return Err(None);
+    }
+    if n == 2 {
+        if gf2_64_mul(2, sigmas[0]) == sigmas[1] {
+            return Ok(());
+        }
+        return Err(None);
+    }
+    let on_line = |slope: u64, p: usize| sigmas[p] == gf2_64_mul(slope, party_point(p));
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if gf2_64_mul(sigmas[i], party_point(j)) != gf2_64_mul(sigmas[j], party_point(i)) {
+                continue;
+            }
+            let slope = gf2_64_mul(sigmas[i], gf2_64_inv(party_point(i)));
+            let offenders: Vec<usize> = (0..n).filter(|&p| !on_line(slope, p)).collect();
+            if offenders.is_empty() {
+                return Ok(());
+            }
+            if offenders.len() == 1 {
+                return Err(Some(offenders[0]));
+            }
+        }
+    }
+    Err(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -965,6 +1076,20 @@ mod tests {
         }
         acc = gf2_64_mul(acc, acc);
         assert_eq!(gf2_64_mul(a, acc), 1);
+    }
+
+    #[test]
+    fn gf2_64_mul_point_matches_full_multiplication() {
+        let mut state = 0x0123_4567_89ab_cdefu64;
+        for _ in 0..64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            for point in 1..=16u64 {
+                assert_eq!(gf2_64_mul_point(state, point), gf2_64_mul(state, point));
+            }
+        }
+        assert_eq!(gf2_64_mul_point(0xdead_beef, 1), 0xdead_beef);
     }
 
     #[test]

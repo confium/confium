@@ -36,7 +36,12 @@ mod beaver;
 mod circuit;
 mod decompose;
 mod dkg;
+pub mod network;
 mod signer;
 
 pub use dkg::{FullMpcKeyDerivation, derive_t_from_s1_s2, keys_from_dealerless_dkg};
+pub use network::{
+    FullMpcMlDsa44, FullMpcMlDsa65, FullMpcMlDsa87, SCHEME_NAME_44, SCHEME_NAME_65, SCHEME_NAME_87,
+    STATUS_ACCEPTED, STATUS_REJECTED, preprocess_attempt, sign_networked,
+};
 pub use signer::{MpcKeyShare, MpcSignature, sign, sign_authenticated};
