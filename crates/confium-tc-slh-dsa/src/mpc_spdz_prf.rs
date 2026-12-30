@@ -105,6 +105,17 @@ impl AuthBytes {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
+
+    /// Build authenticated bytes from per-word per-party lane shares
+    /// (`words[k][party]`), as returned by the networked session layer.
+    pub(crate) fn from_words(len: usize, words: Vec<Vec<AuthLane>>) -> Self {
+        Self { len, words }
+    }
+
+    /// Per-word per-party lane shares (`words[k][party]`).
+    pub(crate) fn word_shares(&self) -> &[Vec<AuthLane>] {
+        &self.words
+    }
 }
 
 /// Secret middle segment absorbed between public SHAKE256 segments.

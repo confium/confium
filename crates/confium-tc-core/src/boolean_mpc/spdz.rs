@@ -392,12 +392,40 @@ pub fn trusted_preprocessing(
     let alpha_shares: Vec<u64> = (0..n_parties)
         .map(|p| alpha ^ gf2_64_mul(alpha_slope, party_point(p)))
         .collect();
-    let triples = sample_auth_triples(n_parties, triple_count, alpha)?;
+    let triples = trusted_triples(alpha, n_parties, triple_count)?;
     Ok(TrustedPreprocessing {
         alpha,
         alpha_shares,
         triples,
     })
+}
+
+/// Trusted-preprocessor triple generator under a **caller-held** global MAC
+/// key `alpha`: samples `triple_count` fresh authenticated 64-lane Beaver
+/// triples across `n_parties`, authenticated under the same `alpha` as an
+/// earlier [`trusted_preprocessing`] call.
+///
+/// Networked session drivers that chain several `SPDZ-KECCAK-MPC` sessions
+/// under one global MAC key (a SHAKE sponge / F-chain / XMSS tree evaluated
+/// permutation by permutation) call this to preprocess the triples for each
+/// session while reusing the original `alpha` and its degree-1 shares.
+///
+/// # Errors
+///
+/// Returns [`BooleanMpcError::TooFewParties`] when `n_parties < 2`, or
+/// [`BooleanMpcError::Randomness`] if the OS RNG fails.
+pub fn trusted_triples(
+    alpha: u64,
+    n_parties: usize,
+    triple_count: usize,
+) -> Result<Vec<Vec<AuthLaneBeaverShare>>, BooleanMpcError> {
+    if n_parties < 2 {
+        return Err(BooleanMpcError::TooFewParties {
+            min: 2,
+            got: n_parties,
+        });
+    }
+    sample_auth_triples(n_parties, triple_count, alpha)
 }
 
 /// Share a 64-lane word owned by a single party `owner` under a caller-held
