@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- Release v0.10.44 by @[object]
+
 ### Added
 
 - Add brainpoolP384r1 backend and ML-DSA-65 + ECDSA-brainpoolP384r1 pair by @[object]

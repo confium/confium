@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Transport-driven two-party OT preprocessing and Noise e2e ([#766](https://github.com/confium/confium/pull/766)) by @[object]
 
+### Other
+
+- Release v0.10.44 by @[object]
+
+### Added
+
+- Transport-driven two-party OT preprocessing and Noise e2e ([#766](https://github.com/confium/confium/pull/766)) by @[object]
+
 ### Added
 
 - SPDZ-SHA2-MPC networked session scheme for SHA2 sets ([#767](https://github.com/confium/confium/pull/767)) by @[object]
