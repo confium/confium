@@ -7,23 +7,28 @@
 //! across authenticated confidential (`hybrid://`) channels, with an
 //! identifiable-abort complaint check on any inconsistent peer reveal or share.
 //!
-//! # Honest security boundary (control-grade public key derivation)
+//! # Honest security boundary
 //!
 //! While no single party chooses `(SK.seed, SK.prf)` or biases `PK.seed`,
 //! deriving FIPS 205 `PK.root` requires evaluating the top XMSS hash tree
-//! over `SK.seed`. Computing `PK.root` inside MPC without reconstructing
-//! `SK.seed` is future work (Aker/PRAWNS; see `docs/HAYSTACK-ALIGNMENT.md`).
-//! Accordingly, [`seal_joint_shares_into_blobs`] performs the control-grade
-//! `PK.root` derivation (reconstructing `(SK.seed ‖ SK.prf)` transiently and
-//! zeroizing it immediately) to emit standard `CMSLH` share blobs compatible
-//! with [`crate::inprocess::threshold_sign`].
+//! over `SK.seed`. [`seal_joint_shares_into_blobs`] derives `PK.root` under
+//! the in-process SPDZ top-XMSS-tree layer ([`mpc_pk_root_from_joint`]) for
+//! the six `SLH-DSA-SHAKE-*` parameter sets — no party reconstructs
+//! `(SK.seed ‖ SK.prf)`. The six SHA2 parameter sets still use the
+//! control-grade derivation (transient reconstruction, zeroized immediately)
+//! until their Boolean-MPC hash circuits land (#740). Both emit standard
+//! `CMSLH` share blobs compatible with [`crate::inprocess::threshold_sign`].
 
+use confium_tc::boolean_mpc::spdz::SpdzContext;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::dealer::{DealerOutput, pack_share_blobs};
 use crate::error::{Error, Result};
+use crate::gf;
 use crate::hash::shake256_32;
+use crate::mpc_prf::{MpcTreeCtx, ShakeDims};
+use crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx;
 use crate::params::ParameterSet;
 use crate::shamir;
 use crate::sig::derive_verification_key;
@@ -390,16 +395,8 @@ impl SlhDealerlessDkgParty {
     }
 }
 
-/// Control-grade finalization: derive the FIPS 205 verification key
-/// `PK.seed ‖ PK.root` from the jointly-generated shares, zeroize the
-/// transient seed immediately, and pack standard `CMSLH` share blobs ready for
-/// [`crate::inprocess::threshold_sign`].
-///
-/// # Errors
-///
-/// Returns [`Error::RosterConfig`] if `shares` does not contain all `N`
-/// consistent party shares `1..=N`.
-pub fn seal_joint_shares_into_blobs(shares: &[JointSlhShare]) -> Result<DealerOutput> {
+/// Validate and sort `shares` into party order `1..=N`.
+fn validated_joint_shares(shares: &[JointSlhShare]) -> Result<Vec<&JointSlhShare>> {
     if shares.is_empty() {
         return Err(Error::RosterConfig("at least one joint share required"));
     }
@@ -422,17 +419,96 @@ pub fn seal_joint_shares_into_blobs(shares: &[JointSlhShare]) -> Result<DealerOu
             return Err(Error::RosterConfig("inconsistent joint SLH-DSA shares"));
         }
     }
+    Ok(ordered)
+}
 
-    // Reconstruct transiently from the first T shares to derive PK.root, then zeroize.
+/// Derive the FIPS 205 verification key `PK.seed ‖ PK.root` from the
+/// jointly-generated DKG shares with `PK.root` evaluated under the in-process
+/// SPDZ top-XMSS-tree layer — no party reconstructs `(SK.seed ‖ SK.prf)`.
+///
+/// Covered for the six `SLH-DSA-SHAKE-*` parameter sets; the SHA2 sets return
+/// an error until their Boolean-MPC hash circuits land (#740).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `shares` is not a consistent full roster
+/// (`1..=N`) of one parameter set / threshold, or if the parameter set has no
+/// distributed (Boolean-MPC) hash circuit.
+pub fn mpc_pk_root_from_joint(shares: &[JointSlhShare]) -> Result<Vec<u8>> {
+    let ordered = validated_joint_shares(shares)?;
+    let first = ordered[0];
     let t = usize::try_from(first.threshold).expect("threshold fits");
-    let pairs: Vec<(u8, &[u8])> = ordered
-        .iter()
-        .take(t)
-        .map(|s| (s.party_id as u8, s.share_bytes.as_slice()))
-        .collect();
-    let mut joint_seed = shamir::reconstruct(&pairs, first.threshold)?;
-    let vk = derive_verification_key(first.params, &joint_seed, &first.pk_seed)?;
-    joint_seed.zeroize();
+    let dims = ShakeDims::of(first.params)?;
+    let n = dims.n;
+    let xs: Vec<u8> = ordered.iter().take(t).map(|s| s.party_id as u8).collect();
+    let lambdas = shamir::lagrange_at_zero(&xs)?;
+    let mut sk_seed: Vec<Vec<u8>> = Vec::with_capacity(t);
+    for (s, &lam) in ordered.iter().take(t).zip(lambdas.iter()) {
+        let part: Vec<u8> = s.share_bytes[..n]
+            .iter()
+            .map(|&b| gf::mul(b, lam))
+            .collect();
+        sk_seed.push(part);
+    }
+    let tree = MpcTreeCtx {
+        dims,
+        pk_seed: &first.pk_seed,
+        sk_seed_shares: &sk_seed,
+    };
+    let mut ctx = SpdzContext::generate(t, 0)?;
+    let top_layer = u32::try_from(dims.d - 1).expect("layer index fits u32");
+    let msg = vec![0u8; dims.n];
+    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, &mut ctx)?;
+    let mut vk = Vec::with_capacity(dims.n * 2);
+    vk.extend_from_slice(&first.pk_seed);
+    vk.extend_from_slice(&root);
+    Ok(vk)
+}
+
+/// Finalize the dealer-less DKG: derive the FIPS 205 verification key
+/// `PK.seed ‖ PK.root` from the jointly-generated shares and pack standard
+/// `CMSLH` share blobs ready for [`crate::inprocess::threshold_sign`].
+///
+/// For the six `SLH-DSA-SHAKE-*` parameter sets `PK.root` is evaluated under
+/// the in-process SPDZ top-XMSS-tree layer ([`mpc_pk_root_from_joint`]) — no
+/// seed reconstruction. The six SHA2 parameter sets keep the control-grade
+/// derivation (reconstructing `(SK.seed ‖ SK.prf)` transiently and zeroizing
+/// it immediately) until their Boolean-MPC hash circuits land (#740).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `shares` does not contain all `N`
+/// consistent party shares `1..=N`.
+pub fn seal_joint_shares_into_blobs(shares: &[JointSlhShare]) -> Result<DealerOutput> {
+    let ordered = validated_joint_shares(shares)?;
+    let first = ordered[0];
+
+    let is_shake = matches!(
+        first.params,
+        ParameterSet::Shake128s
+            | ParameterSet::Shake128f
+            | ParameterSet::Shake192s
+            | ParameterSet::Shake192f
+            | ParameterSet::Shake256s
+            | ParameterSet::Shake256f
+    );
+    let vk = if is_shake {
+        mpc_pk_root_from_joint(shares)?
+    } else {
+        // SHA2 sets: control-grade derivation until #740 (distributed SHA2
+        // circuits). Reconstruct transiently from the first T shares to
+        // derive PK.root, then zeroize.
+        let t = usize::try_from(first.threshold).expect("threshold fits");
+        let pairs: Vec<(u8, &[u8])> = ordered
+            .iter()
+            .take(t)
+            .map(|s| (s.party_id as u8, s.share_bytes.as_slice()))
+            .collect();
+        let mut joint_seed = shamir::reconstruct(&pairs, first.threshold)?;
+        let vk = derive_verification_key(first.params, &joint_seed, &first.pk_seed)?;
+        joint_seed.zeroize();
+        vk
+    };
 
     let raw_shares: Vec<Vec<u8>> = ordered.iter().map(|s| s.share_bytes.clone()).collect();
     Ok(pack_share_blobs(
@@ -488,6 +564,71 @@ mod tests {
                     .expect("standard FIPS 205 verify");
             }
         }
+    }
+
+    #[test]
+    fn joint_dkg_mpc_pk_root_matches_control_grade_and_verifies() {
+        let params = ParameterSet::Shake128f;
+        let mut parties: Vec<SlhDealerlessDkgParty> = (1..=3)
+            .map(|i| SlhDealerlessDkgParty::new(params, i, 2, 3).expect("new"))
+            .collect();
+        let r1: Vec<_> = parties
+            .iter()
+            .map(SlhDealerlessDkgParty::round1_commit)
+            .collect();
+        let mut broadcasts = Vec::new();
+        let mut all_shares = Vec::new();
+        for p in &mut parties {
+            let (b, s) = p.round2_deal(&r1).expect("r2");
+            broadcasts.push(b);
+            all_shares.push(s);
+        }
+        let mut joint_shares = Vec::new();
+        for (recv_idx, p) in parties.iter().enumerate() {
+            let incoming: Vec<_> = all_shares.iter().map(|v| v[recv_idx].clone()).collect();
+            let SlhDkgFinalizeOutcome::Complete(js) = p
+                .round3_verify_and_aggregate(&broadcasts, &incoming)
+                .expect("r3")
+            else {
+                panic!("honest SLH DKG aborted");
+            };
+            joint_shares.push(js);
+        }
+
+        let sealed = seal_joint_shares_into_blobs(&joint_shares).expect("seal");
+
+        // Expected key from the reconstructed aggregate seed (test-only):
+        // the sealed key comes from the MPC PK.root derivation and must
+        // equal the control-grade derivation.
+        let pairs: Vec<(u8, &[u8])> = joint_shares
+            .iter()
+            .take(2)
+            .map(|s| (s.party_id as u8, s.share_bytes.as_slice()))
+            .collect();
+        let mut seed = shamir::reconstruct(&pairs, 2).expect("reconstruct");
+        let expected =
+            derive_verification_key(params, &seed, &joint_shares[0].pk_seed).expect("expected vk");
+        seed.zeroize();
+        assert_eq!(sealed.verification_key, expected);
+
+        let msg = b"mpc pk root verification";
+        let blobs: Vec<Vec<u8>> = [0usize, 1]
+            .iter()
+            .map(|&i| sealed.shares[i].clone())
+            .collect();
+        let sig = drv::threshold_sign(&blobs, 2, msg).expect("threshold sign");
+        drv::verify(params, &expected, msg, &sig).expect("verify with MPC-derived key");
+
+        // SHA2 sets are not covered by the distributed layer yet (#740).
+        let sha2_js = vec![JointSlhShare {
+            params: ParameterSet::Sha2_128f,
+            party_id: 1,
+            threshold: 2,
+            party_count: 1,
+            pk_seed: vec![0u8; 16],
+            share_bytes: vec![0u8; 32],
+        }];
+        assert!(mpc_pk_root_from_joint(&sha2_js).is_err());
     }
 
     #[test]
