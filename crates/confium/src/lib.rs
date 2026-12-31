@@ -57,6 +57,8 @@ pub use confium_core as engine;
 pub use confium_macros as macros;
 
 #[cfg(feature = "threshold")]
+pub use confium_bp384 as bp384;
+#[cfg(feature = "threshold")]
 pub use confium_bp512 as bp512;
 #[cfg(feature = "threshold")]
 pub use confium_hqc as hqc;

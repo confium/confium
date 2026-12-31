@@ -23,6 +23,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 confium-api = { workspace = true }
 confium-attributes = { workspace = true, optional = true }
+confium-bp384 = { workspace = true, optional = true }
 confium-bp512 = { workspace = true, optional = true }
 confium-cbom = { workspace = true, optional = true }
 confium-ceremony = { workspace = true, optional = true }
@@ -145,6 +146,7 @@ threshold = [
   "dep:confium-tc-ml-kem",
   "dep:confium-hybrid-kem",
   "dep:confium-hqc",
+  "dep:confium-bp384",
   "dep:confium-bp512",
 ]
 

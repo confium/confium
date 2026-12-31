@@ -1460,6 +1460,7 @@ version = "0.10.41"
 dependencies = [
  "confium-api",
  "confium-attributes",
+ "confium-bp384",
  "confium-bp512",
  "confium-cbom",
  "confium-ceremony",
@@ -1576,6 +1577,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "confium-bp384"
+version = "0.10.41"
+dependencies = [
+ "ecdsa",
+ "elliptic-curve",
+ "hex",
+ "primefield",
+ "primeorder",
+ "rand_core 0.6.4",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "confium-bp512"
 version = "0.10.41"
 dependencies = [
@@ -1660,6 +1674,7 @@ dependencies = [
 name = "confium-composite"
 version = "0.10.41"
 dependencies = [
+ "confium-bp384",
  "confium-bp512",
  "confium-composite",
  "ed25519-dalek",

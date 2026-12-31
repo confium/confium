@@ -10,6 +10,9 @@ audit-as-crates-io = false
 [policy.confium-attributes]
 audit-as-crates-io = false
 
+[policy.confium-bp384]
+audit-as-crates-io = false
+
 [policy.confium-bp512]
 audit-as-crates-io = false
 

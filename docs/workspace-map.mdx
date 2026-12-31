@@ -1,4 +1,4 @@
-<!-- 86 crates total, 86 categorized -->
+<!-- 87 crates total, 87 categorized -->
 
 ---
 title: Workspace map
@@ -7,7 +7,7 @@ description: Every Confium Rust crate organized by pillar with one-line descript
 
 # Workspace map
 
-Confium ships as **one user-facing package**: add [`confium`](https://docs.rs/confium) with use-case features (default `full` enables everything portable). Internally the workspace is organized into 86 crates by concern, and every one of them is re-exported as a module of `confium` — see the [standalone-crate migration table](./migrations/standalone-crates-to-confium.mdx) for the crate → module map.
+Confium ships as **one user-facing package**: add [`confium`](https://docs.rs/confium) with use-case features (default `full` enables everything portable). Internally the workspace is organized into 87 crates by concern, and every one of them is re-exported as a module of `confium` — see the [standalone-crate migration table](./migrations/standalone-crates-to-confium.mdx) for the crate → module map.
 This page maps every crate to its pillar and role. The same catalogue is generated
 for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/ecosystem/crates/).
 
@@ -78,6 +78,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | Crate | Role |
 | --- | --- |
 | `confium-attributes` | Attribute-based threshold party selection with predicate DSL for Confium |
+| `confium-bp384` | brainpoolP384r1 (RFC 5639) prime-order elliptic curve for Confium |
 | `confium-bp512` | brainpoolP512r1 (RFC 5639) prime-order elliptic curve for Confium |
 | `confium-composite` | Composite multi-algorithm signature aggregation for PQ migration in Confium |
 | `confium-composite-threshold` | RFC 9980 composite threshold signatures (ML-DSA-87+Ed448) — assemble, split, and verify threshold-generated component signatures for Confium |

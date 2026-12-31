@@ -33,9 +33,17 @@
 //! covered at the compose/verify level: `ECDSA-brainpoolP512r1`
 //! (RFC 5639, via `confium-bp512`) paired with ML-DSA-87
 //! (`id-MLDSA87-ECDSA-brainpoolP512r1`, draft §3.1 algorithm ID 44),
-//! interop-only — single-party compose/verify, no threshold assembly yet.
-//! `ML-DSA-65+ECDSA-brainpoolP384r1` (ID 43) awaits a brainpoolP384r1
-//! curve backend.
+//! and `ECDSA-brainpoolP384r1` (RFC 5639, via `confium-bp384`) paired
+//! with ML-DSA-65 (`id-MLDSA65-ECDSA-brainpoolP384r1`, draft algorithm
+//! ID 43), interop-only — single-party compose/verify, no threshold
+//! assembly yet.
+//!
+//! The draft's NIST-curve schemes `ML-DSA-65+ECDSA-NIST-P-384` (ID 41)
+//! and `ML-DSA-87+ECDSA-NIST-P-521` (ID 42) are the level-matched
+//! `id-MLDSA65-ECDSA-P384` and `id-MLDSA87-ECDSA-P521` pairs (same
+//! component algorithms; the draft spells the OpenPGP algorithm names
+//! `ML-DSA-…+ECDSA-NIST-P-…`, the LAMPS registry uses
+//! `id-MLDSA…-ECDSA-P…`).
 //!
 //! See `TODO.roadmap/35-pq-composite-signatures.md` for the full spec.
 //!
@@ -85,6 +93,9 @@ pub const ECDSA_P256: &str = "ECDSA-P256";
 pub const ECDSA_P384: &str = "ECDSA-P384";
 /// Algorithm identifier for ECDSA-P521 components (NIST P-521 + SHA-512).
 pub const ECDSA_P521: &str = "ECDSA-P521";
+/// Algorithm identifier for ECDSA-brainpoolP384r1 components (RFC 5639
+/// brainpoolP384r1 + SHA-384; draft-ietf-openpgp-nist-bp-comp-05).
+pub const ECDSA_BP384: &str = "ECDSA-brainpoolP384r1";
 /// Algorithm identifier for ECDSA-brainpoolP512r1 components (RFC 5639
 /// brainpoolP512r1 + SHA-512; draft-ietf-openpgp-nist-bp-comp-05).
 pub const ECDSA_BP512: &str = "ECDSA-brainpoolP512r1";
@@ -227,6 +238,9 @@ pub mod algorithm_ids {
     pub const ECDSAP384_MLDSA87: &str = "id-MLDSA87-ECDSA-P384";
     /// ECDSA-P521 + ML-DSA-87 composite (256-bit level-matched).
     pub const ECDSAP521_MLDSA87: &str = "id-MLDSA87-ECDSA-P521";
+    /// ECDSA-brainpoolP384r1 + ML-DSA-65 composite (192-bit
+    /// level-matched; draft-ietf-openpgp-nist-bp-comp-05 algorithm ID 43).
+    pub const ECDSABP384_MLDSA65: &str = "id-MLDSA65-ECDSA-brainpoolP384r1";
     /// ECDSA-brainpoolP512r1 + ML-DSA-87 composite (256-bit
     /// level-matched; draft-ietf-openpgp-nist-bp-comp-05 algorithm ID 44).
     pub const ECDSABP512_MLDSA87: &str = "id-MLDSA87-ECDSA-brainpoolP512r1";
@@ -298,9 +312,10 @@ mod tests {
 /// A signing key that can produce a single [`ComponentSignature`].
 ///
 /// Implemented for every classical key type in this crate (Ed25519,
-/// ECDSA P-256/P-384/P-521, Ed448) and, behind the `pq` and `pq-slh`
-/// features, for the ML-DSA and SLH-DSA keypairs. This is the uniform
-/// signing surface behind [`sign_composite_pair`].
+/// ECDSA P-256/P-384/P-521, ECDSA-brainpoolP384r1/P512r1, Ed448) and,
+/// behind the `pq` and `pq-slh` features, for the ML-DSA and SLH-DSA
+/// keypairs. This is the uniform signing surface behind
+/// [`sign_composite_pair`].
 pub trait ComponentSigner {
     /// The component algorithm identifier this signer produces
     /// (e.g. `ED25519`, `MLDSA44`).
@@ -353,6 +368,16 @@ impl ComponentSigner for p521::ecdsa::SigningKey {
 
     fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
         build_p521_component(self, message)
+    }
+}
+
+impl ComponentSigner for confium_bp384::ecdsa::SigningKey {
+    fn algorithm(&self) -> &'static str {
+        ECDSA_BP384
+    }
+
+    fn sign_component(&self, message: &[u8]) -> Result<ComponentSignature, CompositeError> {
+        build_bp384_component(self, message)
     }
 }
 
@@ -489,6 +514,33 @@ pub fn p521_verifier(
     use p521::ecdsa::{Signature, VerifyingKey, signature::Verifier};
     let vk = VerifyingKey::from_sec1_bytes(public_key)
         .map_err(|e| format!("invalid P-521 public key: {e}"))?;
+    let sig = Signature::from_der(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
+    vk.verify(message, &sig).map_err(|e| format!("verify: {e}"))
+}
+
+/// Verify an ECDSA-brainpoolP384r1 signature (RFC 5639 brainpoolP384r1
+/// over SHA-384). The public key is SEC1 (compressed 49 bytes or
+/// uncompressed 97 bytes); the signature is DER-encoded per RFC 5480.
+/// Sister of [`bp512_verifier`]; the classical side of the OpenPGP
+/// draft-ietf-openpgp-nist-bp-comp-05 composite
+/// `ML-DSA-65+ECDSA-brainpoolP384r1` (`id-MLDSA65-ECDSA-brainpoolP384r1`,
+/// algorithm ID 43).
+///
+/// Use as the per-component verifier callback in
+/// [`CompositeSignature::verify`] when the composite contains an
+/// ECDSA-brainpoolP384r1 component.
+pub fn bp384_verifier(
+    algorithm: &str,
+    public_key: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), String> {
+    if algorithm != ECDSA_BP384 {
+        return Err(format!("not ECDSA-brainpoolP384r1: {algorithm}"));
+    }
+    use confium_bp384::ecdsa::{Signature, VerifyingKey, signature::Verifier};
+    let vk = VerifyingKey::from_sec1_bytes(public_key)
+        .map_err(|e| format!("invalid brainpoolP384r1 public key: {e}"))?;
     let sig = Signature::from_der(signature).map_err(|e| format!("invalid DER signature: {e}"))?;
     vk.verify(message, &sig).map_err(|e| format!("verify: {e}"))
 }
@@ -638,7 +690,8 @@ pub fn slhdsa128s_verifier(
 }
 
 /// Transition composite verifier: every classical component (Ed25519,
-/// ECDSA P-256/P-384/P-521, Ed448) and, behind the `pq` feature, every
+/// ECDSA P-256/P-384/P-521, ECDSA-brainpoolP384r1/P512r1, Ed448) and,
+/// behind the `pq` feature, every
 /// ML-DSA parameter set (44/65/87) in one dispatch closure — the
 /// classical+PQC AND-composition of SIGNATIF §9.4 during the migration's
 /// composite phase. With the `pq-slh` feature it additionally accepts
@@ -660,6 +713,7 @@ pub fn transition_verifier(
         ECDSA_P256 => p256_verifier(algorithm, public_key, message, signature),
         ECDSA_P384 => p384_verifier(algorithm, public_key, message, signature),
         ECDSA_P521 => p521_verifier(algorithm, public_key, message, signature),
+        ECDSA_BP384 => bp384_verifier(algorithm, public_key, message, signature),
         ECDSA_BP512 => bp512_verifier(algorithm, public_key, message, signature),
         ED448 => ed448_verifier(algorithm, public_key, message, signature),
         #[cfg(feature = "pq")]
@@ -744,6 +798,26 @@ pub fn build_p521_component(
     let sig_der = sig.to_der();
     Ok(ComponentSignature {
         algorithm: ECDSA_P521.into(),
+        public_key: verifying.to_sec1_bytes().to_vec(),
+        signature: sig_der.to_bytes().to_vec(),
+    })
+}
+
+/// Build a real ECDSA-brainpoolP384r1 component signature (RFC 5639
+/// brainpoolP384r1 over SHA-384). The signature is DER-encoded per
+/// RFC 5480; the public key is SEC1 (uncompressed, 97 bytes). Sister of
+/// [`build_bp512_component`]; the classical side of the interop-only
+/// `id-MLDSA65-ECDSA-brainpoolP384r1` pair.
+pub fn build_bp384_component(
+    signing_key: &confium_bp384::ecdsa::SigningKey,
+    message: &[u8],
+) -> Result<ComponentSignature, CompositeError> {
+    use confium_bp384::ecdsa::signature::Signer;
+    let verifying = signing_key.verifying_key();
+    let sig: confium_bp384::ecdsa::Signature = signing_key.sign(message);
+    let sig_der = sig.to_der();
+    Ok(ComponentSignature {
+        algorithm: ECDSA_BP384.into(),
         public_key: verifying.to_sec1_bytes().to_vec(),
         signature: sig_der.to_bytes().to_vec(),
     })
@@ -907,9 +981,53 @@ mod classical_level_tests {
         p521::ecdsa::SigningKey::generate()
     }
 
+    fn generate_bp384() -> confium_bp384::ecdsa::SigningKey {
+        use confium_bp384::elliptic_curve::Generate;
+        confium_bp384::ecdsa::SigningKey::generate()
+    }
+
     fn generate_bp512() -> confium_bp512::ecdsa::SigningKey {
         use confium_bp512::elliptic_curve::Generate;
         confium_bp512::ecdsa::SigningKey::generate()
+    }
+
+    #[test]
+    fn real_bp384_round_trip() {
+        let signing = generate_bp384();
+        let message = b"composite brainpoolP384r1 test message";
+        let component = build_bp384_component(&signing, message).unwrap();
+        assert_eq!(component.algorithm, ECDSA_BP384);
+        assert_eq!(component.public_key.len(), 97, "uncompressed SEC1 bp384");
+        let result = bp384_verifier(
+            &component.algorithm,
+            &component.public_key,
+            message,
+            &component.signature,
+        );
+        assert!(result.is_ok(), "bp384 verifier should accept valid sig");
+        assert!(
+            bp384_verifier(
+                ECDSA_BP512,
+                &component.public_key,
+                message,
+                &component.signature
+            )
+            .is_err(),
+            "bp384 verifier must reject a non-bp384 algorithm tag"
+        );
+    }
+
+    #[test]
+    fn real_bp384_rejects_wrong_message() {
+        let signing = generate_bp384();
+        let component = build_bp384_component(&signing, b"original").unwrap();
+        let result = bp384_verifier(
+            &component.algorithm,
+            &component.public_key,
+            b"different",
+            &component.signature,
+        );
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1080,6 +1198,17 @@ mod classical_level_tests {
             )
             .is_err()
         );
+        // A NIST P-384 key is also 97-byte SEC1 but lies on a different
+        // curve: the brainpoolP384r1 verifier must reject it.
+        assert!(
+            bp384_verifier(
+                ECDSA_BP384,
+                &p384_component.public_key,
+                b"m",
+                &p384_component.signature,
+            )
+            .is_err()
+        );
         // Wrong-algorithm labels are rejected outright.
         assert!(
             p521_verifier(
@@ -1087,6 +1216,15 @@ mod classical_level_tests {
                 &p384_component.public_key,
                 b"m",
                 &p384_component.signature
+            )
+            .is_err()
+        );
+        assert!(
+            bp384_verifier(
+                ECDSA_P384,
+                &p384_component.public_key,
+                b"m",
+                &p384_component.signature,
             )
             .is_err()
         );
@@ -1102,6 +1240,7 @@ mod classical_level_tests {
             build_p256_component(&generate_p256(), message).unwrap(),
             build_p384_component(&generate_p384(), message).unwrap(),
             build_p521_component(&generate_p521(), message).unwrap(),
+            build_bp384_component(&generate_bp384(), message).unwrap(),
             build_bp512_component(&generate_bp512(), message).unwrap(),
             build_ed448_component(&ed448::Ed448Keypair::generate(), message).unwrap(),
         ];
@@ -1135,6 +1274,7 @@ mod level_matched_pair_tests {
         P256(p256::ecdsa::SigningKey),
         P384(p384::ecdsa::SigningKey),
         P521(p521::ecdsa::SigningKey),
+        Bp384(confium_bp384::ecdsa::SigningKey),
         Bp512(confium_bp512::ecdsa::SigningKey),
         Ed448(Ed448Keypair),
     }
@@ -1150,6 +1290,9 @@ mod level_matched_pair_tests {
                 "ECDSA-P256" => Self::P256(p256::ecdsa::SigningKey::generate()),
                 "ECDSA-P384" => Self::P384(p384::ecdsa::SigningKey::generate()),
                 "ECDSA-P521" => Self::P521(p521::ecdsa::SigningKey::generate()),
+                "ECDSA-brainpoolP384r1" => {
+                    Self::Bp384(confium_bp384::ecdsa::SigningKey::generate())
+                }
                 "ECDSA-brainpoolP512r1" => {
                     Self::Bp512(confium_bp512::ecdsa::SigningKey::generate())
                 }
@@ -1164,6 +1307,7 @@ mod level_matched_pair_tests {
                 Self::P256(k) => k,
                 Self::P384(k) => k,
                 Self::P521(k) => k,
+                Self::Bp384(k) => k,
                 Self::Bp512(k) => k,
                 Self::Ed448(k) => k,
             }
@@ -1263,6 +1407,56 @@ mod level_matched_pair_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn brainpool_p384_pair_round_trips_and_rejects_tampering() {
+        let pair = &pairs::ECDSABP384_MLDSA65;
+        let classical = ClassicalKey::generate(pair.classical);
+        let pq = pq_signer_for(pair);
+        let composite =
+            sign_composite_pair(classical.signer(), pq.as_ref(), MESSAGE).expect("pair signing");
+        assert_eq!(composite.algorithms(), vec![pair.classical, pair.pq]);
+        let ok = composite
+            .verify(MESSAGE, pairs::pair_verifier(pair))
+            .unwrap();
+        assert!(ok.all_verified, "pair {}: {:?}", pair.id, ok.per_component);
+
+        // Wrong message is rejected.
+        let res = composite
+            .verify(b"different message", pairs::pair_verifier(pair))
+            .unwrap();
+        assert!(!res.all_verified);
+        // Tampered classical component is rejected.
+        let mut broken = composite.clone();
+        broken.components[0].signature[0] ^= 1;
+        let res = broken.verify(MESSAGE, pairs::pair_verifier(pair)).unwrap();
+        assert!(!res.all_verified);
+        // Tampered PQ component is rejected.
+        let mut broken_pq = composite.clone();
+        let len = broken_pq.components[1].signature.len();
+        broken_pq.components[1].signature[len - 1] ^= 1;
+        let res = broken_pq
+            .verify(MESSAGE, pairs::pair_verifier(pair))
+            .unwrap();
+        assert!(!res.all_verified);
+        // Cross-algorithm: the brainpoolP512r1 pair verifier must reject
+        // this composite, and a brainpoolP512r1 composite must fail under
+        // this pair's verifier.
+        let cross = composite
+            .verify(MESSAGE, pairs::pair_verifier(&pairs::ECDSABP512_MLDSA87))
+            .unwrap();
+        assert!(!cross.all_verified);
+        let other = &pairs::ECDSABP512_MLDSA87;
+        let other_classical = ClassicalKey::generate(other.classical);
+        let other_pq = pq_signer_for(other);
+        let other_composite =
+            sign_composite_pair(other_classical.signer(), other_pq.as_ref(), MESSAGE)
+                .expect("bp512 pair signing");
+        let cross = other_composite
+            .verify(MESSAGE, pairs::pair_verifier(pair))
+            .unwrap();
+        assert!(!cross.all_verified);
     }
 
     #[test]
