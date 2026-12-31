@@ -55,9 +55,15 @@ The threshold PQC crates state their posture in their own `SECURITY.md`:
 The single-party primitives those crates call (`ml-dsa`, `ml-kem`,
 `slh-dsa`) are the upstream crates' own and are not hardened by Confium.
 The combiner seed-reconstruction boundary is architectural (control-grade
-threshold, not computation-grade MPC). The computation-grade `mpc_prf`
-threshold-PRF layer (`confium-tc-slh-dsa`) is also not constant-time.
-Do not expose these threshold paths to a local timing adversary.
+threshold, not computation-grade MPC). The distributed SLH-DSA layers
+(`mpc_prf`, `mpc_spdz_prf`, `xmss_session`) were structurally audited
+(2026-12-31, #744) and have the same shape as the full-MPC ML-DSA/ML-KEM
+layers: fixed-length mask-based gate arithmetic over uniformly random shares
+and public-only control flow (see `confium-tc-slh-dsa/SECURITY.md`). The
+semi-honest `mpc_prf` layer still consumes an OS-seeded SHAKE256 Beaver
+source, and none of these layers has a dudect timing harness yet; they
+remain research prototypes pending external review (#517). Do not expose
+these threshold paths to a local timing adversary.
 
 ### Classical threshold schemes
 
