@@ -199,9 +199,43 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   identifies a single corrupt MAC share for `n >= 3` and reports the
   offending party indices in `Error::MacCheckFailed { parties }` (an empty
   list when the fault cannot be attributed, e.g. a corrupted opened value
-  or `n = 2`). The remaining trust boundary is preprocessing: MAC keys,
-  Beaver triples and daBits still come from the OS RNG (trusted
-  preprocessor).
+  or `n = 2`). The in-process `generate` constructors and the networked
+  scheme's `preprocess_attempt` still take MAC keys, Beaver triples and
+  daBits from the OS RNG (trusted preprocessor); OT-based preprocessing
+  exists for two parties
+  (`confium_tc_core::boolean_mpc::ot::preprocess_two_party`, consumed
+  through `SpdzContext::from_preprocessed_two_party` /
+  `ZqContext::from_preprocessed_two_party`) and for `n >= 3` parties
+  (`confium_tc_core::boolean_mpc::ot_n::preprocess_n_party`, consumed
+  through `SpdzContext::from_preprocessed` /
+  `ZqContext::from_preprocessed`).
+- **n-party OT preprocessing (`boolean_mpc::ot_n`, #738).**
+  `confium_tc_core::boolean_mpc::ot_n::preprocess_n_party` generates
+  n-party (`n >= 3`) authenticated 64-lane Boolean Beaver triples and
+  authenticated daBits in both the Boolean `GF(2^64)` and `Z_q` degree-1
+  Shamir MAC layouts from the existing pairwise OT stack only
+  (Chou–Orlandi base OT over P-256, IKNP OT extension with the ALSZ15
+  malicious-receiver consistency check, COT/ROT): TinyOT-style n-party
+  bits and GMW/OT-based Boolean AND with `[αa]·b` MAC shares, a
+  prefix-XOR OT bit-to-arithmetic conversion for the daBits' `Z_q` value
+  and MAC shares, and a committed additive-to-degree-1 resharing into the
+  `SpdzContext` / `ZqContext` layouts. Active cheating is detected with
+  identifiable abort where the layout allows: an IKNP receiver rejected
+  by the sender's ALSZ15 check is named (`NPartyOtError::Abort
+  { parties }`), a single corrupt final MAC share is located by the
+  degree-1 Reed-Solomon MAC check (`MacCheckFailed { parties }` /
+  `ZqMacCheckFailed { parties }`), and a dishonest resharer is resolved
+  from the resharing commitments and openings
+  (`resolve_reshare_dispute`). Caveats: the module is an in-process
+  simulator (pairwise authenticated private channels are assumed for the
+  resharing evaluations and IKNP rounds, and it is not yet wired into the
+  networked session driver); the degree-1 Shamir layout hides the key
+  from one corrupt party, not from colluding pairs; a party deviating in
+  the additive/OT phase leaves every reshared share on a line with the
+  wrong constant term, so the abort is detected but may be
+  unattributable (`parties: []`); and soundness rests on the online batch
+  MAC check when the material is consumed (there is no separate
+  preprocessing sacrifice check).
 - **Networked session scheme (`mpc::network`, #663).**
   `Full-MPC-ML-DSA-44/65/87` are registry-registered `Signature` schemes
   that run the same full-MPC circuits round by round over the framework
@@ -220,11 +254,16 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   is still a trusted-dealer blob (key shares, `alpha` shares, Beaver
   triples, authenticated key-input rows and daBit batches — ≈ 45 MB per
   party per ML-DSA-44 attempt); the session's randomness comes from that
-  preprocessing, not from OS RNG at signing time.
+  preprocessing, not from OS RNG at signing time. The n-party OT bundle
+  (`boolean_mpc::ot_n`) produces the same triple/daBit material for
+  `n >= 3` without the trusted preprocessor, but the session driver does
+  not consume it yet.
 - **What a deployed protocol still needs.** OT-based distributed
-  preprocessing wired into the networked scheme (the two-party OT bundle
-  exists; multi-party OT preprocessing is open), full-MPC DKG, constant-
-  time hardening and external review; the staged plan is in
+  preprocessing wired into the networked scheme (two-party and `n >= 3`
+  OT bundles exist in `boolean_mpc::ot` / `boolean_mpc::ot_n`; the
+  n-party bundle is an in-process simulator with the caveats above and is
+  not wired into the session driver), full-MPC DKG, constant-time
+  hardening and external review; the staged plan is in
   `docs/FULL-MPC-RESEARCH.md` §7.
 - **Status.** Research prototype for #628; active security for the Boolean
   and `Z_q` layers (`sign_authenticated`) and the networked framework

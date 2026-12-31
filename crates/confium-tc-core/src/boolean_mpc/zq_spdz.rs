@@ -192,6 +192,42 @@ impl ZqContext {
         })
     }
 
+    /// Build an n-party context (`n >= 2`) from distributed preprocessing key
+    /// shares (per-party degree-1 `Z_q` alpha shares at the public points
+    /// `x_p = p + 1`, e.g. from [`super::ot_n::preprocess_n_party`] for
+    /// `n >= 3` or [`super::ot::authenticated_dabits_two_party`] for `n = 2`)
+    /// instead of the OS-RNG generator [`Self::generate`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::PartyCountZero`] for a zero modulus, or
+    /// [`BooleanMpcError::TooFewParties`] when fewer than two shares are
+    /// supplied.
+    pub fn from_preprocessed(
+        alpha_shares: Vec<u32>,
+        modulus: u32,
+    ) -> Result<Self, BooleanMpcError> {
+        if modulus == 0 {
+            return Err(BooleanMpcError::PartyCountZero);
+        }
+        let n_parties = alpha_shares.len();
+        if n_parties < 2 {
+            return Err(BooleanMpcError::TooFewParties {
+                min: 2,
+                got: n_parties,
+            });
+        }
+        Ok(Self {
+            n_parties,
+            modulus,
+            alpha_shares,
+            opened_vals: Vec::new(),
+            opened_macs: Vec::new(),
+            opens: 0,
+            fault: ZqFaultInjection::default(),
+        })
+    }
+
     /// Build a two-party context from distributed preprocessing key shares
     /// (degree-1 `Z_q` alpha shares, e.g. from
     /// [`super::ot::authenticated_dabits_two_party`] via
@@ -205,18 +241,7 @@ impl ZqContext {
         alpha_shares: [u32; 2],
         modulus: u32,
     ) -> Result<Self, BooleanMpcError> {
-        if modulus == 0 {
-            return Err(BooleanMpcError::PartyCountZero);
-        }
-        Ok(Self {
-            n_parties: 2,
-            modulus,
-            alpha_shares: alpha_shares.to_vec(),
-            opened_vals: Vec::new(),
-            opened_macs: Vec::new(),
-            opens: 0,
-            fault: ZqFaultInjection::default(),
-        })
+        Self::from_preprocessed(alpha_shares.to_vec(), modulus)
     }
 
     /// Install a fault-injection hook for active-security tests.

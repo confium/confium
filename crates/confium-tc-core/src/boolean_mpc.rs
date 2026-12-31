@@ -5,8 +5,10 @@
 //! ([`spdz`]), the SPDZ `Z_q` arithmetic MAC layer for authenticated additive
 //! shares ([`zq_spdz`]), the authenticated Keccak-f[1600] permutation
 //! ([`spdz_keccak`]) and the OT preprocessing stack ([`ot`]: Chou–Orlandi
-//! base OT, IKNP OT extension, COT/ROT and two-party triple/daBit generation)
-//! used by every Boolean-MPC layer in the workspace — the ML-KEM MPC-over-FO
+//! base OT, IKNP OT extension, COT/ROT and two-party triple/daBit generation;
+//! [`ot_n`]: n-party authenticated triple/daBit generation over the same
+//! pairwise OT stack) used by every Boolean-MPC layer in the workspace — the
+//! ML-KEM MPC-over-FO
 //! circuits (`confium-tc-ml-kem`), the full-MPC ML-DSA circuits
 //! (`confium-tc-ml-dsa`) and the SLH-DSA MPC-PRF layer
 //! (`confium-tc-slh-dsa`).
@@ -78,6 +80,7 @@ pub enum BooleanMpcError {
 
 pub mod ot;
 pub mod ot_error;
+pub mod ot_n;
 pub mod spdz;
 pub mod spdz_keccak;
 pub mod zq_spdz;
