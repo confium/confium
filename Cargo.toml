@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/confium-api",
     "crates/confium-attributes",
+    "crates/confium-bp384",
     "crates/confium-bp512",
     "crates/confium-ceremony",
     "crates/confium-it",
@@ -119,6 +120,7 @@ categories = ["authentication", "cryptography"]
 [workspace.dependencies]
 confium-api = { path = "crates/confium-api", version = "0.10.41" }
 confium-attributes = { path = "crates/confium-attributes", version = "0.10.41" }
+confium-bp384 = { path = "crates/confium-bp384", version = "0.10.41" }
 confium-bp512 = { path = "crates/confium-bp512", version = "0.10.41" }
 confium-ceremony = { path = "crates/confium-ceremony", version = "0.10.41" }
 confium-signatif = { path = "crates/confium-signatif", version = "0.10.41" }

@@ -22,6 +22,17 @@
 //! identifiers follow the LAMPS composite-sig registry
 //! (draft-ietf-lamps-pq-composite-sigs).
 //!
+//! The Brainpool-curve pairs from draft-ietf-openpgp-nist-bp-comp-05
+//! sit alongside the matrix: `ECDSA-brainpoolP384r1` + ML-DSA-65
+//! (`id-MLDSA65-ECDSA-brainpoolP384r1`, algorithm ID 43) and
+//! `ECDSA-brainpoolP512r1` + ML-DSA-87
+//! (`id-MLDSA87-ECDSA-brainpoolP512r1`, algorithm ID 44), both
+//! interop-only (single-party compose/verify, no threshold assembly).
+//! The draft's NIST-curve schemes `ML-DSA-65+ECDSA-NIST-P-384` (ID 41)
+//! and `ML-DSA-87+ECDSA-NIST-P-521` (ID 42) are the level-matched
+//! `id-MLDSA65-ECDSA-P384` and `id-MLDSA87-ECDSA-P521` pairs under
+//! their LAMPS registry identifiers.
+//!
 //! Two transition-era ML-DSA-65 pairs are kept alongside the matrix:
 //! 128-bit classical keys paired with the category-3 ML-DSA-65 (the
 //! migration default), plus the SLH-DSA-128s PQC-only pair behind the
@@ -29,8 +40,8 @@
 
 use crate::algorithm_ids;
 use crate::{
-    ComponentSigner, CompositeError, CompositeSignature, ECDSA_BP512, ECDSA_P256, ECDSA_P384,
-    ECDSA_P521, ED448, ED25519, MLDSA44, MLDSA65, MLDSA87, transition_verifier,
+    ComponentSigner, CompositeError, CompositeSignature, ECDSA_BP384, ECDSA_BP512, ECDSA_P256,
+    ECDSA_P384, ECDSA_P521, ED448, ED25519, MLDSA44, MLDSA65, MLDSA87, transition_verifier,
 };
 
 /// A named classical + post-quantum composite pair.
@@ -92,6 +103,18 @@ pub const ECDSAP521_MLDSA87: CompositePair = CompositePair {
     pq: MLDSA87,
     security_level_bits: 256,
     pq_category: 5,
+};
+
+/// 192-bit: ECDSA-brainpoolP384r1 + ML-DSA-65
+/// (`id-MLDSA65-ECDSA-brainpoolP384r1`, draft-ietf-openpgp-nist-bp-comp-05
+/// algorithm ID 43). Interop-only: compose/verify at the single-party
+/// level (no threshold assembly).
+pub const ECDSABP384_MLDSA65: CompositePair = CompositePair {
+    id: algorithm_ids::ECDSABP384_MLDSA65,
+    classical: ECDSA_BP384,
+    pq: MLDSA65,
+    security_level_bits: 192,
+    pq_category: 3,
 };
 
 /// 256-bit: ECDSA-brainpoolP512r1 + ML-DSA-87
@@ -158,14 +181,16 @@ pub const ED25519_SLHDSA128S: CompositePair = CompositePair {
 };
 
 /// Every composite pair this crate can verify: the five level-matched
-/// pairs plus the two transition-era ML-DSA-65 pairs (and, behind
-/// `pq-slh`, the SLH-DSA pair).
+/// pairs, the two Brainpool pairs from
+/// draft-ietf-openpgp-nist-bp-comp-05, and the two transition-era
+/// ML-DSA-65 pairs (and, behind `pq-slh`, the SLH-DSA pair).
 pub const SUPPORTED: &[CompositePair] = &[
     ED25519_MLDSA44,
     ECDSAP256_MLDSA44,
     ECDSAP384_MLDSA65,
     ECDSAP521_MLDSA87,
     ED448_MLDSA87,
+    ECDSABP384_MLDSA65,
     ECDSABP512_MLDSA87,
     ED25519_MLDSA65,
     ECDSAP256_MLDSA65,
@@ -238,7 +263,9 @@ mod tests {
 
     #[test]
     fn supported_includes_matrix_and_transition_pairs() {
-        let expected = LEVEL_MATCHED.len() + 3 + if cfg!(feature = "pq-slh") { 1 } else { 0 };
+        // LEVEL_MATCHED (5) + the two Brainpool pairs + the two
+        // transition-era ML-DSA-65 pairs (+ SLH-DSA behind `pq-slh`).
+        let expected = LEVEL_MATCHED.len() + 4 + if cfg!(feature = "pq-slh") { 1 } else { 0 };
         assert_eq!(SUPPORTED.len(), expected);
         for pair in SUPPORTED {
             let (a, b) = pair.components();
@@ -261,6 +288,11 @@ mod tests {
         assert_eq!(ECDSAP256_MLDSA44.id, "id-MLDSA44-ECDSA-P256");
         assert_eq!(ECDSAP384_MLDSA65.id, "id-MLDSA65-ECDSA-P384");
         assert_eq!(ECDSAP521_MLDSA87.id, "id-MLDSA87-ECDSA-P521");
+        assert_eq!(ECDSABP384_MLDSA65.id, "id-MLDSA65-ECDSA-brainpoolP384r1");
+        assert_eq!(ECDSABP384_MLDSA65.classical, ECDSA_BP384);
+        assert_eq!(ECDSABP384_MLDSA65.pq, MLDSA65);
+        assert_eq!(ECDSABP384_MLDSA65.security_level_bits, 192);
+        assert_eq!(ECDSABP384_MLDSA65.pq_category, 3);
         assert_eq!(ECDSABP512_MLDSA87.id, "id-MLDSA87-ECDSA-brainpoolP512r1");
         assert_eq!(ECDSABP512_MLDSA87.classical, ECDSA_BP512);
         assert_eq!(ED448_MLDSA87.id, "id-MLDSA87-Ed448");
