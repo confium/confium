@@ -23,10 +23,16 @@
 //!   elements (`TREE` nodes) is a deterministic function of public data and
 //!   runs in the clear, exactly as in the semi-honest prototype.
 //!
-//! Trust boundary: still an in-process simulator. Preprocessing (MAC key,
-//! authenticated triples) comes from the OS RNG (trusted preprocessor); the
-//! `SK.seed` input sharing is taken as given from the `GF(2^8)` Lagrange
-//! conversion over the Dealer shares; there is no network round engine yet.
+//! Trust boundary: still an in-process simulator. By default preprocessing
+//! (MAC key, authenticated triples) comes from the OS RNG (trusted
+//! preprocessor); the `SK.seed` input sharing is taken as given from the
+//! `GF(2^8)` Lagrange conversion over the Dealer shares; there is no network
+//! round engine yet. The two-party OT paths (#739:
+//! [`spdz_xmss_layer_ot_two_party`], [`spdz_sign_shake_ot_two_party`],
+//! [`spdz_pk_root_ot_two_party`], built on
+//! `SpdzContext::from_two_party_ot`) replace the trusted preprocessor for a
+//! two-party roster with streaming OT-generated triples, alpha shares and
+//! OT-authenticated owned inputs; multi-party OT preprocessing is #738.
 //! See `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`.
 
 use confium_tc::boolean_mpc::BooleanMpcError;
@@ -383,6 +389,45 @@ pub fn spdz_xmss_layer(
     msg_n: &[u8],
 ) -> Result<SpdzXmssLayerOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
+    spdz_xmss_layer_with_new_ctx(&xor_shares, layer, idx_tree, idx_leaf, msg_n, &mut ctx)
+}
+
+/// Two-party OT-preprocessed form of [`spdz_xmss_layer`] (#739): the same
+/// authenticated XMSS layer circuit, but the [`SpdzContext`] is the
+/// streaming two-party OT-backed context
+/// ([`SpdzContext::from_two_party_ot`]) — triples, alpha shares and the
+/// `SK.seed` input authentication all come from the OT stack, with triples
+/// replenished lazily in bounded batches, and no trusted preprocessor.
+///
+/// Requires exactly two participants; n > 2 stays on the trusted-preprocessor
+/// path until multi-party OT preprocessing lands (#738).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] unless `shares` holds exactly two
+/// participants, and propagates share-list conversion, authenticated sponge
+/// and OT errors.
+pub fn spdz_xmss_layer_ot_two_party(
+    shares: &[&PartyShare],
+    layer: u32,
+    idx_tree: u64,
+    idx_leaf: u32,
+    msg_n: &[u8],
+) -> Result<SpdzXmssLayerOutput> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
+    spdz_xmss_layer_with_new_ctx(&xor_shares, layer, idx_tree, idx_leaf, msg_n, &mut ctx)
+}
+
+fn spdz_xmss_layer_with_new_ctx(
+    xor_shares: &crate::mpc_prf::XorSeedShares,
+    layer: u32,
+    idx_tree: u64,
+    idx_leaf: u32,
+    msg_n: &[u8],
+    ctx: &mut SpdzContext,
+) -> Result<SpdzXmssLayerOutput> {
     let dims = ShakeDims::of(xor_shares.params)?;
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
@@ -393,9 +438,8 @@ pub fn spdz_xmss_layer(
         pk_seed,
         sk_seed_shares: &xor_shares.sk_seed,
     };
-    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
     let (sig_and_auth, root) =
-        spdz_xmss_layer_with_ctx(&tree, layer, idx_tree, idx_leaf, msg_n, &mut ctx)?;
+        spdz_xmss_layer_with_ctx(&tree, layer, idx_tree, idx_leaf, msg_n, ctx)?;
     Ok(SpdzXmssLayerOutput {
         sig_and_auth,
         root,
@@ -646,6 +690,46 @@ pub fn spdz_sign_shake_internal(
     opt_rand: Option<&[u8]>,
 ) -> Result<SpdzSignOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
+    spdz_sign_shake_with_ctx(&xor_shares, msg, opt_rand, &mut ctx)
+}
+
+/// Two-party OT-preprocessed form of [`spdz_sign_shake_internal`] (#739):
+/// the identical SPDZ SLH-DSA signing circuit, driven by the streaming
+/// two-party OT-backed [`SpdzContext`] ([`SpdzContext::from_two_party_ot`])
+/// instead of the OS-RNG trusted preprocessor — triples are generated from
+/// the OT stack in bounded batches on demand, alpha shares are the two
+/// parties' OT key shares, and owned `SK.seed`/`SK.prf` inputs are
+/// authenticated through COT authenticated bits. No trusted preprocessor is
+/// used.
+///
+/// Requires exactly two participants; n > 2 stays on the trusted-preprocessor
+/// path until multi-party OT preprocessing lands (#738). Note the OT
+/// preprocessing cost scales with the number of 64-lane triples consumed
+/// (≈ 55M for a full `SLH-DSA-SHAKE-128f` signature), so full-scale OT runs
+/// are offline-heavy (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] unless `shares` holds exactly two
+/// participants, and propagates share conversion, authenticated sponge,
+/// [`Error::MacCheckFailed`] and OT errors.
+pub fn spdz_sign_shake_internal_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
+    spdz_sign_shake_with_ctx(&xor_shares, msg, opt_rand, &mut ctx)
+}
+
+fn spdz_sign_shake_with_ctx(
+    xor_shares: &crate::mpc_prf::XorSeedShares,
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+    ctx: &mut SpdzContext,
+) -> Result<SpdzSignOutput> {
     let params = xor_shares.params;
     let dims = ShakeDims::of(params)?;
     let pk_seed = &xor_shares.verification_key[..dims.n];
@@ -655,10 +739,8 @@ pub fn spdz_sign_shake_internal(
         return Err(Error::RosterConfig("opt_rand must be n bytes"));
     }
 
-    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
-
     // Step 1: R = PRF_msg([SK.prf], opt_rand, msg) under SPDZ.
-    let randomizer = spdz_prf_msg(&xor_shares.sk_prf, opt, msg, &mut ctx)?;
+    let randomizer = spdz_prf_msg(&xor_shares.sk_prf, opt, msg, ctx)?;
 
     // Step 2: Public digest H_msg(R, PK.seed, PK.root, msg).
     let digest = spdz_h_msg_digest(pk_seed, pk_root, &randomizer, msg, dims)?;
@@ -677,14 +759,7 @@ pub fn spdz_sign_shake_internal(
     let fors_indices = base_2b(md, dims.a, dims.k);
     let mut fors_roots = Vec::with_capacity(dims.k * dims.n);
     for (i, &sel) in fors_indices.iter().enumerate() {
-        let res = spdz_fors_tree(
-            &tree,
-            idx_tree,
-            idx_leaf,
-            i as u32,
-            u32::from(sel),
-            &mut ctx,
-        )?;
+        let res = spdz_fors_tree(&tree, idx_tree, idx_leaf, i as u32, u32::from(sel), ctx)?;
         sig.extend_from_slice(&res.selected_sk);
         for node in res.auth {
             sig.extend_from_slice(&node);
@@ -698,7 +773,7 @@ pub fn spdz_sign_shake_internal(
     let leaf_mask = (1u64 << dims.h_prime) - 1;
     for layer in 0..dims.d {
         let (layer_sig, root) =
-            spdz_xmss_layer_with_ctx(&tree, layer as u32, idx_tree, idx_leaf, &cur_msg, &mut ctx)?;
+            spdz_xmss_layer_with_ctx(&tree, layer as u32, idx_tree, idx_leaf, &cur_msg, ctx)?;
         sig.extend_from_slice(&layer_sig);
         cur_msg = root;
         idx_leaf = (idx_tree & leaf_mask) as u32;
@@ -726,6 +801,35 @@ pub fn spdz_sign_shake(
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<SpdzSignOutput> {
+    spdz_sign_shake_framed(shares, msg, ctx, opt_rand, false)
+}
+
+/// Pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` with the whole signing
+/// computation under SPDZ-authenticated Boolean MPC on the two-party OT
+/// preprocessing path (#739, see [`spdz_sign_shake_internal_ot_two_party`]).
+/// Prepends `[0x00, ctx.len(), ctx]` per FIPS 205 §10.2.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or the roster is not
+/// exactly two parties, or propagates [`spdz_sign_shake_internal_ot_two_party`]
+/// errors.
+pub fn spdz_sign_shake_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    spdz_sign_shake_framed(shares, msg, ctx, opt_rand, true)
+}
+
+fn spdz_sign_shake_framed(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+    ot_two_party: bool,
+) -> Result<SpdzSignOutput> {
     let ctx_len = u8::try_from(ctx.len())
         .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
     let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
@@ -733,7 +837,11 @@ pub fn spdz_sign_shake(
     framed.push(ctx_len);
     framed.extend_from_slice(ctx);
     framed.extend_from_slice(msg);
-    spdz_sign_shake_internal(shares, &framed, opt_rand)
+    if ot_two_party {
+        spdz_sign_shake_internal_ot_two_party(shares, &framed, opt_rand)
+    } else {
+        spdz_sign_shake_internal(shares, &framed, opt_rand)
+    }
 }
 
 /// Derive the public key root `PK.root` from the signing-seed shares inside
@@ -749,6 +857,29 @@ pub fn spdz_sign_shake(
 /// [`Error::MacCheckFailed`] on detected active corruption.
 pub fn spdz_pk_root(shares: &[&PartyShare]) -> Result<Vec<u8>> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
+    spdz_pk_root_with_ctx(&xor_shares, &mut ctx)
+}
+
+/// Two-party OT-preprocessed form of [`spdz_pk_root`] (#739): the same
+/// SPDZ top-XMSS-tree derivation over the streaming two-party OT-backed
+/// [`SpdzContext`] (no trusted preprocessor).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] unless `shares` holds exactly two
+/// participants, and propagates share conversion, authenticated sponge and
+/// OT errors.
+pub fn spdz_pk_root_ot_two_party(shares: &[&PartyShare]) -> Result<Vec<u8>> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
+    spdz_pk_root_with_ctx(&xor_shares, &mut ctx)
+}
+
+fn spdz_pk_root_with_ctx(
+    xor_shares: &crate::mpc_prf::XorSeedShares,
+    ctx: &mut SpdzContext,
+) -> Result<Vec<u8>> {
     let dims = ShakeDims::of(xor_shares.params)?;
     let pk_seed = &xor_shares.verification_key[..dims.n];
     let tree = MpcTreeCtx {
@@ -756,11 +887,25 @@ pub fn spdz_pk_root(shares: &[&PartyShare]) -> Result<Vec<u8>> {
         pk_seed,
         sk_seed_shares: &xor_shares.sk_seed,
     };
-    let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
     let top_layer = u32::try_from(dims.d - 1).expect("layer index fits u32");
     let msg = vec![0u8; dims.n];
-    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, &mut ctx)?;
+    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, ctx)?;
     Ok(root)
+}
+
+/// Refill batch size (in 64-lane triples) of the streaming two-party
+/// OT-backed [`SpdzContext`] used by the SLH-DSA SPDZ layers (#739).
+const OT_CONTEXT_REFILL_TRIPLES: usize = 1024;
+
+/// Streaming two-party OT-backed SPDZ context for a two-party roster; any
+/// other party count is rejected (n > 2 OT preprocessing is #738).
+fn two_party_ot_context(party_count: usize) -> Result<SpdzContext> {
+    if party_count != 2 {
+        return Err(Error::RosterConfig(
+            "two-party OT preprocessing requires exactly two parties",
+        ));
+    }
+    Ok(SpdzContext::from_two_party_ot(OT_CONTEXT_REFILL_TRIPLES)?)
 }
 
 #[cfg(test)]
@@ -826,6 +971,54 @@ mod tests {
             matches!(err, Error::MacCheckFailed { .. }),
             "expected MacCheckFailed, got {err:?}"
         );
+    }
+
+    /// OT two-party path: the same `spdz_prf_sk` + `spdz_f_chain` SPDZ
+    /// circuit on a streaming two-party OT-backed [`SpdzContext`] (#739).
+    /// Two permutations (1200 64-lane triples) are generated from the OT
+    /// stack in refill batches of `OT_CONTEXT_REFILL_TRIPLES`; the opened
+    /// chain endpoint must match the plaintext F chain and the MAC checks
+    /// must pass. This is the exact per-permutation circuit the full
+    /// `spdz_sign_shake_ot_two_party` signing composes 92k times.
+    #[test]
+    #[ignore = "heavy: two OT-preprocessed Keccak permutations (~920k IKNP OTs); run with -- --ignored"]
+    fn spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext() {
+        let (seed, parsed, _) = test_shares(ParameterSet::Shake128f);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = ShakeDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+        let adrs = adrs_wots_prf(3, 42, 7, 11);
+        let hash_adrs = adrs_wots_hash(3, 42, 7, 11, 0);
+        let plain_sk = shake256_pub(&[pk_seed, &adrs, &seed[..dims.n]], dims.n);
+
+        // OT two-party SPDZ context: fresh flow without a preprocessor object.
+        let mut ctx = two_party_ot_context(2).expect("ot two-party ctx");
+        let sk = spdz_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("ot prf_sk");
+        let chain = spdz_f_chain(pk_seed, &hash_adrs, 0, 1, sk, &mut ctx).expect("ot f chain");
+        let out = spdz_open(&chain, &mut ctx).expect("ot open");
+        let expected = crate::mpc_prf::pub_f_chain(pk_seed, &hash_adrs, 0, 1, &plain_sk);
+        assert_eq!(out, expected, "OT-preprocessed chain endpoint");
+        assert_eq!(ctx.triples_consumed(), 2 * TRIPLES_PER_PERMUTATION);
+
+        // Only two-party rosters are accepted on the OT path.
+        let params = ParameterSet::Shake128f;
+        let kp = sig::keygen(params).expect("keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 3, 3).expect("deal");
+        let parsed3: Vec<_> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let three: Vec<&PartyShare> = parsed3.iter().collect();
+        assert!(matches!(
+            spdz_xmss_layer_ot_two_party(&three, 0, 0, 0, &[0u8; 16]),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            spdz_pk_root_ot_two_party(&three),
+            Err(Error::RosterConfig(_))
+        ));
     }
 
     #[test]
@@ -1004,6 +1197,33 @@ mod tests {
         let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
         assert_eq!(out.signature, plain, "SPDZ signature must be bit-identical");
         // 128f: FORS 33*127 + 22 layers (~4,060 each) + PRF_msg (1 perm).
+        assert!(out.permutations() > 90_000, "got {}", out.permutations());
+    }
+
+    /// Full FIPS 205 signature with every SPDZ layer driven from the
+    /// streaming two-party OT stack (#739, no trusted preprocessor).
+    ///
+    /// Offline-heavy: a full `SLH-DSA-SHAKE-128f` signing consumes ≈ 55M
+    /// 64-lane triples (≈ 35B IKNP OTs) — see `SECURITY.md` and
+    /// `docs/DISTRIBUTED-FEASIBILITY.md` for the measured OT throughput and
+    /// the extrapolated cost; the OT wiring itself is covered at bounded
+    /// scale by `spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext`.
+    #[test]
+    #[ignore = "heavy: full SPDZ SLH-DSA signing (≈55M triples via two-party OT); run with --release --ignored"]
+    fn spdz_sign_shake_full_ot_two_party_matches_single_holder() {
+        let params = ParameterSet::Shake128f;
+        let (seed, parsed, vk) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"full OT two-party SPDZ SLH-DSA-SHAKE-128f";
+        let out = spdz_sign_shake_ot_two_party(&subset, msg, &[], None).expect("spdz ot sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(
+            out.signature, plain,
+            "SPDZ OT signature must be bit-identical"
+        );
         assert!(out.permutations() > 90_000, "got {}", out.permutations());
     }
 

@@ -68,7 +68,7 @@ schemes (all twelve FIPS 205 parameter sets).
 | No coalition below T can sign | yes — T−1 shares reveal nothing | yes — T−1 shares reveal nothing |
 | Signatures are standard FIPS 205 (bit-identical) | yes | yes (all 6 SHAKE parameter sets) |
 | No party ever sees `SK.seed` or `SK.prf` during signing | **no** (combiner holds seed) | **yes** (semi-honest online Boolean MPC) |
-| Offline preprocessing / active security | trusted dealer | trusted streaming Beaver preprocessor; `mpc_prf` is semi-honest (no SPDZ MACs), the SPDZ top-XMSS-tree layer `mpc_spdz_prf` aborts on tamper |
+| Offline preprocessing / active security | trusted dealer | trusted streaming Beaver preprocessor; `mpc_prf` is semi-honest (no SPDZ MACs), the SPDZ top-XMSS-tree layer `mpc_spdz_prf` aborts on tamper; the SPDZ layers have a two-party OT-preprocessing path (#739) |
 
 ### Actively secure top-XMSS-tree layer (`mpc_spdz_prf`, #664)
 
@@ -112,13 +112,51 @@ the shared authenticated `Keccak-f[1600]` permutation
   `confium-net-noise` (`confium-it/tests/spdz_keccak_noise_e2e.rs`); the
   tree driver itself currently drives all `n` framework `Session`s
   in-process.
-- **Remaining boundaries.** Preprocessing (MAC key and authenticated
-  triples) is OS-random — the simulator is the trusted preprocessor;
-  `SK.seed` enters through the zero-round `GF(2^8)` Lagrange conversion of
+- **Two-party OT preprocessing (#739).** For a two-party roster, both the
+  in-process SPDZ layer (`mpc_spdz_prf`) and the networked session driver
+  (`xmss_session`) have an OT-preprocessing path with **no trusted
+  preprocessor**: `mpc_spdz_prf::spdz_xmss_layer_ot_two_party`,
+  `spdz_sign_shake_internal_ot_two_party`, `spdz_sign_shake_ot_two_party`,
+  `spdz_pk_root_ot_two_party`, `SessionSponge::new_two_party_ot`,
+  `xmss_session::mpc_xmss_layer_session_spdz_ot_two_party` and
+  `mpc_sign_shake_top_layer_session_spdz_ot_two_party`. They use the
+  streaming `confium_tc::boolean_mpc::ot::TwoPartyOtPreprocessor` /
+  `SpdzContext::from_two_party_ot`: the Boolean MAC key shares are the two
+  parties' OT key shares (`α = Δ0 ⊕ Δ1`), every permutation's 600
+  authenticated 64-lane triples are generated from the OT stack (Chou–
+  Orlandi base OT, IKNP extension with the ALSZ15 malicious-receiver
+  consistency check, COT) in bounded refill batches on demand (and
+  consumed triples are reclaimed), the `SK.seed`/`SK.prf` owned inputs are
+  authenticated through fresh COT authenticated bits plus the owner's
+  public one-time-padded difference, and the public sponge words use each
+  party's own `alpha` share. No plaintext global `alpha` is used on this
+  path. The existing OS-RNG `SpdzContext::generate` /
+  `trusted_preprocessing` / `trusted_triples` entry points remain the
+  `n > 2` path (multi-party OT preprocessing is #738) and the fault-
+  injection test fixtures.
+  Caveats: this is an **in-process simulation** of the two-party OT protocol
+  (both parties' OT views are computed in one process, as everywhere in
+  `boolean_mpc::ot`; the IKNP messages are not yet carried over a network
+  transport in this layer), the OT layer has no external audit, and the OT
+  preprocessing cost is offline-heavy: 600 triples per Keccak permutation
+  means ≈ 2.5M triples (≈ 1.6B IKNP OTs) for a `SLH-DSA-SHAKE-128f` top
+  XMSS tree and ≈ 55M triples (≈ 35B IKNP OTs) for a full 128f signature.
+  Full-signature OT tests are therefore `#[ignore]` heavy; the OT wiring is
+  exercised at bounded scale by the OT two-party SPDZ/session tests
+  (`spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext`,
+  `session_sponge_two_party_ot_prf_and_f_chain_match_plaintext`) over the
+  same per-permutation circuits; measured throughput and extrapolated costs
+  are recorded in `docs/DISTRIBUTED-FEASIBILITY.md`.
+- **Remaining boundaries.** Default preprocessing (MAC key and
+  authenticated triples) is OS-random — the simulator is the trusted
+  preprocessor — except on the two-party OT paths above; `SK.seed` enters
+  through the zero-round `GF(2^8)` Lagrange conversion of
   the Dealer shares; a failed MAC check identifies a single corrupt MAC
   share for `n >= 3` (`Error::MacCheckFailed { parties }`, degree-1
   Shamir/RS MAC sharing) and aborts with an empty party list otherwise;
-  SHA2 parameter sets are not covered; the distributed layers' constant-time
+  multi-party OT preprocessing (#738), a networked transport for the OT
+  rounds, SHA2 parameter sets, and distributed keygen remain open; the
+  distributed layers' constant-time
   posture is in the next section.
 
 ### The one-time-leak consideration
@@ -147,9 +185,11 @@ the same trust point the ML-KEM control-grade construction
   prototype; the SPDZ-authenticated top-XMSS-tree layer (`mpc_spdz_prf`,
   #664) adds active security for one XMSS tree, and `xmss_session` runs
   that top tree over the framework session layer as chained
-  `SPDZ-KECCAK-MPC` sessions. SHA2 parameter sets, OT-based distributed
-  preprocessing, active security for the remaining layers, distributed
-  keygen, and performance remain open. The construction required for a first
+  `SPDZ-KECCAK-MPC` sessions. SHA2 parameter sets, multi-party OT-based
+  distributed preprocessing (#738), active security for the remaining
+  layers, distributed
+  keygen, and performance remain open (two-party OT preprocessing for the
+  SPDZ layers landed in #739). The construction required for a first
   network-distributed layer and a measured cost estimate are in
   [`docs/DISTRIBUTED-FEASIBILITY.md`](docs/DISTRIBUTED-FEASIBILITY.md).
 

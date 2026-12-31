@@ -956,6 +956,9 @@ enum TopLayerEngine {
     /// Networked `SPDZ-KECCAK-MPC` sessions over the framework round engine
     /// ([`crate::xmss_session`]).
     SessionSpdz,
+    /// Networked `SPDZ-KECCAK-MPC` sessions whose preprocessing is the
+    /// streaming two-party OT stack ([`crate::xmss_session::SessionSponge::new_two_party_ot`], #739).
+    SessionSpdzOtTwoParty,
 }
 
 /// Same as [`mpc_sign_shake_internal`], but the **top XMSS tree** (the last
@@ -993,6 +996,17 @@ pub(crate) fn mpc_sign_shake_internal_top_session_spdz(
     opt_rand: Option<&[u8]>,
 ) -> Result<(Vec<u8>, usize)> {
     mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SessionSpdz)
+}
+
+/// Same as [`mpc_sign_shake_internal_top_session_spdz`], but the top XMSS
+/// tree's `SPDZ-KECCAK-MPC` sessions draw their preprocessing from the
+/// streaming two-party OT stack (#739, no trusted preprocessor).
+pub(crate) fn mpc_sign_shake_internal_top_session_spdz_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<(Vec<u8>, usize)> {
+    mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SessionSpdzOtTwoParty)
 }
 
 fn mpc_sign_shake_internal_impl(
@@ -1079,9 +1093,12 @@ fn mpc_sign_shake_internal_impl(
                         &mut spdz_ctx,
                     )?
                 }
-                TopLayerEngine::SessionSpdz => {
-                    let mut sponge =
-                        crate::xmss_session::SessionSponge::new(xor_shares.sk_seed.len())?;
+                TopLayerEngine::SessionSpdz | TopLayerEngine::SessionSpdzOtTwoParty => {
+                    let mut sponge = if top_layer == TopLayerEngine::SessionSpdzOtTwoParty {
+                        crate::xmss_session::SessionSponge::new_two_party_ot()?
+                    } else {
+                        crate::xmss_session::SessionSponge::new(xor_shares.sk_seed.len())?
+                    };
                     let out = crate::xmss_session::session_xmss_layer(
                         &tree_ctx,
                         layer as u32,

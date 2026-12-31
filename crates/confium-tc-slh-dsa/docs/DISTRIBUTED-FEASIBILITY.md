@@ -94,20 +94,55 @@ layer described below for the SHAKE parameter sets:
   session budget never accumulates across the tree's ≈ 4.2k sequential
   permutations.
 
-Still open: OT-based distributed preprocessing (replacing the OS-RNG
-trusted preprocessor — the shared `confium_tc_core::boolean_mpc::ot`
-stack now provides Chou–Orlandi base OT, IKNP extension (with the ALSZ15
-malicious-receiver consistency check, minimum κ extended OTs), COT/ROT,
-two-party semi-honest triple/daBit generation and OT-generated
-authenticated 64-lane triples and authenticated daBits for `SpdzContext` /
-`ZqContext` (`from_preprocessed_two_party`), with IKNP exercised over
-`confium-net-noise`; n > 2 authenticated preprocessing remains, and it is
-not yet wired into the SLH-DSA SPDZ signing), a single-session tree (the
-framework's `Session` round counter is a `u8`, i.e. at most 255 rounds
-per session; the networked driver instead chains per-permutation
-sessions), running the chained tree sessions over real network transports
-per session (the scheme itself is exercised over `confium-net-noise`),
-SHA2 parameter sets, and distributed keygen.
+Still open: n > 2 authenticated preprocessing (#738), a networked
+transport for the OT rounds, a single-session tree (the framework's
+`Session` round counter is a `u8`, i.e. at most 255 rounds per session;
+the networked driver instead chains per-permutation sessions), running the
+chained tree sessions over real network transports per session (the scheme
+itself is exercised over `confium-net-noise`), SHA2 parameter sets, and
+distributed keygen.
+**Two-party OT preprocessing (#739) — wired.** The shared
+`confium_tc_core::boolean_mpc::ot` stack (Chou–Orlandi base OT, IKNP
+extension with the ALSZ15 malicious-receiver consistency check, minimum κ
+extended OTs, COT/ROT, OT-generated authenticated 64-lane triples and
+both-domain daBits) now drives the SLH-DSA SPDZ layers for a two-party
+roster with no trusted preprocessor:
+`mpc_spdz_prf::spdz_xmss_layer_ot_two_party`,
+`spdz_sign_shake_internal_ot_two_party`, `spdz_sign_shake_ot_two_party`,
+`spdz_pk_root_ot_two_party`, `xmss_session::SessionSponge::new_two_party_ot`,
+`mpc_xmss_layer_session_spdz_ot_two_party` and
+`mpc_sign_shake_top_layer_session_spdz_ot_two_party`. They consume the
+streaming `ot::TwoPartyOtPreprocessor` / `SpdzContext::from_two_party_ot`:
+MAC key shares are the two parties' OT key shares (`α = Δ0 ⊕ Δ1`), each
+permutation's 600 authenticated triples are drawn from OT in bounded
+batches on demand (consumed triples reclaimed), owned `SK.seed`/`SK.prf`
+inputs are authenticated through COT authenticated bits plus the owner's
+public one-time-padded difference, and public sponge words use each
+party's own `alpha` share. The OS-RNG `SpdzContext::generate` /
+`trusted_preprocessing` / `trusted_triples` entry points remain the
+`n > 2` path and the tamper-injection fixtures.
+**Cost.** 600 authenticated 64-lane triples per Keccak permutation is
+≈ 38.4k bit-ANDs ≈ 460k IKNP OTs per permutation: a `SLH-DSA-SHAKE-128f`
+top XMSS tree (≈ 4.2k permutations) needs ≈ 2.5M triples ≈ 1.6B OTs and a
+full 128f signature (≈ 92k permutations) ≈ 55M triples ≈ 35B OTs, so full
+OT-preprocessed signatures are offline-heavy `#[ignore]` tests
+(`spdz_sign_shake_full_ot_two_party_matches_single_holder`,
+`mpc_sign_shake_top_layer_session_spdz_ot_two_party_verifies`). The OT
+wiring is covered at bounded scale over the same per-permutation circuits
+by the `#[ignore]` heavy tests
+`spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext` and
+`session_sponge_two_party_ot_prf_and_f_chain_match_plaintext` in the
+`confium-tc-slh-dsa` unit tests. Measured: those two tests passed in
+**82.60 s** and **263.15 s** on a shared 10-core host at load average
+≈ 230–350 (dev test profile, opt-level 3 for `confium-tc-core` /
+`confium-tc`), covering 2 and 3 OT-preprocessed Keccak permutations
+(≈ 0.9M / ≈ 1.4M IKNP OTs). The full-signature `#[ignore]` tests
+(`spdz_sign_shake_full_ot_two_party_matches_single_holder`,
+`mpc_sign_shake_top_layer_session_spdz_ot_two_party_verifies`) were not
+run: at that throughput the 128f full signature (≈ 55M triples ≈ 35B
+OTs) and the top XMSS tree (≈ 2.5M triples ≈ 1.6B OTs) are offline-heavy
+beyond a practical test run.
+
 `mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from the seed shares
 under the SPDZ top-XMSS-tree layer (MPC keygen derivation); cheater
 identification on abort is available for `n >= 3` (degree-1 Shamir/RS MAC
@@ -119,7 +154,10 @@ sharing; `MacCheckFailed { parties }`).
    Beaver source (`StreamingBeaverSource`) with distributed triple
    generation (OT-based MASCOT/SPDZ-style preprocessing) over
    Noise_XX-encrypted channels. This removes the single trusted
-   preprocessor.
+   preprocessor. The two-party OT path (#739) does this for the SPDZ
+   layers' two-party roster (`SpdzContext::from_two_party_ot`,
+   `SessionSponge::new_two_party_ot`); the semi-honest
+   `StreamingBeaverSource`, n > 2 rosters and OT-round transport remain.
 2. **Active security.** Upgrade XOR-additive shares to SPDZ-authenticated
    shares with `GF(2^64)` MACs and a Fiat-Shamir batch check, mirroring
    `confium_tc_ml_kem::mpc_spdz` (already shipped for ML-KEM). That gives
@@ -170,8 +208,11 @@ batched AND-gate openings per Keccak round.
   `n >= 3` via the degree-1 Shamir/RS MAC sharing.
 - **Offline:** distributed OT-based Beaver AND triples for the top XMSS
   tree's Keccak calls (`~8 × 525` F-hashes plus tree hashing), consumed
-  streaming. — the current simulator seeds the triples from the OS RNG
-  (trusted preprocessor); OT-based generation remains open.
+  streaming. — the default simulator seeds the triples from the OS RNG
+  (trusted preprocessor); the two-party OT path (#739,
+  `SessionSponge::new_two_party_ot` / `SpdzContext::from_two_party_ot`)
+  generates them from OT in bounded batches on demand. Multi-party OT
+  preprocessing (#738) and a transport for the OT rounds remain open.
 - **Online:** one AND-sharing round per Keccak round; each AND gate opens one
   bit; batch MAC check per permutation; abort with identifiable
   corruptor when a MAC check fails. — implemented in-process by

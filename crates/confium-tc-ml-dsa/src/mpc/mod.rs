@@ -24,6 +24,11 @@
 //! - `signer` — the full-MPC signing driver.
 //! - `dkg` — full-MPC key derivation: `t = A·s1 + s2` in the MPC layer,
 //!   `Power2Round` circuit, `t1` opened and `t0` shares via authenticated B2A.
+//! - `network` — the same circuits as the round-by-round `Full-MPC-ML-DSA-*`
+//!   framework session schemes; two-party rosters take their per-attempt
+//!   preprocessing from the two-party OT stack
+//!   ([`network::preprocess_attempt_ot_two_party`], #739) instead of the
+//!   trusted dealer.
 //!
 //! [`sign`] (semi-honest) and [`sign_authenticated`] (active security with
 //! abort) are the entry points; the trust model, the cost model and the
@@ -42,6 +47,7 @@ mod signer;
 pub use dkg::{FullMpcKeyDerivation, derive_t_from_s1_s2, keys_from_dealerless_dkg};
 pub use network::{
     FullMpcMlDsa44, FullMpcMlDsa65, FullMpcMlDsa87, SCHEME_NAME_44, SCHEME_NAME_65, SCHEME_NAME_87,
-    STATUS_ACCEPTED, STATUS_REJECTED, preprocess_attempt, sign_networked,
+    STATUS_ACCEPTED, STATUS_REJECTED, preprocess_attempt, preprocess_attempt_ot_two_party,
+    sign_networked,
 };
 pub use signer::{MpcKeyShare, MpcSignature, sign, sign_authenticated};
