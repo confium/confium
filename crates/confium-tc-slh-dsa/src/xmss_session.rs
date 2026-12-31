@@ -59,7 +59,8 @@
 //! See `docs/DISTRIBUTED-FEASIBILITY.md` and `SECURITY.md`.
 
 use confium_tc::boolean_mpc::ot::{
-    AuthKey, authenticate_owned_lanes_two_party_with_key, lane_triples_two_party_with_key,
+    AuthKey, authenticate_owned_lanes_two_party_with_key, lane_triples_two_party_parallel_with_key,
+    lane_triples_two_party_with_key,
 };
 use confium_tc::boolean_mpc::sha2::sha256_midstate;
 use confium_tc::boolean_mpc::spdz::{
@@ -195,7 +196,42 @@ fn ot_error(err: confium_tc::boolean_mpc::ot_error::OtError) -> Error {
         confium_tc::boolean_mpc::ot_error::OtError::InvalidMessage(msg) => {
             Error::MalformedShare(msg)
         }
+        confium_tc::boolean_mpc::ot_error::OtError::Transport(_) => {
+            Error::MalformedMessage("OT round transport failed")
+        }
     }
+}
+
+/// Maximum number of worker chunks for one parallel streaming OT triple
+/// refill of the session sponge.
+const OT_REFILL_MAX_WORKERS: usize = 8;
+
+/// Minimum triples per worker chunk: the refill is split into at most
+/// `words / OT_REFILL_MIN_CHUNK_WORDS` chunks so the per-chunk fixed
+/// base-OT cost stays amortised.
+const OT_REFILL_MIN_CHUNK_WORDS: usize = 256;
+
+/// Generate `words` 64-lane authenticated triples under `key` for the session
+/// sponge's streaming pool: refills of at least two 256-word chunks are split
+/// into independent chunks generated concurrently
+/// (`lane_triples_two_party_parallel_with_key`); smaller ones use one
+/// sequential IKNP exchange.
+fn ot_triple_batch(words: usize, key: &AuthKey) -> Result<[Vec<AuthLaneBeaverShare>; 2]> {
+    let workers = if words >= 2 * OT_REFILL_MIN_CHUNK_WORDS {
+        std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1)
+            .min(OT_REFILL_MAX_WORKERS)
+            .min(words / OT_REFILL_MIN_CHUNK_WORDS)
+    } else {
+        1
+    };
+    let generated = if workers > 1 {
+        lane_triples_two_party_parallel_with_key(words, words.div_ceil(workers), workers, key)
+    } else {
+        lane_triples_two_party_with_key(words, key)
+    };
+    generated.map_err(ot_error)
 }
 
 /// Streaming two-party OT triple pool for a [`SessionSponge`]: triples are
@@ -228,7 +264,7 @@ impl OtTriplePool {
                 self.cursor = 0;
             }
             let want = count.max(OT_PERMUTATION_TRIPLE_BATCH);
-            let more = lane_triples_two_party_with_key(want, &self.key).map_err(ot_error)?;
+            let more = ot_triple_batch(want, &self.key)?;
             for (party, batch) in self.triples.iter_mut().zip(more) {
                 party.extend(batch);
             }
@@ -1655,6 +1691,7 @@ mod tests {
     #[test]
     #[ignore = "heavy: three OT-preprocessed SPDZ-KECCAK-MPC permutation sessions (~1.4M IKNP OTs); run with -- --ignored"]
     fn session_sponge_two_party_ot_prf_and_f_chain_match_plaintext() {
+        let started = std::time::Instant::now();
         let params = ParameterSet::Shake128f;
         let (seed, parsed, _) = test_shares(params, 2, 3);
         let subset = [&parsed[0], &parsed[2]];
@@ -1693,6 +1730,11 @@ mod tests {
         // 1 (opened PRF) + 1 (hidden PRF) + 1 (F chain) permutations.
         assert_eq!(sponge.permutations(), 3);
         assert_eq!(sponge.triples_consumed(), 3 * KECCAK_TRIPLES);
+        eprintln!(
+            "session_sponge_two_party_ot_prf_and_f_chain: 3 OT-preprocessed permutations \
+             (1800 consumed triples, 2048 generated) in {:.2} s",
+            started.elapsed().as_secs_f64()
+        );
     }
 
     /// SHA2 session layer (#767): the top XMSS layer of `SLH-DSA-SHA2-128f`

@@ -179,19 +179,38 @@ sets.
   injection test fixtures. The #739 OT two-party variants cover the six
   `SLH-DSA-SHAKE-*` sets (the SHA2 sets use the OS-RNG trusted
   preprocessor path above).
-  Caveats: this is an **in-process simulation** of the two-party OT protocol
-  (both parties' OT views are computed in one process, as everywhere in
-  `boolean_mpc::ot`; the IKNP messages are not yet carried over a network
-  transport in this layer), the OT layer has no external audit, and the OT
-  preprocessing cost is offline-heavy: 600 triples per Keccak permutation
-  means ≈ 2.5M triples (≈ 1.6B IKNP OTs) for a `SLH-DSA-SHAKE-128f` top
-  XMSS tree and ≈ 55M triples (≈ 35B IKNP OTs) for a full 128f signature.
-  Full-signature OT tests are therefore `#[ignore]` heavy; the OT wiring is
-  exercised at bounded scale by the OT two-party SPDZ/session tests
+  Caveats: the streaming SLH-DSA consumers above are an **in-process
+  simulation** of the two-party OT protocol (both parties' OT views are
+  computed in one process, as everywhere in `boolean_mpc::ot`), the OT
+  layer has no external audit, and the OT preprocessing cost is
+  offline-heavy: 600 triples per Keccak permutation means ≈ 2.5M triples
+  (≈ 1.9B IKNP OTs) for a `SLH-DSA-SHAKE-128f` top XMSS tree and ≈ 55M
+  triples (≈ 42B IKNP OTs) for a full 128f signature. Full-signature OT
+  tests are therefore `#[ignore]` heavy; the OT wiring is exercised at
+  bounded scale by the OT two-party SPDZ/session tests
   (`spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext`,
   `session_sponge_two_party_ot_prf_and_f_chain_match_plaintext`) over the
-  same per-permutation circuits; measured throughput and extrapolated costs
-  are recorded in `docs/DISTRIBUTED-FEASIBILITY.md`.
+  same per-permutation circuits; measured throughput and extrapolated
+  costs are recorded in `docs/DISTRIBUTED-FEASIBILITY.md`.
+- **Transport-driven OT rounds (#766).**
+  `confium_tc::boolean_mpc::ot_transport` exposes the two-party OT
+  preprocessing exchange as a per-party state machine (`TwoPartyOtParty`)
+  whose only communication is serializable round messages
+  (`TwoPartyOtMessage`: the four IKNP/base-OT rounds `IkmpMsg1`..
+  `IkmpMsg4` plus the public value-share opening of OT-authenticated
+  inputs) over any `OtRoundChannel`. Each party holds only its own
+  Boolean/`Z_q` MAC key shares (`Δ_p`) — never the global `α`/`α_q` or the
+  peer's key share — and derives its degree-1 alpha share locally. The
+  `confium-it` loopback `noise://` e2e test
+  (`ot_preprocessing_noise_e2e.rs`) drives triples, daBits and both
+  owners' Boolean/`Z_q` inputs between two parties over
+  `confium-net-noise` and verifies the MAC invariants; its ignored heavy
+  variant generates one permutation's 600 triples and the 25 state lanes
+  over Noise and runs a `SPDZ-KECCAK-MPC` session over the same
+  connection. The streaming `SpdzContext::from_two_party_ot*` /
+  `SessionSponge::new_two_party_ot` consumers still evaluate both
+  parties' OT views in one process; the transport protocol is the
+  per-party seam they can be driven over.
 - **Remaining boundaries.** Default preprocessing (MAC key and
   authenticated triples) is OS-random — the simulator is the trusted
   preprocessor — except on the two-party OT paths above; `SK.seed` enters
@@ -199,9 +218,10 @@ sets.
   the Dealer shares; a failed MAC check identifies a single corrupt MAC
   share for `n >= 3` (`Error::MacCheckFailed { parties }`, degree-1
   Shamir/RS MAC sharing) and aborts with an empty party list otherwise;
-  multi-party OT preprocessing (#738), a networked transport for the OT
-  rounds, the SHA2 sets on the two-party OT session path (the
-  trusted-preprocessor `SPDZ-SHA2-MPC` session path covers them), and
+  multi-party OT preprocessing (#738), wiring the per-party
+  transport-driven OT protocol (`boolean_mpc::ot_transport`, #766) into
+  the streaming consumers, the SHA2 sets on the two-party OT session path
+  (the trusted-preprocessor `SPDZ-SHA2-MPC` session path covers them), and
   distributed keygen remain open; the distributed layers' constant-time
   posture is in the next section.
 ### The one-time-leak consideration
@@ -235,7 +255,8 @@ the same trust point the ML-KEM control-grade construction
   all twelve sets (`dkg_dealerless::mpc_pk_root_from_joint`). Multi-party
   OT-based distributed preprocessing (#738), active security for the
   remaining layers, networked SHA2 sessions, and performance remain open
-  (two-party OT preprocessing for the SPDZ layers landed in #739). The
+  (two-party OT preprocessing for the SPDZ layers landed in #739, and its
+  per-party round protocol over `confium-net-noise` in #766). The
   construction required for a first network-distributed layer and a
   measured cost estimate are in
   [`docs/DISTRIBUTED-FEASIBILITY.md`](docs/DISTRIBUTED-FEASIBILITY.md).
@@ -462,6 +483,13 @@ availability).
   `VerifyingKey`; fewer than T shares cannot sign; tampered shares,
   duplicated share indices, mixed ceremonies, wrong parameter sets, and
   wrong-size messages are rejected with distinct error codes.
+- **Transport-driven OT preprocessing (#766).**
+  `confium-it/tests/ot_preprocessing_noise_e2e.rs` runs two
+  `TwoPartyOtParty` state machines over a loopback `noise://` connection
+  and validates the transported triples, daBits and owned-input MAC
+  invariants, and (ignored heavy) a `SPDZ-KECCAK-MPC` session whose 600
+  triples and 25 state lanes are generated over the same Noise connection
+  against plain `keccak::f1600`.
 - Share-blob format, tags, and per-set lengths for **all twelve** sets
   are exercised in the dealer unit tests without any FIPS 205
   computation.

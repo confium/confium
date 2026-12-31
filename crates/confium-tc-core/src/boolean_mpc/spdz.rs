@@ -427,6 +427,42 @@ fn share_auth_lane(
 /// outgrows the context's initial allocation.
 const REFILL_AUTH_TRIPLES: usize = 4096;
 
+/// Minimum chunk size (64-lane triples) per parallel worker of a streaming
+/// OT triple refill: refills are split into at most `want / 256` chunks so
+/// the per-chunk fixed base-OT cost stays amortised, and refills smaller
+/// than 512 triples run one sequential IKNP exchange.
+const OT_PARALLEL_REFILL_MIN_WORDS: usize = 256;
+
+/// Maximum worker chunks for one parallel streaming OT triple refill.
+const OT_PARALLEL_REFILL_MAX_WORKERS: usize = 8;
+
+/// Generate `want` 64-lane authenticated Boolean triples under `key` for the
+/// streaming OT-backed context: refills of at least 512 triples are split
+/// into independent chunks of at least 256 triples generated concurrently
+/// (`ot::lane_triples_two_party_parallel_with_key`), smaller refills use one
+/// sequential IKNP exchange.
+fn ot_refill_triples(
+    want: usize,
+    key: &super::ot::AuthKey,
+) -> Result<[Vec<AuthLaneBeaverShare>; 2], BooleanMpcError> {
+    let workers = if want >= 2 * OT_PARALLEL_REFILL_MIN_WORDS {
+        std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1)
+            .min(OT_PARALLEL_REFILL_MAX_WORKERS)
+            .min(want / OT_PARALLEL_REFILL_MIN_WORDS)
+    } else {
+        1
+    };
+    let generated = if workers > 1 {
+        let chunk = want.div_ceil(workers);
+        super::ot::lane_triples_two_party_parallel_with_key(want, chunk, workers, key)
+    } else {
+        super::ot::lane_triples_two_party_with_key(want, key)
+    };
+    generated.map_err(|e| BooleanMpcError::Ot(e.to_string()))
+}
+
 /// Output of the trusted-preprocessor generator ([`trusted_preprocessing`]):
 /// the plaintext global MAC key `alpha`, its degree-1 per-party shares and
 /// per-party authenticated lane Beaver triples.
@@ -794,8 +830,7 @@ impl SpdzContext {
             }
             TripleSource::TwoPartyOt { key, batch_words } => {
                 let want = (count - have).max(batch_words);
-                let more = super::ot::lane_triples_two_party_with_key(want, &key)
-                    .map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+                let more = ot_refill_triples(want, &key)?;
                 for (party, triples) in self.triples.iter_mut().zip(more) {
                     party.extend(triples);
                 }

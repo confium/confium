@@ -9,6 +9,9 @@ pub enum OtError {
     /// A wire message was malformed or out of range.
     #[error("invalid OT message: {0}")]
     InvalidMessage(&'static str),
+    /// The round-message transport failed (send/recv I/O error).
+    #[error("OT transport failed: {0}")]
+    Transport(String),
 }
 
 /// Result alias for the OT preprocessing primitives.

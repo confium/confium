@@ -58,6 +58,15 @@
 //!    use fresh OT daBits plus the public difference
 //!    ([`authenticate_owned_zq_two_party_with_key`]); neither needs a
 //!    plaintext global `alpha`.
+//! 8. **Transport-driven protocol** (#766) — [`super::ot_transport`] exposes
+//!    the two-party OT preprocessing exchange as per-party state machines
+//!    ([`super::ot_transport::TwoPartyOtParty`]) whose only communication is
+//!    serializable [`super::ot_transport::TwoPartyOtMessage`] rounds (the
+//!    IKNP/base-OT [`IkmpMsg1`], [`IkmpMsg2`], [`IkmpMsg3`] and [`IkmpMsg4`]
+//!    payloads plus the public value-share opening of OT-authenticated
+//!    inputs), so two parties can run triples, daBits and owned-input
+//!    authentication over a real transport (e.g. `confium-net-noise`). The
+//!    in-process helpers above remain the combined-view convenience API.
 //!
 //! The IKNP extension carries the ALSZ15 malicious-receiver consistency
 //! check: after sending the `u` columns the receiver also sends, for every
@@ -1695,6 +1704,65 @@ pub fn lane_triples_two_party_with_key(
     Ok(pack_lane_triples(triple_words, &t0, &t1))
 }
 
+/// Parallel form of [`lane_triples_two_party_with_key`] (#766): the request
+/// is split into independent chunks of at most `chunk_words` 64-lane
+/// triples, each an independent IKNP exchange under the same key shares,
+/// generated concurrently by up to `threads` workers and concatenated in
+/// order. Concurrent transient OT buffers stay bounded to
+/// `threads × chunk_words` triples.
+///
+/// # Errors
+///
+/// Propagates [`OtError`] from the OT rounds.
+pub fn lane_triples_two_party_parallel_with_key(
+    triple_words: usize,
+    chunk_words: usize,
+    threads: usize,
+    key: &AuthKey,
+) -> Result<[Vec<AuthLaneBeaverShare>; 2]> {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    if triple_words == 0 {
+        return Ok([Vec::new(), Vec::new()]);
+    }
+    let chunk_words = chunk_words.max(1);
+    let n_chunks = triple_words.div_ceil(chunk_words);
+    let threads = threads.max(1).min(n_chunks);
+    let key = *key;
+    let next = AtomicUsize::new(0);
+    let results: ParallelTripleResults = Mutex::new((0..n_chunks).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    if idx >= n_chunks {
+                        break;
+                    }
+                    let start = idx * chunk_words;
+                    let len = chunk_words.min(triple_words - start);
+                    let res = lane_triples_two_party_with_key(len, &key);
+                    let mut guard = results.lock().expect("OT result lock poisoned");
+                    if let Some(slot) = guard.get_mut(idx) {
+                        *slot = Some(res);
+                    }
+                }
+            });
+        }
+    });
+    let mut out: [Vec<AuthLaneBeaverShare>; 2] = [
+        Vec::with_capacity(triple_words),
+        Vec::with_capacity(triple_words),
+    ];
+    for slot in results.into_inner().expect("OT result lock poisoned") {
+        let batch = slot.ok_or(OtError::InvalidMessage("OT worker produced no result"))??;
+        for (party, extra) in out.iter_mut().zip(batch) {
+            party.extend(extra);
+        }
+    }
+    Ok(out)
+}
+
 /// Complete two-party OT-preprocessing bundle under one shared pair of MAC
 /// keys: authenticated 64-lane Boolean Beaver triples, authenticated daBits
 /// in both MAC domains, and the degree-1 alpha shares for
@@ -1920,47 +1988,12 @@ impl TwoPartyOtPreprocessor {
         chunk_words: usize,
         threads: usize,
     ) -> Result<[Vec<AuthLaneBeaverShare>; 2]> {
-        use std::sync::Mutex;
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        if triple_words == 0 {
-            return Ok([Vec::new(), Vec::new()]);
-        }
-        let chunk_words = chunk_words.max(1);
-        let n_chunks = triple_words.div_ceil(chunk_words);
-        let threads = threads.max(1).min(n_chunks);
-        let key = self.key.boolean;
-        let next = AtomicUsize::new(0);
-        let results: ParallelTripleResults = Mutex::new((0..n_chunks).map(|_| None).collect());
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                scope.spawn(|| {
-                    loop {
-                        let idx = next.fetch_add(1, Ordering::Relaxed);
-                        if idx >= n_chunks {
-                            break;
-                        }
-                        let start = idx * chunk_words;
-                        let len = chunk_words.min(triple_words - start);
-                        let res = lane_triples_two_party_with_key(len, &key);
-                        let mut guard = results.lock().expect("OT result lock poisoned");
-                        if let Some(slot) = guard.get_mut(idx) {
-                            *slot = Some(res);
-                        }
-                    }
-                });
-            }
-        });
-        let mut out: [Vec<AuthLaneBeaverShare>; 2] = [
-            Vec::with_capacity(triple_words),
-            Vec::with_capacity(triple_words),
-        ];
-        for slot in results.into_inner().expect("OT result lock poisoned") {
-            let batch = slot.ok_or(OtError::InvalidMessage("OT worker produced no result"))??;
-            for (party, extra) in out.iter_mut().zip(batch) {
-                party.extend(extra);
-            }
-        }
-        Ok(out)
+        lane_triples_two_party_parallel_with_key(
+            triple_words,
+            chunk_words,
+            threads,
+            &self.key.boolean,
+        )
     }
 
     /// Generate `count` authenticated daBits (Boolean and `Z_q` domains)
