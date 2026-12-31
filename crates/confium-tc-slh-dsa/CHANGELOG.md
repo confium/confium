@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Derive dealer-less DKG PK.root under SPDZ MPC by @[object]
+
+### Other
+
+- Constant-time audit of the SLH-DSA distributed MPC layers by @[object]
+
+### Added
+
 - Networked top-XMSS-tree signing over SPDZ-KECCAK-MPC sessions by @[object]
 
 ### Added
