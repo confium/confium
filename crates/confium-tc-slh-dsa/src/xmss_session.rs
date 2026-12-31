@@ -64,10 +64,11 @@ use zeroize::Zeroize;
 use crate::dealer::PartyShare;
 use crate::error::{Error, Result};
 use crate::mpc_prf::{
-    MpcTreeCtx, ShakeDims, adrs_hash_tree, adrs_wots_hash, adrs_wots_pk, adrs_wots_prf,
-    pub_f_chain, shake256_pub, shamir_to_xor_seed_shares, wots_digits,
+    MpcTreeCtx, SlhDims, adrs_hash_tree, adrs_wots_hash, adrs_wots_pk, adrs_wots_prf, pub_f_chain,
+    pub_h, shamir_to_xor_seed_shares, wots_digits,
 };
 use crate::mpc_spdz_prf::{AuthBytes, SpdzSignOutput, SpdzXmssLayerOutput};
+use crate::params::HashSuite;
 
 /// SHAKE256 rate in bytes (capacity 32 bytes).
 const SHAKE256_RATE: usize = 136;
@@ -647,6 +648,11 @@ pub(crate) fn session_xmss_layer(
     sponge: &mut SessionSponge,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let dims = tree.dims;
+    if dims.suite != HashSuite::Shake {
+        return Err(Error::RosterConfig(
+            "the SPDZ-KECCAK-MPC session layer supports the six SLH-DSA-SHAKE-* parameter sets",
+        ));
+    }
     let pk_seed = tree.pk_seed;
     let leaf_count = 1u32 << dims.h_prime;
     let digits = wots_digits(msg_n);
@@ -670,7 +676,7 @@ pub(crate) fn session_xmss_layer(
                         .opened
                         .ok_or(Error::Internal("F-chain endpoint opening missing"))?
                 };
-                let pk_elem = pub_f_chain(pk_seed, &hash_adrs, d, 15 - d, &sig_elem);
+                let pk_elem = pub_f_chain(dims.suite, pk_seed, &hash_adrs, d, 15 - d, &sig_elem);
                 wots_sig.extend_from_slice(&sig_elem);
                 pk_inputs.extend_from_slice(&pk_elem);
             }
@@ -689,7 +695,7 @@ pub(crate) fn session_xmss_layer(
             }
         }
         let pk_adrs = adrs_wots_pk(layer, idx_tree, leaf);
-        level.push(shake256_pub(&[pk_seed, &pk_adrs, &pk_inputs], dims.n));
+        level.push(pub_h(dims.suite, pk_seed, &pk_adrs, &[&pk_inputs]));
     }
 
     let mut sig_out = wots_sig;
@@ -700,7 +706,7 @@ pub(crate) fn session_xmss_layer(
         let h_u32 = (height + 1) as u32;
         for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let adrs = adrs_hash_tree(layer, idx_tree, h_u32, pair_idx as u32);
-            next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
+            next.push(pub_h(dims.suite, pk_seed, &adrs, &[&pair[0], &pair[1]]));
         }
         level = next;
         cur >>= 1;
@@ -731,7 +737,12 @@ pub fn mpc_xmss_layer_session_spdz(
     msg_n: &[u8],
 ) -> Result<SpdzXmssLayerOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
-    let dims = ShakeDims::of(xor_shares.params)?;
+    let dims = SlhDims::of(xor_shares.params)?;
+    if dims.suite != HashSuite::Shake {
+        return Err(Error::RosterConfig(
+            "the SPDZ-KECCAK-MPC session layer supports the six SLH-DSA-SHAKE-* parameter sets",
+        ));
+    }
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
     }
@@ -780,7 +791,7 @@ pub fn mpc_xmss_layer_session_spdz_ot_two_party(
             "two-party OT preprocessing requires exactly two parties",
         ));
     }
-    let dims = ShakeDims::of(xor_shares.params)?;
+    let dims = SlhDims::of(xor_shares.params)?;
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
     }
@@ -883,6 +894,7 @@ fn mpc_sign_shake_top_layer_session_spdz_framed(
 mod tests {
     use super::*;
     use crate::dealer::{dealer_share, parse_share};
+    use crate::mpc_prf::pub_f;
     use crate::params::ParameterSet;
     use crate::sig;
     use confium_tc::boolean_mpc::spdz::share_lanes_trusted;
@@ -917,13 +929,13 @@ mod tests {
             let n_parties = threshold as usize;
             let subset: Vec<&PartyShare> = parsed.iter().take(n_parties).collect();
             let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-            let dims = ShakeDims::of(xor.params).expect("dims");
+            let dims = SlhDims::of(xor.params).expect("dims");
             let n = dims.n;
             let pk_seed = &xor.verification_key[..n];
             let plain_sk_seed = &seed[..n];
             let adrs = adrs_wots_prf(2, 5, 1, 7);
             let hash_adrs = adrs_wots_hash(2, 5, 1, 7, 0);
-            let plain_sk = shake256_pub(&[pk_seed, &adrs, plain_sk_seed], n);
+            let plain_sk = pub_f(HashSuite::Shake, pk_seed, &adrs, plain_sk_seed);
 
             let mut sponge = SessionSponge::new(n_parties).expect("sponge");
             assert_eq!(sponge.party_count(), n_parties);
@@ -946,7 +958,7 @@ mod tests {
             let chain = sponge
                 .f_chain(pk_seed, &hash_adrs, 0, 4, sk.shared, true)
                 .expect("session f_chain");
-            let expected = pub_f_chain(pk_seed, &hash_adrs, 0, 4, &plain_sk);
+            let expected = pub_f_chain(HashSuite::Shake, pk_seed, &hash_adrs, 0, 4, &plain_sk);
             assert_eq!(
                 chain.opened.as_deref(),
                 Some(expected.as_slice()),
@@ -1102,13 +1114,13 @@ mod tests {
         let (seed, parsed, _) = test_shares(params, 2, 3);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let n = dims.n;
         let pk_seed = &xor.verification_key[..n];
         let plain_sk_seed = &seed[..n];
         let adrs = adrs_wots_prf(2, 5, 1, 7);
         let hash_adrs = adrs_wots_hash(2, 5, 1, 7, 0);
-        let plain_sk = shake256_pub(&[pk_seed, &adrs, plain_sk_seed], n);
+        let plain_sk = pub_f(HashSuite::Shake, pk_seed, &adrs, plain_sk_seed);
 
         let mut sponge = SessionSponge::new_two_party_ot().expect("ot sponge");
         assert_eq!(sponge.party_count(), 2);
@@ -1127,7 +1139,7 @@ mod tests {
         let chain = sponge
             .f_chain(pk_seed, &hash_adrs, 0, 1, sk.shared, true)
             .expect("ot session f_chain");
-        let expected = pub_f_chain(pk_seed, &hash_adrs, 0, 1, &plain_sk);
+        let expected = pub_f_chain(HashSuite::Shake, pk_seed, &hash_adrs, 0, 1, &plain_sk);
         assert_eq!(
             chain.opened.as_deref(),
             Some(expected.as_slice()),
@@ -1136,6 +1148,19 @@ mod tests {
         // 1 (opened PRF) + 1 (hidden PRF) + 1 (F chain) permutations.
         assert_eq!(sponge.permutations(), 3);
         assert_eq!(sponge.triples_consumed(), 3 * KECCAK_TRIPLES);
+    }
+
+    #[test]
+    fn mpc_xmss_layer_session_spdz_rejects_sha2_sets() {
+        // The SPDZ-KECCAK-MPC session scheme is Keccak-round specific; the
+        // SHA2 parameter sets use the in-process SPDZ SHA-2 layers (#740).
+        let params = ParameterSet::Sha2_128f;
+        let (_, parsed, _) = test_shares(params, 2, 3);
+        let subset = [&parsed[0], &parsed[2]];
+        assert!(matches!(
+            mpc_xmss_layer_session_spdz(&subset, 0, 0, 0, &[0u8; 16]),
+            Err(Error::RosterConfig(_))
+        ));
     }
 
     /// Full FIPS 205 signature with the top XMSS tree evaluated as

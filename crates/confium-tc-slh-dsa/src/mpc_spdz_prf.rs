@@ -1,19 +1,21 @@
-//! Actively-secure SPDZ/TinyOT Boolean-MPC layer for SLH-DSA-SHAKE-* (#664).
+//! Actively-secure SPDZ/TinyOT Boolean-MPC layer for SLH-DSA (#664, #740).
 //!
-//! The semi-honest [`crate::mpc_prf`] prototype evaluates FIPS 205 SHAKE
+//! The semi-honest [`crate::mpc_prf`] prototype evaluates FIPS 205 hash
 //! primitives in Boolean MPC over XOR-additive shares. This module is the
 //! **first distributed layer** from
 //! `docs/DISTRIBUTED-FEASIBILITY.md`: one XMSS tree (the top hypertree layer
 //! whose root is `PK.root`) evaluated on the shared SPDZ `GF(2^64)`
-//! authenticated-lane layer (`confium_tc::boolean_mpc::spdz`) and the shared
-//! authenticated `Keccak-f[1600]` permutation
-//! (`confium_tc::boolean_mpc::spdz_keccak`).
+//! authenticated-lane layer (`confium_tc::boolean_mpc::spdz`), using the
+//! shared authenticated `Keccak-f[1600]` permutation
+//! (`confium_tc::boolean_mpc::spdz_keccak`) for the six `SLH-DSA-SHAKE-*`
+//! parameter sets and the shared authenticated SHA-256 / SHA-512 circuits
+//! (`confium_tc::boolean_mpc::sha2`) for the six `SLH-DSA-SHA2-*` sets.
 //!
-//! - **Authenticated SHAKE256.** Secret bytes are shared as authenticated
-//!   lanes (`AuthLane`); public bytes enter as public lane shares; every
-//!   `Keccak-f[1600]` permutation ends with a Fiat-Shamir batch MAC check and
-//!   aborts with [`Error::MacCheckFailed`] on active tampering (`2^-64`
-//!   soundness).
+//! - **Authenticated sponge / hash.** Secret bytes are shared as
+//!   authenticated lanes (`AuthLane`); public bytes enter as public lane
+//!   shares; every `Keccak-f[1600]` permutation and every SHA-256 / SHA-512
+//!   compression ends with a Fiat-Shamir batch MAC check and aborts with
+//!   [`Error::MacCheckFailed`] on active tampering (`2^-64` soundness).
 //! - **Chaining without opening.** `PRF(PK.seed, [SK.seed], ADRS)` produces
 //!   authenticated shares of the WOTS+ secret; the `F` chain iterates
 //!   directly on those authenticated shares and only the public chain
@@ -36,6 +38,9 @@
 //! See `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`.
 
 use confium_tc::boolean_mpc::BooleanMpcError;
+use confium_tc::boolean_mpc::sha2::{
+    SHA256_IV, SHA512_IV, Sha2Segment, Sha2Workspace, sha256_hash, sha256_midstate, sha512_hash,
+};
 use confium_tc::boolean_mpc::spdz::{AuthLane, SpdzContext};
 use confium_tc::boolean_mpc::spdz_keccak;
 use zeroize::Zeroize;
@@ -43,10 +48,12 @@ use zeroize::Zeroize;
 use crate::dealer::PartyShare;
 use crate::error::{Error, Result};
 use crate::mpc_prf::{
-    MpcTreeCtx, ShakeDims, adrs_fors_prf, adrs_fors_roots, adrs_fors_tree, adrs_hash_tree,
-    adrs_wots_hash, adrs_wots_pk, adrs_wots_prf, base_2b, h_msg_indices, pub_f_chain, shake256_pub,
-    shamir_to_xor_seed_shares, wots_digits,
+    FamilyFilter, MpcTreeCtx, SlhDims, adrs_compressed, adrs_fors_prf, adrs_fors_roots,
+    adrs_fors_tree, adrs_hash_tree, adrs_wots_hash, adrs_wots_pk, adrs_wots_prf, base_2b,
+    check_family, frame_fips205, h_msg_indices, hmac_pad_shares, pub_f, pub_f_chain, pub_h,
+    pub_h_msg, sha256_pk_seed_block, shamir_to_xor_seed_shares, wots_digits,
 };
+use crate::params::HashSuite;
 
 /// SHAKE256 rate in bytes (capacity 32 bytes).
 const SHAKE256_RATE: usize = 136;
@@ -274,28 +281,286 @@ fn spdz_shake256(
     })
 }
 
-/// FIPS 205 `PRF(PK.seed, [SK.seed], ADRS)` over SPDZ-authenticated lanes:
-/// returns authenticated shares of the `n`-byte `sk` value; nothing is opened.
+// ---------------------------------------------------------------------------
+// SPDZ-authenticated SHA-2 hashing (FIPS 205 SLH-DSA-SHA2-*, #740)
+// ---------------------------------------------------------------------------
+
+/// Secret segment for the SPDZ SHA-2 segment hasher.
+enum SpdzSeg<'a> {
+    /// Public message bytes.
+    Public(&'a [u8]),
+    /// Per-party XOR byte shares owned by the parties (e.g. the Lagrange
+    /// conversion of the Dealer shares of `SK.seed` / `SK.prf`).
+    Owned(&'a [Vec<u8>]),
+    /// Already-authenticated shared bytes (a chaining value or digest
+    /// produced by a previous authenticated SHA-2 hash).
+    Shared(&'a AuthBytes),
+}
+
+impl SpdzSeg<'_> {
+    fn len(&self) -> usize {
+        match self {
+            SpdzSeg::Public(bytes) => bytes.len(),
+            SpdzSeg::Owned(shares) => shares.first().map_or(0, Vec::len),
+            SpdzSeg::Shared(bytes) => bytes.len(),
+        }
+    }
+}
+
+/// Build SPDZ byte-lane shares (`[party][byte]`, byte value in the low 8
+/// bits of each lane) for a sequence of SHA-2 message segments.
+fn spdz_segment_lanes(ctx: &SpdzContext, segs: &[SpdzSeg<'_>]) -> Result<Vec<Vec<AuthLane>>> {
+    let n = ctx.party_count();
+    let total: usize = segs.iter().map(SpdzSeg::len).sum();
+    let mut lanes: Vec<Vec<AuthLane>> = vec![vec![AuthLane::default(); total]; n];
+    let mut off = 0usize;
+    for seg in segs {
+        match seg {
+            SpdzSeg::Public(bytes) => {
+                for (i, &b) in bytes.iter().enumerate() {
+                    for (p, row) in lanes.iter_mut().enumerate() {
+                        row[off + i] = ctx.public_lane(p, u64::from(b));
+                    }
+                }
+                off += bytes.len();
+            }
+            SpdzSeg::Owned(shares) => {
+                if shares.len() != n {
+                    return Err(Error::RosterConfig("party count mismatch"));
+                }
+                let len = shares.first().map_or(0, Vec::len);
+                if shares.iter().any(|s| s.len() != len) {
+                    return Err(Error::MalformedShare("secret share length mismatch"));
+                }
+                for (owner, share) in shares.iter().enumerate() {
+                    for (i, &b) in share.iter().enumerate() {
+                        if b == 0 {
+                            continue;
+                        }
+                        let owned = ctx.authenticate_owned_lane(owner, u64::from(b))?;
+                        for (p, row) in lanes.iter_mut().enumerate() {
+                            row[off + i] = row[off + i].xor(&owned[p]);
+                        }
+                    }
+                }
+                off += len;
+            }
+            SpdzSeg::Shared(bytes) => {
+                let words = bytes.word_shares();
+                if words.len() * 8 != bytes.len() {
+                    return Err(Error::MalformedShare(
+                        "SPDZ SHA-2 shared segment must be 8-byte aligned",
+                    ));
+                }
+                for (k, ws) in words.iter().enumerate() {
+                    if ws.len() != n {
+                        return Err(Error::RosterConfig("party count mismatch"));
+                    }
+                    for (p, lane) in ws.iter().enumerate() {
+                        for (i, slot) in lanes[p][off + k * 8..off + k * 8 + 8]
+                            .iter_mut()
+                            .enumerate()
+                        {
+                            *slot = lane.shift_right((8 * i) as u32).and_public(0xFF);
+                        }
+                    }
+                }
+                off += bytes.len();
+            }
+        }
+    }
+    Ok(lanes)
+}
+
+/// Pack per-party digest byte-lane shares (`[party][byte]`) into an
+/// [`AuthBytes`] value (little-endian 64-bit words; `out_len` must be a
+/// multiple of 8).
+fn spdz_auth_bytes_from_lanes(out: &[Vec<AuthLane>], out_len: usize) -> Result<AuthBytes> {
+    if !out_len.is_multiple_of(8) {
+        return Err(Error::MalformedShare(
+            "SPDZ SHA-2 output length must be 8-byte aligned",
+        ));
+    }
+    let n = out.len();
+    let words: Vec<Vec<AuthLane>> = (0..out_len / 8)
+        .map(|k| {
+            (0..n)
+                .map(|p| {
+                    let mut w = AuthLane::default();
+                    for (j, lane) in out[p][k * 8..k * 8 + 8].iter().enumerate() {
+                        w = w.xor(&lane.shift_left((8 * j) as u32));
+                    }
+                    w
+                })
+                .collect()
+        })
+        .collect();
+    Ok(AuthBytes::from_words(out_len, words))
+}
+
+/// Evaluate `SHA-256(prefix_block ‖ segments)` on SPDZ-authenticated lanes
+/// and MAC-check every compression.
 ///
 /// # Errors
 ///
-/// Propagates the authenticated sponge and preprocessing errors.
+/// Propagates segment errors, backend gate errors and
+/// [`Error::MacCheckFailed`] on detected active corruption.
+fn spdz_sha256_segments(
+    ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
+    initial_state: [u32; 8],
+    prefix_len: usize,
+    segs: &[SpdzSeg<'_>],
+    out_len: usize,
+) -> Result<AuthBytes> {
+    let lanes = spdz_segment_lanes(ctx, segs)?;
+    let tc_segs = [Sha2Segment::Shared(&lanes)];
+    let out = sha256_hash(ws, ctx, initial_state, prefix_len, &tc_segs, out_len)?;
+    ctx.verify_mac_batch()?;
+    spdz_auth_bytes_from_lanes(&out, out_len)
+}
+
+/// Evaluate `SHA-512(prefix_block ‖ segments)` on SPDZ-authenticated lanes
+/// and MAC-check every compression.
+///
+/// # Errors
+///
+/// Propagates segment errors, backend gate errors and
+/// [`Error::MacCheckFailed`] on detected active corruption.
+fn spdz_sha512_segments(
+    ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
+    initial_state: [u64; 8],
+    prefix_len: usize,
+    segs: &[SpdzSeg<'_>],
+    out_len: usize,
+) -> Result<AuthBytes> {
+    let lanes = spdz_segment_lanes(ctx, segs)?;
+    let tc_segs = [Sha2Segment::Shared(&lanes)];
+    let out = sha512_hash(ws, ctx, initial_state, prefix_len, &tc_segs, out_len)?;
+    ctx.verify_mac_batch()?;
+    spdz_auth_bytes_from_lanes(&out, out_len)
+}
+
+/// FIPS 205 SHA2 `PRF` / `F` on SPDZ-authenticated lanes:
+/// `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))` over the
+/// FIPS 205 `PK.seed` prefix midstate.
+///
+/// # Errors
+///
+/// Propagates segment, gate and MAC-check errors.
+fn spdz_sha2_prefixed(
+    pk_seed: &[u8],
+    adrs: &[u8; 32],
+    secret: SpdzSeg<'_>,
+    ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
+) -> Result<AuthBytes> {
+    let mid = sha256_midstate(&sha256_pk_seed_block(pk_seed));
+    let adrs_c = adrs_compressed(adrs);
+    spdz_sha256_segments(
+        ctx,
+        ws,
+        mid,
+        64,
+        &[SpdzSeg::Public(&adrs_c), secret],
+        pk_seed.len(),
+    )
+}
+
+/// FIPS 205 SHA2 `PRF_msg`: HMAC-SHA-256 (`Sha2L1`) or HMAC-SHA-512
+/// (`Sha2L35`) over public `data_parts` keyed by XOR-shared `SK.prf`, on
+/// SPDZ-authenticated lanes, truncated to `key.len()` bytes.
+///
+/// # Errors
+///
+/// Propagates segment, gate and MAC-check errors.
+fn spdz_sha2_hmac(
+    suite: HashSuite,
+    key_shares: &[Vec<u8>],
+    data_parts: &[&[u8]],
+    ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
+) -> Result<AuthBytes> {
+    let key_len = key_shares.first().map_or(0, Vec::len);
+    if key_shares.iter().any(|k| k.len() != key_len) {
+        return Err(Error::MalformedShare("HMAC key share length mismatch"));
+    }
+    let (block_size, use_512) = match suite {
+        HashSuite::Sha2L1 => (64usize, false),
+        HashSuite::Sha2L35 => (128usize, true),
+        HashSuite::Shake => {
+            return Err(Error::RosterConfig("HMAC requires a SHA-2 hash suite"));
+        }
+    };
+    if key_len > block_size {
+        return Err(Error::RosterConfig("HMAC key exceeds the hash block size"));
+    }
+    let ipad = hmac_pad_shares(key_shares, 0x36, block_size);
+    let opad = hmac_pad_shares(key_shares, 0x5c, block_size);
+    let mut inner_segs: Vec<SpdzSeg<'_>> = Vec::with_capacity(1 + data_parts.len());
+    inner_segs.push(SpdzSeg::Owned(&ipad));
+    for p in data_parts {
+        inner_segs.push(SpdzSeg::Public(p));
+    }
+    let inner = if use_512 {
+        spdz_sha512_segments(ctx, ws, SHA512_IV, 0, &inner_segs, 64)?
+    } else {
+        spdz_sha256_segments(ctx, ws, SHA256_IV, 0, &inner_segs, 32)?
+    };
+    let outer_segs = [SpdzSeg::Owned(&opad), SpdzSeg::Shared(&inner)];
+    if use_512 {
+        spdz_sha512_segments(ctx, ws, SHA512_IV, 0, &outer_segs, key_len)
+    } else {
+        spdz_sha256_segments(ctx, ws, SHA256_IV, 0, &outer_segs, key_len)
+    }
+}
+
+/// FIPS 205 `PRF(PK.seed, [SK.seed], ADRS)` over SPDZ-authenticated lanes:
+/// returns authenticated shares of the `n`-byte `sk` value; nothing is opened.
+///
+/// `suite` selects SHAKE256 or the FIPS 205 SHA2 SHA-256 prefix hash.
+///
+/// # Errors
+///
+/// Propagates the authenticated sponge / SHA-2 circuit and preprocessing
+/// errors.
 pub fn spdz_prf_sk(
+    suite: HashSuite,
     pk_seed: &[u8],
     adrs: &[u8; 32],
     sk_seed_shares: &[Vec<u8>],
     ctx: &mut SpdzContext,
 ) -> Result<AuthBytes> {
-    let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
-    prefix.extend_from_slice(pk_seed);
-    prefix.extend_from_slice(adrs);
-    spdz_shake256(
-        &prefix,
-        Middle::Owned(sk_seed_shares),
-        &[],
-        pk_seed.len(),
-        ctx,
-    )
+    let mut ws = Sha2Workspace::new();
+    spdz_prf_sk_with(suite, pk_seed, adrs, sk_seed_shares, ctx, &mut ws)
+}
+
+fn spdz_prf_sk_with(
+    suite: HashSuite,
+    pk_seed: &[u8],
+    adrs: &[u8; 32],
+    sk_seed_shares: &[Vec<u8>],
+    ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
+) -> Result<AuthBytes> {
+    match suite {
+        HashSuite::Shake => {
+            let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+            prefix.extend_from_slice(pk_seed);
+            prefix.extend_from_slice(adrs);
+            spdz_shake256(
+                &prefix,
+                Middle::Owned(sk_seed_shares),
+                &[],
+                pk_seed.len(),
+                ctx,
+            )
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+            spdz_sha2_prefixed(pk_seed, adrs, SpdzSeg::Owned(sk_seed_shares), ctx, ws)
+        }
+    }
 }
 
 /// Evaluate `steps` consecutive applications of FIPS 205
@@ -306,25 +571,57 @@ pub fn spdz_prf_sk(
 /// # Errors
 ///
 /// Returns [`Error::MalformedShare`] on a wrong chaining-value length or
-/// propagates the authenticated sponge errors.
+/// propagates the authenticated sponge / SHA-2 circuit errors.
 pub fn spdz_f_chain(
+    suite: HashSuite,
+    pk_seed: &[u8],
+    adrs_template: &[u8; 32],
+    start: u32,
+    steps: u32,
+    val: AuthBytes,
+    ctx: &mut SpdzContext,
+) -> Result<AuthBytes> {
+    let mut ws = Sha2Workspace::new();
+    spdz_f_chain_with(
+        suite,
+        pk_seed,
+        adrs_template,
+        start,
+        steps,
+        val,
+        ctx,
+        &mut ws,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spdz_f_chain_with(
+    suite: HashSuite,
     pk_seed: &[u8],
     adrs_template: &[u8; 32],
     start: u32,
     steps: u32,
     mut val: AuthBytes,
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
 ) -> Result<AuthBytes> {
     if val.len() != pk_seed.len() {
         return Err(Error::MalformedShare("F chain value length mismatch"));
     }
     let mut adrs = *adrs_template;
-    let mut prefix = vec![0u8; pk_seed.len() + 32];
-    prefix[..pk_seed.len()].copy_from_slice(pk_seed);
     for j in start..(start + steps) {
         adrs[28..32].copy_from_slice(&j.to_be_bytes());
-        prefix[pk_seed.len()..].copy_from_slice(&adrs);
-        val = spdz_shake256(&prefix, Middle::Shared(&val), &[], pk_seed.len(), ctx)?;
+        val = match suite {
+            HashSuite::Shake => {
+                let mut prefix = vec![0u8; pk_seed.len() + 32];
+                prefix[..pk_seed.len()].copy_from_slice(pk_seed);
+                prefix[pk_seed.len()..].copy_from_slice(&adrs);
+                spdz_shake256(&prefix, Middle::Shared(&val), &[], pk_seed.len(), ctx)?
+            }
+            HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+                spdz_sha2_prefixed(pk_seed, &adrs, SpdzSeg::Shared(&val), ctx, ws)?
+            }
+        };
     }
     Ok(val)
 }
@@ -356,7 +653,8 @@ pub struct SpdzXmssLayerOutput {
     pub sig_and_auth: Vec<u8>,
     /// XMSS root of the layer.
     pub root: Vec<u8>,
-    /// Authenticated 64-lane triples consumed (`600` per Keccak permutation).
+    /// Authenticated 64-lane triples consumed (`600` per Keccak permutation,
+    /// ~4.1k per SHA-256 compression).
     pub triples: usize,
 }
 
@@ -368,8 +666,8 @@ impl SpdzXmssLayerOutput {
     }
 }
 
-/// Evaluate one XMSS layer (`2^{h'}` WOTS+ leaves) of a SHAKE SLH-DSA
-/// parameter set under SPDZ-authenticated Boolean MPC (#664).
+/// Evaluate one XMSS layer (`2^{h'}` WOTS+ leaves) of a SHAKE or SHA2
+/// SLH-DSA parameter set under SPDZ-authenticated Boolean MPC (#664, #740).
 ///
 /// Byte-for-byte identical to the semi-honest `mpc_prf::mpc_xmss_layer` for
 /// the same key shares and inputs: the selected leaf's `WOTS+` signature
@@ -379,7 +677,7 @@ impl SpdzXmssLayerOutput {
 ///
 /// # Errors
 ///
-/// Propagates share-list conversion errors, authenticated sponge errors, and
+/// Propagates share-list conversion errors, authenticated hash errors, and
 /// [`Error::MacCheckFailed`] on detected active corruption.
 pub fn spdz_xmss_layer(
     shares: &[&PartyShare],
@@ -390,7 +688,17 @@ pub fn spdz_xmss_layer(
 ) -> Result<SpdzXmssLayerOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
-    spdz_xmss_layer_with_new_ctx(&xor_shares, layer, idx_tree, idx_leaf, msg_n, &mut ctx)
+    let mut ws = Sha2Workspace::new();
+    spdz_xmss_layer_with_new_ctx(
+        &xor_shares,
+        layer,
+        idx_tree,
+        idx_leaf,
+        msg_n,
+        &mut ctx,
+        &mut ws,
+        FamilyFilter::Any,
+    )
 }
 
 /// Two-party OT-preprocessed form of [`spdz_xmss_layer`] (#739): the same
@@ -400,14 +708,16 @@ pub fn spdz_xmss_layer(
 /// `SK.seed` input authentication all come from the OT stack, with triples
 /// replenished lazily in bounded batches, and no trusted preprocessor.
 ///
-/// Requires exactly two participants; n > 2 stays on the trusted-preprocessor
-/// path until multi-party OT preprocessing lands (#738).
+/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use the
+/// trusted-preprocessor [`spdz_xmss_layer`] path). Requires exactly two
+/// participants; n > 2 stays on the trusted-preprocessor path until
+/// multi-party OT preprocessing is wired.
 ///
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] unless `shares` holds exactly two
-/// participants, and propagates share-list conversion, authenticated sponge
-/// and OT errors.
+/// participants (or for a SHA2 parameter set), and propagates share-list
+/// conversion, authenticated sponge and OT errors.
 pub fn spdz_xmss_layer_ot_two_party(
     shares: &[&PartyShare],
     layer: u32,
@@ -417,9 +727,20 @@ pub fn spdz_xmss_layer_ot_two_party(
 ) -> Result<SpdzXmssLayerOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
-    spdz_xmss_layer_with_new_ctx(&xor_shares, layer, idx_tree, idx_leaf, msg_n, &mut ctx)
+    let mut ws = Sha2Workspace::new();
+    spdz_xmss_layer_with_new_ctx(
+        &xor_shares,
+        layer,
+        idx_tree,
+        idx_leaf,
+        msg_n,
+        &mut ctx,
+        &mut ws,
+        FamilyFilter::Shake,
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spdz_xmss_layer_with_new_ctx(
     xor_shares: &crate::mpc_prf::XorSeedShares,
     layer: u32,
@@ -427,8 +748,11 @@ fn spdz_xmss_layer_with_new_ctx(
     idx_leaf: u32,
     msg_n: &[u8],
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
+    family: FamilyFilter,
 ) -> Result<SpdzXmssLayerOutput> {
-    let dims = ShakeDims::of(xor_shares.params)?;
+    let dims = SlhDims::of(xor_shares.params)?;
+    check_family(&dims, family)?;
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
     }
@@ -439,7 +763,7 @@ fn spdz_xmss_layer_with_new_ctx(
         sk_seed_shares: &xor_shares.sk_seed,
     };
     let (sig_and_auth, root) =
-        spdz_xmss_layer_with_ctx(&tree, layer, idx_tree, idx_leaf, msg_n, ctx)?;
+        spdz_xmss_layer_with_ctx(&tree, layer, idx_tree, idx_leaf, msg_n, ctx, ws)?;
     Ok(SpdzXmssLayerOutput {
         sig_and_auth,
         root,
@@ -448,12 +772,12 @@ fn spdz_xmss_layer_with_new_ctx(
 }
 
 /// Run one authenticated XMSS layer against an existing [`SpdzContext`]
-/// (shared by [`spdz_xmss_layer`] and the top-layer signing hook in
-/// [`crate::mpc_prf`]).
+/// (shared by [`spdz_xmss_layer`], the top-layer signing hook in
+/// [`crate::mpc_prf`] and the dealer-less DKG root derivation).
 ///
 /// # Errors
 ///
-/// Propagates authenticated sponge errors and [`Error::MacCheckFailed`].
+/// Propagates authenticated hash errors and [`Error::MacCheckFailed`].
 pub(crate) fn spdz_xmss_layer_with_ctx(
     tree: &MpcTreeCtx<'_>,
     layer: u32,
@@ -461,8 +785,10 @@ pub(crate) fn spdz_xmss_layer_with_ctx(
     idx_leaf: u32,
     msg_n: &[u8],
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let dims = tree.dims;
+    let suite = dims.suite;
     let pk_seed = tree.pk_seed;
     let leaf_count = 1u32 << dims.h_prime;
     let digits = wots_digits(msg_n);
@@ -474,12 +800,12 @@ pub(crate) fn spdz_xmss_layer_with_ctx(
         if leaf == idx_leaf {
             for (c, &d) in digits.iter().enumerate() {
                 let prf_adrs = adrs_wots_prf(layer, idx_tree, leaf, c as u32);
-                let sk = spdz_prf_sk(pk_seed, &prf_adrs, tree.sk_seed_shares, ctx)?;
+                let sk = spdz_prf_sk_with(suite, pk_seed, &prf_adrs, tree.sk_seed_shares, ctx, ws)?;
                 let hash_adrs = adrs_wots_hash(layer, idx_tree, leaf, c as u32, 0);
                 // Open ONLY the public WOTS+ signature element F^d(sk).
-                let sig_chain = spdz_f_chain(pk_seed, &hash_adrs, 0, d, sk, ctx)?;
+                let sig_chain = spdz_f_chain_with(suite, pk_seed, &hash_adrs, 0, d, sk, ctx, ws)?;
                 let sig_elem = spdz_open(&sig_chain, ctx)?;
-                let pk_elem = pub_f_chain(pk_seed, &hash_adrs, d, 15 - d, &sig_elem);
+                let pk_elem = pub_f_chain(suite, pk_seed, &hash_adrs, d, 15 - d, &sig_elem);
                 wots_sig.extend_from_slice(&sig_elem);
                 pk_inputs.extend_from_slice(&pk_elem);
             }
@@ -488,15 +814,15 @@ pub(crate) fn spdz_xmss_layer_with_ctx(
             // public WOTS+ public-key element.
             for c in 0..dims.wots_len {
                 let prf_adrs = adrs_wots_prf(layer, idx_tree, leaf, c as u32);
-                let sk = spdz_prf_sk(pk_seed, &prf_adrs, tree.sk_seed_shares, ctx)?;
+                let sk = spdz_prf_sk_with(suite, pk_seed, &prf_adrs, tree.sk_seed_shares, ctx, ws)?;
                 let hash_adrs = adrs_wots_hash(layer, idx_tree, leaf, c as u32, 0);
-                let pk_chain = spdz_f_chain(pk_seed, &hash_adrs, 0, 15, sk, ctx)?;
+                let pk_chain = spdz_f_chain_with(suite, pk_seed, &hash_adrs, 0, 15, sk, ctx, ws)?;
                 let pk_elem = spdz_open(&pk_chain, ctx)?;
                 pk_inputs.extend_from_slice(&pk_elem);
             }
         }
         let pk_adrs = adrs_wots_pk(layer, idx_tree, leaf);
-        level.push(shake256_pub(&[pk_seed, &pk_adrs, &pk_inputs], dims.n));
+        level.push(pub_h(suite, pk_seed, &pk_adrs, &[&pk_inputs]));
     }
 
     let mut sig_out = wots_sig;
@@ -507,7 +833,7 @@ pub(crate) fn spdz_xmss_layer_with_ctx(
         let h_u32 = (height + 1) as u32;
         for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let adrs = adrs_hash_tree(layer, idx_tree, h_u32, pair_idx as u32);
-            next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
+            next.push(pub_h(suite, pk_seed, &adrs, &[&pair[0], &pair[1]]));
         }
         level = next;
         cur >>= 1;
@@ -516,25 +842,39 @@ pub(crate) fn spdz_xmss_layer_with_ctx(
 }
 
 /// FIPS 205 `PRF_msg([SK.prf], opt_rand, M)` over SPDZ-authenticated lanes:
-/// `SHAKE256([SK.prf] ‖ opt_rand ‖ M, n)` (the public suffix may span any
-/// number of absorb blocks); opens ONLY the message randomizer `R` after its
-/// MAC check.
+/// `SHAKE256([SK.prf] ‖ opt_rand ‖ M, n)` for the SHAKE sets and HMAC-SHA-256
+/// / HMAC-SHA-512 over `opt_rand ‖ M` for the SHA2 sets (the public suffix
+/// may span any number of absorb blocks); opens ONLY the message randomizer
+/// `R` after its MAC check.
 ///
 /// # Errors
 ///
-/// Propagates the authenticated sponge errors and [`Error::MacCheckFailed`].
+/// Propagates the authenticated hash errors and [`Error::MacCheckFailed`].
 pub fn spdz_prf_msg(
+    suite: HashSuite,
     sk_prf_shares: &[Vec<u8>],
     opt_rand: &[u8],
     msg: &[u8],
     ctx: &mut SpdzContext,
 ) -> Result<Vec<u8>> {
     let n = opt_rand.len();
-    let mut suffix = Vec::with_capacity(n + msg.len());
-    suffix.extend_from_slice(opt_rand);
-    suffix.extend_from_slice(msg);
-    let r = spdz_shake256(&[], Middle::Owned(sk_prf_shares), &suffix, n, ctx)?;
-    spdz_open(&r, ctx)
+    if sk_prf_shares.iter().any(|s| s.len() != n) {
+        return Err(Error::MalformedShare("SK.prf share length mismatch"));
+    }
+    match suite {
+        HashSuite::Shake => {
+            let mut suffix = Vec::with_capacity(n + msg.len());
+            suffix.extend_from_slice(opt_rand);
+            suffix.extend_from_slice(msg);
+            let r = spdz_shake256(&[], Middle::Owned(sk_prf_shares), &suffix, n, ctx)?;
+            spdz_open(&r, ctx)
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+            let mut ws = Sha2Workspace::new();
+            let r = spdz_sha2_hmac(suite, sk_prf_shares, &[opt_rand, msg], ctx, &mut ws)?;
+            spdz_open(&r, ctx)
+        }
+    }
 }
 
 /// Build the digest `H_msg(R, PK.seed, PK.root, M)` from the opened message
@@ -549,12 +889,14 @@ fn spdz_h_msg_digest(
     pk_root: &[u8],
     randomizer: &[u8],
     msg: &[u8],
-    dims: ShakeDims,
+    dims: SlhDims,
 ) -> Result<Vec<u8>> {
     if randomizer.len() != dims.n {
         return Err(Error::RosterConfig("opt_rand must be n bytes"));
     }
-    Ok(shake256_pub(&[randomizer, pk_seed, pk_root, msg], dims.m))
+    Ok(pub_h_msg(
+        dims.suite, randomizer, pk_seed, pk_root, msg, dims.m,
+    ))
 }
 
 /// Evaluate one FORS sibling leaf `F(PK.seed, ADRS_ForsTree(0, idx), [PRF(...)])`
@@ -562,22 +904,32 @@ fn spdz_h_msg_digest(
 ///
 /// # Errors
 ///
-/// Propagates the authenticated sponge errors and [`Error::MacCheckFailed`].
+/// Propagates the authenticated hash errors and [`Error::MacCheckFailed`].
+#[allow(clippy::too_many_arguments)]
 fn spdz_fors_leaf_and_open(
+    suite: HashSuite,
     pk_seed: &[u8],
     idx_tree: u64,
     idx_leaf: u32,
     tree_index: u32,
     sk_seed_shares: &[Vec<u8>],
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
 ) -> Result<Vec<u8>> {
     let prf_adrs = adrs_fors_prf(idx_tree, idx_leaf, tree_index);
-    let sk = spdz_prf_sk(pk_seed, &prf_adrs, sk_seed_shares, ctx)?;
+    let sk = spdz_prf_sk_with(suite, pk_seed, &prf_adrs, sk_seed_shares, ctx, ws)?;
     let leaf_adrs = adrs_fors_tree(idx_tree, idx_leaf, 0, tree_index);
-    let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
-    prefix.extend_from_slice(pk_seed);
-    prefix.extend_from_slice(&leaf_adrs);
-    let leaf = spdz_shake256(&prefix, Middle::Shared(&sk), &[], pk_seed.len(), ctx)?;
+    let leaf = match suite {
+        HashSuite::Shake => {
+            let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+            prefix.extend_from_slice(pk_seed);
+            prefix.extend_from_slice(&leaf_adrs);
+            spdz_shake256(&prefix, Middle::Shared(&sk), &[], pk_seed.len(), ctx)?
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+            spdz_sha2_prefixed(pk_seed, &leaf_adrs, SpdzSeg::Shared(&sk), ctx, ws)?
+        }
+    };
     spdz_open(&leaf, ctx)
 }
 
@@ -594,7 +946,7 @@ struct SpdzForsTreeResult {
 ///
 /// # Errors
 ///
-/// Propagates the authenticated sponge errors and [`Error::MacCheckFailed`].
+/// Propagates the authenticated hash errors and [`Error::MacCheckFailed`].
 fn spdz_fors_tree(
     tree: &MpcTreeCtx<'_>,
     idx_tree: u64,
@@ -602,8 +954,10 @@ fn spdz_fors_tree(
     tree_idx: u32,
     selected_local: u32,
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
 ) -> Result<SpdzForsTreeResult> {
     let dims = tree.dims;
+    let suite = dims.suite;
     let pk_seed = tree.pk_seed;
     let leaf_count = 1u32 << dims.a;
     let base_idx = tree_idx << dims.a;
@@ -615,20 +969,23 @@ fn spdz_fors_tree(
         if local == selected_local {
             // Selected FORS secret leaf is public signature material.
             let prf_adrs = adrs_fors_prf(idx_tree, idx_leaf, global_idx);
-            let sk_shared = spdz_prf_sk(pk_seed, &prf_adrs, tree.sk_seed_shares, ctx)?;
+            let sk_shared =
+                spdz_prf_sk_with(suite, pk_seed, &prf_adrs, tree.sk_seed_shares, ctx, ws)?;
             let sk = spdz_open(&sk_shared, ctx)?;
             let leaf_adrs = adrs_fors_tree(idx_tree, idx_leaf, 0, global_idx);
-            let leaf_hash = shake256_pub(&[pk_seed, &leaf_adrs, &sk], dims.n);
+            let leaf_hash = pub_f(suite, pk_seed, &leaf_adrs, &sk);
             selected_sk = sk;
             level.push(leaf_hash);
         } else {
             let leaf_hash = spdz_fors_leaf_and_open(
+                suite,
                 pk_seed,
                 idx_tree,
                 idx_leaf,
                 global_idx,
                 tree.sk_seed_shares,
                 ctx,
+                ws,
             )?;
             level.push(leaf_hash);
         }
@@ -644,7 +1001,7 @@ fn spdz_fors_tree(
         for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let global_node = (tree_idx << (dims.a - height - 1)) + pair_idx as u32;
             let adrs = adrs_fors_tree(idx_tree, idx_leaf, h_u32, global_node);
-            next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
+            next.push(pub_h(suite, pk_seed, &adrs, &[&pair[0], &pair[1]]));
         }
         level = next;
         cur_local >>= 1;
@@ -657,12 +1014,13 @@ fn spdz_fors_tree(
     })
 }
 
-/// Output of a full SPDZ-authenticated SLH-DSA-SHAKE signing run.
+/// Output of a full SPDZ-authenticated SLH-DSA signing run.
 #[derive(Debug, Clone)]
 pub struct SpdzSignOutput {
     /// Standard FIPS 205 signature bytes.
     pub signature: Vec<u8>,
-    /// Authenticated 64-lane triples consumed (`600` per Keccak permutation).
+    /// Authenticated 64-lane triples consumed (`600` per Keccak permutation,
+    /// ~4.1k per SHA-256 compression).
     pub triples: usize,
 }
 
@@ -689,9 +1047,38 @@ pub fn spdz_sign_shake_internal(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<SpdzSignOutput> {
+    spdz_sign_internal_impl(shares, msg, opt_rand, FamilyFilter::Shake)
+}
+
+/// Full SPDZ-authenticated FIPS 205 `slh_sign_internal` for the six
+/// `SLH-DSA-SHA2-*` parameter sets (#740): `PRF_msg` (HMAC-SHA-256/512),
+/// `PRF` / `F` (SHA-256), the FORS trees and every XMSS hypertree layer run
+/// on authenticated SPDZ lanes with a batch MAC check after each SHA-2
+/// compression. Output is byte-identical to the semi-honest
+/// [`crate::mpc_prf::mpc_sign_sha2_internal`].
+///
+/// # Errors
+///
+/// Propagates share conversion, authenticated hash errors, and
+/// [`Error::MacCheckFailed`] on detected active corruption.
+pub fn spdz_sign_sha2_internal(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    spdz_sign_internal_impl(shares, msg, opt_rand, FamilyFilter::Sha2)
+}
+
+fn spdz_sign_internal_impl(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+    family: FamilyFilter,
+) -> Result<SpdzSignOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
-    spdz_sign_shake_with_ctx(&xor_shares, msg, opt_rand, &mut ctx)
+    let mut ws = Sha2Workspace::new();
+    spdz_sign_with_ctx(&xor_shares, msg, opt_rand, family, &mut ctx, &mut ws)
 }
 
 /// Two-party OT-preprocessed form of [`spdz_sign_shake_internal`] (#739):
@@ -703,11 +1090,13 @@ pub fn spdz_sign_shake_internal(
 /// authenticated through COT authenticated bits. No trusted preprocessor is
 /// used.
 ///
-/// Requires exactly two participants; n > 2 stays on the trusted-preprocessor
-/// path until multi-party OT preprocessing lands (#738). Note the OT
-/// preprocessing cost scales with the number of 64-lane triples consumed
-/// (≈ 55M for a full `SLH-DSA-SHAKE-128f` signature), so full-scale OT runs
-/// are offline-heavy (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
+/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use the
+/// trusted-preprocessor [`spdz_sign_sha2_internal`] path). Requires exactly
+/// two participants; n > 2 stays on the trusted-preprocessor path until
+/// multi-party OT preprocessing is wired. Note the OT preprocessing cost
+/// scales with the number of 64-lane triples consumed (≈ 55M for a full
+/// `SLH-DSA-SHAKE-128f` signature), so full-scale OT runs are offline-heavy
+/// (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
 ///
 /// # Errors
 ///
@@ -721,17 +1110,29 @@ pub fn spdz_sign_shake_internal_ot_two_party(
 ) -> Result<SpdzSignOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
-    spdz_sign_shake_with_ctx(&xor_shares, msg, opt_rand, &mut ctx)
+    let mut ws = Sha2Workspace::new();
+    spdz_sign_with_ctx(
+        &xor_shares,
+        msg,
+        opt_rand,
+        FamilyFilter::Shake,
+        &mut ctx,
+        &mut ws,
+    )
 }
 
-fn spdz_sign_shake_with_ctx(
+#[allow(clippy::too_many_arguments)]
+fn spdz_sign_with_ctx(
     xor_shares: &crate::mpc_prf::XorSeedShares,
     msg: &[u8],
     opt_rand: Option<&[u8]>,
+    family: FamilyFilter,
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
 ) -> Result<SpdzSignOutput> {
     let params = xor_shares.params;
-    let dims = ShakeDims::of(params)?;
+    let dims = SlhDims::of(params)?;
+    check_family(&dims, family)?;
     let pk_seed = &xor_shares.verification_key[..dims.n];
     let pk_root = &xor_shares.verification_key[dims.n..2 * dims.n];
     let opt = opt_rand.unwrap_or(pk_seed);
@@ -740,7 +1141,7 @@ fn spdz_sign_shake_with_ctx(
     }
 
     // Step 1: R = PRF_msg([SK.prf], opt_rand, msg) under SPDZ.
-    let randomizer = spdz_prf_msg(&xor_shares.sk_prf, opt, msg, ctx)?;
+    let randomizer = spdz_prf_msg(dims.suite, &xor_shares.sk_prf, opt, msg, ctx)?;
 
     // Step 2: Public digest H_msg(R, PK.seed, PK.root, msg).
     let digest = spdz_h_msg_digest(pk_seed, pk_root, &randomizer, msg, dims)?;
@@ -759,7 +1160,7 @@ fn spdz_sign_shake_with_ctx(
     let fors_indices = base_2b(md, dims.a, dims.k);
     let mut fors_roots = Vec::with_capacity(dims.k * dims.n);
     for (i, &sel) in fors_indices.iter().enumerate() {
-        let res = spdz_fors_tree(&tree, idx_tree, idx_leaf, i as u32, u32::from(sel), ctx)?;
+        let res = spdz_fors_tree(&tree, idx_tree, idx_leaf, i as u32, u32::from(sel), ctx, ws)?;
         sig.extend_from_slice(&res.selected_sk);
         for node in res.auth {
             sig.extend_from_slice(&node);
@@ -767,13 +1168,13 @@ fn spdz_sign_shake_with_ctx(
         fors_roots.extend_from_slice(&res.root);
     }
     let fors_pk_adrs = adrs_fors_roots(idx_tree, idx_leaf);
-    let mut cur_msg = shake256_pub(&[pk_seed, &fors_pk_adrs, &fors_roots], dims.n);
+    let mut cur_msg = pub_h(dims.suite, pk_seed, &fors_pk_adrs, &[&fors_roots]);
 
     // Step 4: Hypertree signing under SPDZ (all d layers).
     let leaf_mask = (1u64 << dims.h_prime) - 1;
     for layer in 0..dims.d {
         let (layer_sig, root) =
-            spdz_xmss_layer_with_ctx(&tree, layer as u32, idx_tree, idx_leaf, &cur_msg, ctx)?;
+            spdz_xmss_layer_with_ctx(&tree, layer as u32, idx_tree, idx_leaf, &cur_msg, ctx, ws)?;
         sig.extend_from_slice(&layer_sig);
         cur_msg = root;
         idx_leaf = (idx_tree & leaf_mask) as u32;
@@ -788,8 +1189,9 @@ fn spdz_sign_shake_with_ctx(
 }
 
 /// Pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` with the whole signing
-/// computation under SPDZ-authenticated Boolean MPC (#664). Prepends
-/// `[0x00, ctx.len(), ctx]` per FIPS 205 §10.2.
+/// computation under SPDZ-authenticated Boolean MPC (#664) for any
+/// `SLH-DSA-SHAKE-*` parameter set. Prepends `[0x00, ctx.len(), ctx]` per
+/// FIPS 205 §10.2.
 ///
 /// # Errors
 ///
@@ -801,7 +1203,7 @@ pub fn spdz_sign_shake(
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<SpdzSignOutput> {
-    spdz_sign_shake_framed(shares, msg, ctx, opt_rand, false)
+    spdz_sign_shake_internal(shares, &frame_fips205(ctx, msg)?, opt_rand)
 }
 
 /// Pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` with the whole signing
@@ -820,50 +1222,51 @@ pub fn spdz_sign_shake_ot_two_party(
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<SpdzSignOutput> {
-    spdz_sign_shake_framed(shares, msg, ctx, opt_rand, true)
+    spdz_sign_shake_internal_ot_two_party(shares, &frame_fips205(ctx, msg)?, opt_rand)
 }
 
-fn spdz_sign_shake_framed(
+/// Pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` with the whole signing
+/// computation under SPDZ-authenticated Boolean MPC (#740) for any
+/// `SLH-DSA-SHA2-*` parameter set. Prepends `[0x00, ctx.len(), ctx]` per
+/// FIPS 205 §10.2.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or propagates
+/// [`spdz_sign_sha2_internal`] errors.
+pub fn spdz_sign_sha2(
     shares: &[&PartyShare],
     msg: &[u8],
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
-    ot_two_party: bool,
 ) -> Result<SpdzSignOutput> {
-    let ctx_len = u8::try_from(ctx.len())
-        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
-    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
-    framed.push(0x00);
-    framed.push(ctx_len);
-    framed.extend_from_slice(ctx);
-    framed.extend_from_slice(msg);
-    if ot_two_party {
-        spdz_sign_shake_internal_ot_two_party(shares, &framed, opt_rand)
-    } else {
-        spdz_sign_shake_internal(shares, &framed, opt_rand)
-    }
+    spdz_sign_sha2_internal(shares, &frame_fips205(ctx, msg)?, opt_rand)
 }
 
 /// Derive the public key root `PK.root` from the signing-seed shares inside
-/// the SPDZ-authenticated MPC layer (#664): evaluate the top XMSS tree
+/// the SPDZ-authenticated MPC layer (#664, #740): evaluate the top XMSS tree
 /// (layer `d − 1`, tree 0) over the shared `SK.seed` via
 /// `spdz_xmss_layer_with_ctx` and return its root (`n` bytes). The root is
 /// a deterministic function of the WOTS+ public keys, so any leaf/message
 /// choice yields the same root; sibling WOTS+ secrets never open.
 ///
+/// Covers all twelve FIPS 205 parameter sets (SHAKE and SHA2).
+///
 /// # Errors
 ///
-/// Propagates share conversion, authenticated sponge errors, and
+/// Propagates share conversion, authenticated hash errors, and
 /// [`Error::MacCheckFailed`] on detected active corruption.
 pub fn spdz_pk_root(shares: &[&PartyShare]) -> Result<Vec<u8>> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let mut ctx = SpdzContext::generate(xor_shares.sk_seed.len(), 0)?;
-    spdz_pk_root_with_ctx(&xor_shares, &mut ctx)
+    let mut ws = Sha2Workspace::new();
+    spdz_pk_root_with_ctx(&xor_shares, &mut ctx, &mut ws)
 }
 
 /// Two-party OT-preprocessed form of [`spdz_pk_root`] (#739): the same
 /// SPDZ top-XMSS-tree derivation over the streaming two-party OT-backed
-/// [`SpdzContext`] (no trusted preprocessor).
+/// [`SpdzContext`] (no trusted preprocessor). Covers the six
+/// `SLH-DSA-SHAKE-*` parameter sets.
 ///
 /// # Errors
 ///
@@ -873,14 +1276,16 @@ pub fn spdz_pk_root(shares: &[&PartyShare]) -> Result<Vec<u8>> {
 pub fn spdz_pk_root_ot_two_party(shares: &[&PartyShare]) -> Result<Vec<u8>> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
-    spdz_pk_root_with_ctx(&xor_shares, &mut ctx)
+    let mut ws = Sha2Workspace::new();
+    spdz_pk_root_with_ctx(&xor_shares, &mut ctx, &mut ws)
 }
 
 fn spdz_pk_root_with_ctx(
     xor_shares: &crate::mpc_prf::XorSeedShares,
     ctx: &mut SpdzContext,
+    ws: &mut Sha2Workspace<AuthLane>,
 ) -> Result<Vec<u8>> {
-    let dims = ShakeDims::of(xor_shares.params)?;
+    let dims = SlhDims::of(xor_shares.params)?;
     let pk_seed = &xor_shares.verification_key[..dims.n];
     let tree = MpcTreeCtx {
         dims,
@@ -889,7 +1294,7 @@ fn spdz_pk_root_with_ctx(
     };
     let top_layer = u32::try_from(dims.d - 1).expect("layer index fits u32");
     let msg = vec![0u8; dims.n];
-    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, ctx)?;
+    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, ctx, ws)?;
     Ok(root)
 }
 
@@ -913,7 +1318,8 @@ mod tests {
     use super::*;
     use crate::dealer::{dealer_share, parse_share};
     use crate::mpc_prf::{
-        StreamingBeaverSource, mpc_f_chain_and_open, mpc_prf_sk, mpc_xmss_layer, xor_open,
+        StreamingBeaverSource, mpc_f_chain_and_open, mpc_prf_sk, mpc_xmss_layer, pub_prf_msg,
+        xor_open,
     };
     use crate::params::ParameterSet;
     use crate::sig;
@@ -934,24 +1340,26 @@ mod tests {
         let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let pk_seed = &xor.verification_key[..dims.n];
+        let suite = HashSuite::Shake;
         let adrs = adrs_wots_prf(3, 42, 7, 11);
         let hash_adrs = adrs_wots_hash(3, 42, 7, 11, 0);
 
         // SPDZ path: PRF(PK.seed, [SK.seed], ADRS) then a 5-step F chain,
         // opening only the endpoint.
         let mut ctx = SpdzContext::generate(2, 0).expect("spdz ctx");
-        let sk = spdz_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("spdz prf_sk");
-        let chain = spdz_f_chain(pk_seed, &hash_adrs, 0, 5, sk, &mut ctx).expect("spdz f chain");
+        let sk = spdz_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("spdz prf_sk");
+        let chain =
+            spdz_f_chain(suite, pk_seed, &hash_adrs, 0, 5, sk, &mut ctx).expect("spdz f chain");
         let spdz_out = spdz_open(&chain, &mut ctx).expect("open");
         assert_eq!(ctx.triples_consumed(), 6 * TRIPLES_PER_PERMUTATION);
 
         // Semi-honest reference for the same inputs.
         let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
-        let sk_sh = mpc_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("prf_sk");
-        let semi_out =
-            mpc_f_chain_and_open(pk_seed, &hash_adrs, 0, 5, sk_sh, &mut beaver).expect("chain");
+        let sk_sh = mpc_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("prf_sk");
+        let semi_out = mpc_f_chain_and_open(suite, pk_seed, &hash_adrs, 0, 5, sk_sh, &mut beaver)
+            .expect("chain");
         assert_eq!(
             spdz_out, semi_out,
             "SPDZ chain endpoint must match semi-honest"
@@ -964,8 +1372,9 @@ mod tests {
             flip_mask: 1 << 13,
             corrupt_party_mac: None,
         });
-        let sk = spdz_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("first perm honest");
-        let err = spdz_f_chain(pk_seed, &hash_adrs, 0, 1, sk, &mut ctx)
+        let sk =
+            spdz_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("first perm honest");
+        let err = spdz_f_chain(suite, pk_seed, &hash_adrs, 0, 1, sk, &mut ctx)
             .expect_err("tampered permutation must abort");
         assert!(
             matches!(err, Error::MacCheckFailed { .. }),
@@ -986,18 +1395,21 @@ mod tests {
         let (seed, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let pk_seed = &xor.verification_key[..dims.n];
         let adrs = adrs_wots_prf(3, 42, 7, 11);
         let hash_adrs = adrs_wots_hash(3, 42, 7, 11, 0);
-        let plain_sk = shake256_pub(&[pk_seed, &adrs, &seed[..dims.n]], dims.n);
+        let plain_sk = pub_f(HashSuite::Shake, pk_seed, &adrs, &seed[..dims.n]);
 
         // OT two-party SPDZ context: fresh flow without a preprocessor object.
         let mut ctx = two_party_ot_context(2).expect("ot two-party ctx");
-        let sk = spdz_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("ot prf_sk");
-        let chain = spdz_f_chain(pk_seed, &hash_adrs, 0, 1, sk, &mut ctx).expect("ot f chain");
+        let sk = spdz_prf_sk(HashSuite::Shake, pk_seed, &adrs, &xor.sk_seed, &mut ctx)
+            .expect("ot prf_sk");
+        let chain = spdz_f_chain(HashSuite::Shake, pk_seed, &hash_adrs, 0, 1, sk, &mut ctx)
+            .expect("ot f chain");
         let out = spdz_open(&chain, &mut ctx).expect("ot open");
-        let expected = crate::mpc_prf::pub_f_chain(pk_seed, &hash_adrs, 0, 1, &plain_sk);
+        let expected =
+            crate::mpc_prf::pub_f_chain(HashSuite::Shake, pk_seed, &hash_adrs, 0, 1, &plain_sk);
         assert_eq!(out, expected, "OT-preprocessed chain endpoint");
         assert_eq!(ctx.triples_consumed(), 2 * TRIPLES_PER_PERMUTATION);
 
@@ -1026,7 +1438,7 @@ mod tests {
         let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let pk_seed = &xor.verification_key[..dims.n];
         let msg = [0x42u8; 16];
         let (layer, idx_tree, idx_leaf) = (0u32, 7u64, 3u32);
@@ -1076,7 +1488,7 @@ mod tests {
         let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let pk_seed = &xor.verification_key[..dims.n];
 
         // Empty, short (1 block), exact block boundary, and multi-block
@@ -1090,10 +1502,17 @@ mod tests {
         ];
         for msg in &messages {
             let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
-            let spdz_r = spdz_prf_msg(&xor.sk_prf, pk_seed, msg, &mut ctx).expect("spdz prf_msg");
+            let spdz_r = spdz_prf_msg(HashSuite::Shake, &xor.sk_prf, pk_seed, msg, &mut ctx)
+                .expect("spdz prf_msg");
             let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
-            let semi_r = crate::mpc_prf::mpc_prf_msg(&xor.sk_prf, pk_seed, msg, &mut beaver)
-                .expect("semi prf_msg");
+            let semi_r = crate::mpc_prf::mpc_prf_msg(
+                HashSuite::Shake,
+                &xor.sk_prf,
+                pk_seed,
+                msg,
+                &mut beaver,
+            )
+            .expect("semi prf_msg");
             assert_eq!(spdz_r, semi_r, "PRF_msg mismatch for msg len {}", msg.len());
             let blocks = ((2 * dims.n + msg.len()) / SHAKE256_RATE + 1) as usize;
             assert_eq!(ctx.triples_consumed(), blocks * TRIPLES_PER_PERMUTATION);
@@ -1107,7 +1526,7 @@ mod tests {
             corrupt_party_mac: None,
         });
         let long_msg = vec![0x42u8; 250];
-        let err = spdz_prf_msg(&xor.sk_prf, pk_seed, &long_msg, &mut ctx)
+        let err = spdz_prf_msg(HashSuite::Shake, &xor.sk_prf, pk_seed, &long_msg, &mut ctx)
             .expect_err("tampered second block must abort");
         assert!(matches!(err, Error::MacCheckFailed { .. }), "got {err:?}");
     }
@@ -1117,7 +1536,7 @@ mod tests {
         let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let pk_seed = &xor.verification_key[..dims.n];
         let tree_ctx = MpcTreeCtx {
             dims,
@@ -1139,6 +1558,7 @@ mod tests {
         .expect("semi FORS tree");
 
         let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        let mut ws = Sha2Workspace::new();
         let spdz = spdz_fors_tree(
             &tree_ctx,
             idx_tree,
@@ -1146,6 +1566,7 @@ mod tests {
             tree_idx,
             selected_local,
             &mut ctx,
+            &mut ws,
         )
         .expect("spdz FORS tree");
         assert_eq!(
@@ -1165,6 +1586,7 @@ mod tests {
             flip_mask: 1,
             corrupt_party_mac: None,
         });
+        let mut ws = Sha2Workspace::new();
         let res = spdz_fors_tree(
             &tree_ctx,
             idx_tree,
@@ -1172,6 +1594,7 @@ mod tests {
             tree_idx,
             selected_local,
             &mut ctx,
+            &mut ws,
         );
         assert!(
             matches!(res, Err(Error::MacCheckFailed { .. })),
@@ -1234,16 +1657,18 @@ mod tests {
         let (_, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
-        let dims = ShakeDims::of(xor.params).expect("dims");
+        let dims = SlhDims::of(xor.params).expect("dims");
         let pk_seed = &xor.verification_key[..dims.n];
         let adrs = adrs_wots_prf(0, 0, 0, 0);
         let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
-        let bytes = spdz_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("spdz prf_sk");
+        let bytes = spdz_prf_sk(HashSuite::Shake, pk_seed, &adrs, &xor.sk_seed, &mut ctx)
+            .expect("spdz prf_sk");
         assert_eq!(bytes.len(), dims.n);
         assert!(!bytes.is_empty());
         let opened = spdz_open(&bytes, &mut ctx).expect("open");
         let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
-        let semi = mpc_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("semi prf_sk");
+        let semi = mpc_prf_sk(HashSuite::Shake, pk_seed, &adrs, &xor.sk_seed, &mut beaver)
+            .expect("semi prf_sk");
         assert_eq!(opened, xor_open(&semi));
     }
 
@@ -1251,7 +1676,7 @@ mod tests {
     fn spdz_pk_root_matches_the_verification_key_root() {
         let (_, parsed, vk) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
-        let dims = ShakeDims::of(ParameterSet::Shake128f).expect("dims");
+        let dims = SlhDims::of(ParameterSet::Shake128f).expect("dims");
         let root = spdz_pk_root(&subset).expect("spdz pk root");
         assert_eq!(root.len(), dims.n);
         assert_eq!(
@@ -1259,5 +1684,145 @@ mod tests {
             &vk[dims.n..2 * dims.n],
             "top-tree root must equal PK.root"
         );
+    }
+
+    /// SHA2 SPDZ PRF / F-chain / PRF_msg match the semi-honest MPC layer and
+    /// the clear-text FIPS 205 SHA2 hashes for both SHA-2 instances
+    /// (HMAC-SHA-256 at category 1, HMAC-SHA-512 + SHA-512 H/T at categories
+    /// 3/5), and active tampering in a SHA-2 compression aborts with
+    /// `MacCheckFailed`.
+    #[test]
+    fn spdz_sha2_prf_f_chain_prf_msg_match_semi_honest_and_tamper_aborts() {
+        for params in [ParameterSet::Sha2_128f, ParameterSet::Sha2_192f] {
+            let suite = params.hash_suite();
+            let (seed, parsed, _) = test_shares(params);
+            let subset = [&parsed[0], &parsed[2]];
+            let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+            let n = params.n();
+            let pk_seed = &xor.verification_key[..n];
+            let sk_seed = &seed[..n];
+            let sk_prf = &seed[n..2 * n];
+            let adrs = adrs_wots_prf(3, 42, 7, 11);
+            let hash_adrs = adrs_wots_hash(3, 42, 7, 11, 0);
+
+            // PRF(PK.seed, [SK.seed], ADRS) then a 5-step F chain.
+            let mut ctx = SpdzContext::generate(2, 0).expect("spdz ctx");
+            let sk = spdz_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut ctx)
+                .expect("spdz sha2 prf_sk");
+            let chain = spdz_f_chain(suite, pk_seed, &hash_adrs, 0, 5, sk, &mut ctx)
+                .expect("spdz sha2 f chain");
+            let spdz_out = spdz_open(&chain, &mut ctx).expect("open");
+
+            let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+            let sk_sh = mpc_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut beaver)
+                .expect("semi sha2 prf_sk");
+            assert_eq!(xor_open(&sk_sh), pub_f(suite, pk_seed, &adrs, sk_seed));
+            let semi_out =
+                mpc_f_chain_and_open(suite, pk_seed, &hash_adrs, 0, 5, sk_sh, &mut beaver)
+                    .expect("semi chain");
+            assert_eq!(
+                spdz_out, semi_out,
+                "{params:?} SPDZ SHA2 chain must match semi-honest"
+            );
+            let plain = pub_f_chain(
+                suite,
+                pk_seed,
+                &hash_adrs,
+                0,
+                5,
+                &pub_f(suite, pk_seed, &adrs, sk_seed),
+            );
+            assert_eq!(
+                spdz_out, plain,
+                "{params:?} SPDZ SHA2 chain must match FIPS 205"
+            );
+
+            // PRF_msg([SK.prf], PK.seed, msg).
+            let msg = b"spdz sha2 prf_msg vector";
+            let mut ctx = SpdzContext::generate(2, 0).expect("spdz ctx");
+            let r = spdz_prf_msg(suite, &xor.sk_prf, pk_seed, msg, &mut ctx)
+                .expect("spdz sha2 prf_msg");
+            let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+            let semi_r = crate::mpc_prf::mpc_prf_msg(suite, &xor.sk_prf, pk_seed, msg, &mut beaver)
+                .expect("semi sha2 prf_msg");
+            assert_eq!(r, semi_r, "{params:?} SPDZ PRF_msg must match semi-honest");
+            assert_eq!(r, pub_prf_msg(suite, sk_prf, pk_seed, msg));
+
+            // Active tampering in a SHA-2 compression aborts with MacCheckFailed.
+            let mut ctx = SpdzContext::generate(2, 0).expect("spdz ctx");
+            ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
+                target_gate: Some(5),
+                flip_mask: 1 << 13,
+                corrupt_party_mac: None,
+            });
+            let err = spdz_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut ctx)
+                .expect_err("tampered SHA-2 compression must abort");
+            assert!(
+                matches!(err, Error::MacCheckFailed { .. }),
+                "{params:?} expected MacCheckFailed, got {err:?}"
+            );
+        }
+    }
+
+    /// One SHA2-128f XMSS layer under SPDZ (~4.2k SHA-256 compressions,
+    /// ~17M authenticated triples): run with `cargo test -p
+    /// confium-tc-slh-dsa --release -- --ignored spdz_sha2_xmss_layer`.
+    #[test]
+    #[ignore = "heavy: SHA2-128f XMSS layer under SPDZ (~17M triples); run with --release --ignored"]
+    fn spdz_sha2_xmss_layer_matches_semi_honest_layer() {
+        let params = ParameterSet::Sha2_128f;
+        let (_, parsed, _) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = SlhDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+        let msg = [0x42u8; 16];
+        let (layer, idx_tree, idx_leaf) = (0u32, 7u64, 3u32);
+
+        let tree_ctx = MpcTreeCtx {
+            dims,
+            pk_seed,
+            sk_seed_shares: &xor.sk_seed,
+        };
+        let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+        let (semi_sig, semi_root) =
+            mpc_xmss_layer(&tree_ctx, layer, idx_tree, idx_leaf, &msg, &mut beaver)
+                .expect("semi-honest layer");
+
+        let out = spdz_xmss_layer(&subset, layer, idx_tree, idx_leaf, &msg).expect("spdz layer");
+        assert_eq!(out.sig_and_auth, semi_sig, "sig+auth bytes must match");
+        assert_eq!(out.root, semi_root, "XMSS root must match");
+        assert!(out.triples > 10_000_000, "got {} triples", out.triples);
+    }
+
+    /// Full FIPS 205 SHA2-128f signature with every SPDZ-authenticated layer
+    /// (~92k SHA-256 compressions, ~380M triples): run with `cargo test -p
+    /// confium-tc-slh-dsa --release -- --ignored spdz_sign_sha2_full`.
+    #[test]
+    #[ignore = "heavy: full SPDZ SHA2-128f signing (~380M triples); run with --release --ignored"]
+    fn spdz_sign_sha2_full_matches_single_holder() {
+        let params = ParameterSet::Sha2_128f;
+        let (seed, parsed, vk) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"full SPDZ SLH-DSA-SHA2-128f";
+        let out = spdz_sign_sha2(&subset, msg, &[], None).expect("spdz sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(out.signature, plain, "SPDZ signature must be bit-identical");
+    }
+
+    /// The SPDZ PK.root derivation covers SHA2 parameter sets (#740).
+    #[test]
+    #[ignore = "heavy: SHA2-128f top XMSS tree under SPDZ (~17M triples); run with --release --ignored"]
+    fn spdz_pk_root_sha2_matches_the_verification_key_root() {
+        let params = ParameterSet::Sha2_128f;
+        let (_, parsed, vk) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let dims = SlhDims::of(params).expect("dims");
+        let root = spdz_pk_root(&subset).expect("spdz pk root");
+        assert_eq!(root.len(), dims.n);
+        assert_eq!(root.as_slice(), &vk[dims.n..2 * dims.n]);
     }
 }

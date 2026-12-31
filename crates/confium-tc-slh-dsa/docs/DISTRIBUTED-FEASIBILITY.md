@@ -99,8 +99,9 @@ transport for the OT rounds, a single-session tree (the framework's
 `Session` round counter is a `u8`, i.e. at most 255 rounds per session;
 the networked driver instead chains per-permutation sessions), running the
 chained tree sessions over real network transports per session (the scheme
-itself is exercised over `confium-net-noise`), SHA2 parameter sets, and
-distributed keygen.
+itself is exercised over `confium-net-noise`), a networked framework session
+scheme for the SHA2 sets (their circuits run on the in-process SPDZ layer),
+and distributed keygen.
 **Two-party OT preprocessing (#739) — wired.** The shared
 `confium_tc_core::boolean_mpc::ot` stack (Chou–Orlandi base OT, IKNP
 extension with the ALSZ15 malicious-receiver consistency check, minimum κ
@@ -143,6 +144,14 @@ run: at that throughput the 128f full signature (≈ 55M triples ≈ 35B
 OTs) and the top XMSS tree (≈ 2.5M triples ≈ 1.6B OTs) are offline-heavy
 beyond a practical test run.
 
+**SHA2 parameter sets (#740) — wired.** The shared Boolean-MPC SHA-256 /
+SHA-512 circuits (`confium_tc_core::boolean_mpc::sha2`) and the FIPS 205
+SHA2 HMAC-bound instantiations cover the six `SLH-DSA-SHA2-*` sets in both
+the semi-honest (`mpc_prf`) and the SPDZ-authenticated (`mpc_spdz_prf`)
+layers, byte-identical to deterministic FIPS 205 signing. What remains: a
+networked `SPDZ-SHA2-MPC` framework session scheme (the existing
+`SPDZ-KECCAK-MPC` scheme is Keccak-round specific), i.e. the session-engine
+counterpart of `xmss_session` for SHA2.
 `mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from the seed shares
 under the SPDZ top-XMSS-tree layer (MPC keygen derivation); cheater
 identification on abort is available for `n >= 3` (degree-1 Shamir/RS MAC
@@ -169,10 +178,15 @@ sharing; `MacCheckFailed { parties }`).
    AND-gate values, and synchronize. Reuse the `confium-tc-core` session
    registry and `confium-net-noise` transport for party-to-party channels
    and the coordinator/signerd deployment for session orchestration.
-4. **SHA2 parameter sets.** Only SHAKE (Keccak) sets have Boolean-MPC
-   circuits. SHA2 sets need Boolean-MPC SHA-256/SHA-512 circuits and the
-   FIPS 205 SHA2 HMAC-bound instantiations; this is a separate circuit
-   effort, not a parameter change.
+4. **SHA2 parameter sets.** The shared Boolean-MPC SHA-256 / SHA-512
+   circuits (`confium_tc_core::boolean_mpc::sha2`) and the FIPS 205 SHA2
+   HMAC-bound instantiations now cover the six `SLH-DSA-SHA2-*` sets in
+   both the semi-honest (`mpc_prf`) and the SPDZ-authenticated
+   (`mpc_spdz_prf`) layers (#740), byte-identical to deterministic FIPS
+   205 signing. What remains: a networked `SPDZ-SHA2-MPC` framework
+   session scheme (the existing `SPDZ-KECCAK-MPC` scheme is Keccak-round
+   specific), i.e. the session-engine counterpart of `xmss_session` for
+   SHA2.
 5. **Distributed keygen (`PK.root`).** Current joint-entropy DKG
    (`dkg_dealerless`) commits/shares the seed but evaluates `PK.root`
    control-grade. Full distribution requires evaluating the top XMSS

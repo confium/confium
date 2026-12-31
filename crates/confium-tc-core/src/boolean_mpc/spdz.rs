@@ -221,6 +221,25 @@ impl AuthLane {
         }
     }
 
+    /// Shift the 64 bit-lanes left by `r` (public lane permutation, 0 rounds):
+    /// output lane `l` equals input lane `l - r` (zero for the bottom `r`
+    /// lanes), and each per-bit MAC moves with its lane.
+    #[must_use]
+    pub fn shift_left(&self, r: u32) -> Self {
+        let shift = r as usize;
+        if shift >= 64 {
+            return Self::default();
+        }
+        let mut macs = [0u64; 64];
+        for (j, dst) in macs.iter_mut().enumerate().skip(shift) {
+            *dst = self.macs[j - shift];
+        }
+        Self {
+            val: self.val << shift,
+            macs,
+        }
+    }
+
     /// Rotate bits left by `r` (`0..64`), permuting the per-bit MACs in tandem (0 rounds).
     #[must_use]
     pub fn rotate_left(&self, r: u32) -> Self {

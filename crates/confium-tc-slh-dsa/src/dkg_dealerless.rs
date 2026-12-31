@@ -13,12 +13,13 @@
 //! deriving FIPS 205 `PK.root` requires evaluating the top XMSS hash tree
 //! over `SK.seed`. [`seal_joint_shares_into_blobs`] derives `PK.root` under
 //! the in-process SPDZ top-XMSS-tree layer ([`mpc_pk_root_from_joint`]) for
-//! the six `SLH-DSA-SHAKE-*` parameter sets — no party reconstructs
-//! `(SK.seed ‖ SK.prf)`. The six SHA2 parameter sets still use the
-//! control-grade derivation (transient reconstruction, zeroized immediately)
-//! until their Boolean-MPC hash circuits land (#740). Both emit standard
-//! `CMSLH` share blobs compatible with [`crate::inprocess::threshold_sign`].
+//! all twelve FIPS 205 parameter sets — SHAKE256 / Keccak-f[1600] for the six
+//! `SLH-DSA-SHAKE-*` sets and the SHA-256 / SHA-512 circuits for the six
+//! `SLH-DSA-SHA2-*` sets (#740) — so no party reconstructs
+//! `(SK.seed ‖ SK.prf)`. The sealed output is standard `CMSLH` share blobs
+//! compatible with [`crate::inprocess::threshold_sign`].
 
+use confium_tc::boolean_mpc::sha2::Sha2Workspace;
 use confium_tc::boolean_mpc::spdz::SpdzContext;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
@@ -27,11 +28,10 @@ use crate::dealer::{DealerOutput, pack_share_blobs};
 use crate::error::{Error, Result};
 use crate::gf;
 use crate::hash::shake256_32;
-use crate::mpc_prf::{MpcTreeCtx, ShakeDims};
+use crate::mpc_prf::{MpcTreeCtx, SlhDims};
 use crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx;
 use crate::params::ParameterSet;
 use crate::shamir;
-use crate::sig::derive_verification_key;
 
 const PK_SEED_COMMIT_DOMAIN: &[u8] = b"confium-slh-dkg-pkseed-v1";
 const PK_SEED_FINAL_DOMAIN: &[u8] = b"confium-slh-dkg-pkseed-final-v1";
@@ -426,19 +426,21 @@ fn validated_joint_shares(shares: &[JointSlhShare]) -> Result<Vec<&JointSlhShare
 /// jointly-generated DKG shares with `PK.root` evaluated under the in-process
 /// SPDZ top-XMSS-tree layer — no party reconstructs `(SK.seed ‖ SK.prf)`.
 ///
-/// Covered for the six `SLH-DSA-SHAKE-*` parameter sets; the SHA2 sets return
-/// an error until their Boolean-MPC hash circuits land (#740).
+/// Covered for all twelve FIPS 205 parameter sets: Keccak-f[1600] / SHAKE256
+/// for the six `SLH-DSA-SHAKE-*` sets and the SHA-256 / SHA-512 circuits for
+/// the six `SLH-DSA-SHA2-*` sets (#740).
 ///
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] if `shares` is not a consistent full roster
-/// (`1..=N`) of one parameter set / threshold, or if the parameter set has no
-/// distributed (Boolean-MPC) hash circuit.
+/// (`1..=N`) of one parameter set / threshold, or propagates the
+/// authenticated hash errors and [`Error::MacCheckFailed`] on detected
+/// active corruption.
 pub fn mpc_pk_root_from_joint(shares: &[JointSlhShare]) -> Result<Vec<u8>> {
     let ordered = validated_joint_shares(shares)?;
     let first = ordered[0];
     let t = usize::try_from(first.threshold).expect("threshold fits");
-    let dims = ShakeDims::of(first.params)?;
+    let dims = SlhDims::of(first.params)?;
     let n = dims.n;
     let xs: Vec<u8> = ordered.iter().take(t).map(|s| s.party_id as u8).collect();
     let lambdas = shamir::lagrange_at_zero(&xs)?;
@@ -456,9 +458,10 @@ pub fn mpc_pk_root_from_joint(shares: &[JointSlhShare]) -> Result<Vec<u8>> {
         sk_seed_shares: &sk_seed,
     };
     let mut ctx = SpdzContext::generate(t, 0)?;
+    let mut ws = Sha2Workspace::new();
     let top_layer = u32::try_from(dims.d - 1).expect("layer index fits u32");
     let msg = vec![0u8; dims.n];
-    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, &mut ctx)?;
+    let (_sig, root) = spdz_xmss_layer_with_ctx(&tree, top_layer, 0, 0, &msg, &mut ctx, &mut ws)?;
     let mut vk = Vec::with_capacity(dims.n * 2);
     vk.extend_from_slice(&first.pk_seed);
     vk.extend_from_slice(&root);
@@ -469,46 +472,19 @@ pub fn mpc_pk_root_from_joint(shares: &[JointSlhShare]) -> Result<Vec<u8>> {
 /// `PK.seed ‖ PK.root` from the jointly-generated shares and pack standard
 /// `CMSLH` share blobs ready for [`crate::inprocess::threshold_sign`].
 ///
-/// For the six `SLH-DSA-SHAKE-*` parameter sets `PK.root` is evaluated under
-/// the in-process SPDZ top-XMSS-tree layer ([`mpc_pk_root_from_joint`]) — no
-/// seed reconstruction. The six SHA2 parameter sets keep the control-grade
-/// derivation (reconstructing `(SK.seed ‖ SK.prf)` transiently and zeroizing
-/// it immediately) until their Boolean-MPC hash circuits land (#740).
+/// `PK.root` is evaluated under the in-process SPDZ top-XMSS-tree layer
+/// ([`mpc_pk_root_from_joint`]) for all twelve parameter sets — no seed
+/// reconstruction.
 ///
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] if `shares` does not contain all `N`
-/// consistent party shares `1..=N`.
+/// consistent party shares `1..=N`, or propagates the authenticated hash
+/// errors.
 pub fn seal_joint_shares_into_blobs(shares: &[JointSlhShare]) -> Result<DealerOutput> {
     let ordered = validated_joint_shares(shares)?;
     let first = ordered[0];
-
-    let is_shake = matches!(
-        first.params,
-        ParameterSet::Shake128s
-            | ParameterSet::Shake128f
-            | ParameterSet::Shake192s
-            | ParameterSet::Shake192f
-            | ParameterSet::Shake256s
-            | ParameterSet::Shake256f
-    );
-    let vk = if is_shake {
-        mpc_pk_root_from_joint(shares)?
-    } else {
-        // SHA2 sets: control-grade derivation until #740 (distributed SHA2
-        // circuits). Reconstruct transiently from the first T shares to
-        // derive PK.root, then zeroize.
-        let t = usize::try_from(first.threshold).expect("threshold fits");
-        let pairs: Vec<(u8, &[u8])> = ordered
-            .iter()
-            .take(t)
-            .map(|s| (s.party_id as u8, s.share_bytes.as_slice()))
-            .collect();
-        let mut joint_seed = shamir::reconstruct(&pairs, first.threshold)?;
-        let vk = derive_verification_key(first.params, &joint_seed, &first.pk_seed)?;
-        joint_seed.zeroize();
-        vk
-    };
+    let vk = mpc_pk_root_from_joint(shares)?;
 
     let raw_shares: Vec<Vec<u8>> = ordered.iter().map(|s| s.share_bytes.clone()).collect();
     Ok(pack_share_blobs(
@@ -524,46 +500,64 @@ pub fn seal_joint_shares_into_blobs(shares: &[JointSlhShare]) -> Result<DealerOu
 mod tests {
     use super::*;
     use crate::inprocess as drv;
+    use crate::sig::derive_verification_key;
+
+    /// Run the joint-entropy dealer-less DKG for `params` and return the
+    /// jointly verified shares.
+    fn run_joint_dkg(params: ParameterSet) -> Vec<JointSlhShare> {
+        let mut parties: Vec<SlhDealerlessDkgParty> = (1..=3)
+            .map(|i| SlhDealerlessDkgParty::new(params, i, 2, 3).expect("new"))
+            .collect();
+        let r1: Vec<_> = parties
+            .iter()
+            .map(SlhDealerlessDkgParty::round1_commit)
+            .collect();
+        let mut broadcasts = Vec::new();
+        let mut all_shares = Vec::new();
+        for p in &mut parties {
+            let (b, s) = p.round2_deal(&r1).expect("r2");
+            broadcasts.push(b);
+            all_shares.push(s);
+        }
+        let mut joint_shares = Vec::new();
+        for (recv_idx, p) in parties.iter().enumerate() {
+            let incoming: Vec<_> = all_shares.iter().map(|v| v[recv_idx].clone()).collect();
+            let SlhDkgFinalizeOutcome::Complete(js) = p
+                .round3_verify_and_aggregate(&broadcasts, &incoming)
+                .expect("r3")
+            else {
+                panic!("honest SLH DKG aborted");
+            };
+            joint_shares.push(js);
+        }
+        joint_shares
+    }
+
+    fn assert_sealed_dkg_signs_and_verifies(params: ParameterSet) {
+        let joint_shares = run_joint_dkg(params);
+        let sealed = seal_joint_shares_into_blobs(&joint_shares).expect("seal");
+        let msg = b"joint-entropy slh-dsa over hybrid";
+        for subset in [[0usize, 1], [1, 2], [0, 2]] {
+            let blobs: Vec<Vec<u8>> = subset.iter().map(|&i| sealed.shares[i].clone()).collect();
+            let sig = drv::threshold_sign(&blobs, 2, msg).expect("threshold sign");
+            drv::verify(params, &sealed.verification_key, msg, &sig)
+                .expect("standard FIPS 205 verify");
+        }
+    }
 
     #[test]
     fn joint_entropy_dkg_then_threshold_sign_and_verify() {
-        for params in [ParameterSet::Shake128f, ParameterSet::Sha2_128f] {
-            let mut parties: Vec<SlhDealerlessDkgParty> = (1..=3)
-                .map(|i| SlhDealerlessDkgParty::new(params, i, 2, 3).expect("new"))
-                .collect();
-            let r1: Vec<_> = parties
-                .iter()
-                .map(SlhDealerlessDkgParty::round1_commit)
-                .collect();
-            let mut broadcasts = Vec::new();
-            let mut all_shares = Vec::new();
-            for p in &mut parties {
-                let (b, s) = p.round2_deal(&r1).expect("r2");
-                broadcasts.push(b);
-                all_shares.push(s);
-            }
-            let mut joint_shares = Vec::new();
-            for (recv_idx, p) in parties.iter().enumerate() {
-                let incoming: Vec<_> = all_shares.iter().map(|v| v[recv_idx].clone()).collect();
-                let SlhDkgFinalizeOutcome::Complete(js) = p
-                    .round3_verify_and_aggregate(&broadcasts, &incoming)
-                    .expect("r3")
-                else {
-                    panic!("honest SLH DKG aborted");
-                };
-                joint_shares.push(js);
-            }
+        assert_sealed_dkg_signs_and_verifies(ParameterSet::Shake128f);
+    }
 
-            let sealed = seal_joint_shares_into_blobs(&joint_shares).expect("seal");
-            let msg = b"joint-entropy slh-dsa over hybrid";
-            for subset in [[0usize, 1], [1, 2], [0, 2]] {
-                let blobs: Vec<Vec<u8>> =
-                    subset.iter().map(|&i| sealed.shares[i].clone()).collect();
-                let sig = drv::threshold_sign(&blobs, 2, msg).expect("threshold sign");
-                drv::verify(params, &sealed.verification_key, msg, &sig)
-                    .expect("standard FIPS 205 verify");
-            }
-        }
+    /// SHA2 sets derive `PK.root` under the SPDZ SHA-2 top-XMSS-tree layer —
+    /// heavy (~4.2k SHA-256 compressions, ~17M authenticated triples): run
+    /// with `cargo test -p confium-tc-slh-dsa --release -- --ignored
+    /// joint_entropy_dkg_sha2`.
+    #[test]
+    #[ignore = "heavy: SHA2-128f SPDZ PK.root derivation (~17M triples); run with --release --ignored"]
+    fn joint_entropy_dkg_sha2_128f_then_threshold_sign_and_verify() {
+        assert_sealed_dkg_signs_and_verifies(ParameterSet::Sha2_128f);
     }
 
     #[test]
@@ -619,7 +613,7 @@ mod tests {
         let sig = drv::threshold_sign(&blobs, 2, msg).expect("threshold sign");
         drv::verify(params, &expected, msg, &sig).expect("verify with MPC-derived key");
 
-        // SHA2 sets are not covered by the distributed layer yet (#740).
+        // Malformed rosters are rejected for SHA2 sets too.
         let sha2_js = vec![JointSlhShare {
             params: ParameterSet::Sha2_128f,
             party_id: 1,
