@@ -23,10 +23,16 @@
 //!   [`BooleanMpcError::MacCheckFailed`].
 //!
 //! Shared by the ML-KEM MPC-over-FO Keccak/FO layer (`confium-tc-ml-kem`,
-//! re-exported as `mpc_spdz`) and the planned full-MPC ML-DSA / SLH-DSA
-//! upgrades. Like the rest of this module, the preprocessing (MAC key and
-//! authenticated triples) comes from the OS RNG: the caller's process models
-//! the trusted preprocessor.
+//! re-exported as `mpc_spdz`) and the full-MPC ML-DSA / SLH-DSA layers.
+//! [`SpdzContext::generate`] takes its preprocessing (MAC key and
+//! authenticated triples) from the OS RNG, modelling a trusted preprocessor.
+//! The two-party OT paths remove that assumption:
+//! [`SpdzContext::from_preprocessed_two_party`] consumes an OT-generated
+//! bundle, and [`SpdzContext::from_two_party_ot_with_key`] /
+//! [`SpdzContext::from_two_party_ot`] build a streaming context whose MAC key
+//! shares are the two parties' OT key shares and whose triples are generated
+//! lazily from the OT stack in bounded batches (and whose input sharing uses
+//! OT rather than a dealer's `alpha`). Multi-party OT preprocessing is #738.
 
 use sha3::{Digest as _, Sha3_256};
 use zeroize::Zeroize;
@@ -305,6 +311,23 @@ impl OpenedTranscript {
     }
 }
 
+/// Where a [`SpdzContext`] draws triples from when its pool runs low.
+#[derive(Clone, Copy)]
+enum TripleSource {
+    /// OS-RNG trusted-preprocessor generator (models a trusted dealer).
+    Trusted,
+    /// Two-party OT preprocessing: triples are generated lazily from
+    /// [`super::ot::lane_triples_two_party_with_key`] under the OT-derived
+    /// [`super::ot::AuthKey`] in batches of at least `batch_words` 64-lane
+    /// triples.
+    TwoPartyOt {
+        /// The two-party Boolean MAC key pair (`α = Δ0 ⊕ Δ1`).
+        key: super::ot::AuthKey,
+        /// Minimum refill batch size in 64-lane triples.
+        batch_words: usize,
+    },
+}
+
 /// SPDZ/TinyOT active-security session holding secret-shared `alpha`,
 /// preprocessed authenticated Beaver triples, and the MAC check transcript.
 pub struct SpdzContext {
@@ -316,11 +339,16 @@ pub struct SpdzContext {
     opened: OpenedTranscript,
     gates_evaluated: usize,
     fault: ActiveFaultInjection,
+    source: TripleSource,
 }
 
 impl Drop for SpdzContext {
     fn drop(&mut self) {
         self.alpha_shares.zeroize();
+        if let TripleSource::TwoPartyOt { key, .. } = &mut self.source {
+            key.delta0 = 0;
+            key.delta1 = 0;
+        }
         for party in &mut self.triples {
             for t in party.iter_mut() {
                 t.zeroize();
@@ -592,6 +620,7 @@ impl SpdzContext {
             opened: OpenedTranscript::new(n_parties),
             gates_evaluated: 0,
             fault: ActiveFaultInjection::default(),
+            source: TripleSource::Trusted,
         })
     }
 
@@ -661,6 +690,7 @@ impl SpdzContext {
             opened: OpenedTranscript::new(n),
             gates_evaluated: 0,
             fault: ActiveFaultInjection::default(),
+            source: TripleSource::Trusted,
         })
     }
 
@@ -684,16 +714,69 @@ impl SpdzContext {
         Self::from_preprocessed(alpha_shares.to_vec(), party_triples.into_iter().collect())
     }
 
+    /// Build a streaming two-party OT-backed context: the Boolean MAC key
+    /// shares come from OT and every triple the circuit consumes beyond the
+    /// initial pool is generated lazily from the two-party OT stack
+    /// ([`super::ot::lane_triples_two_party_with_key`]) in batches of
+    /// `batch_words` 64-lane triples — no trusted preprocessor and no global
+    /// OS-RNG triple generation.
+    ///
+    /// Authenticated input sharing ([`Self::authenticate_owned_lane`],
+    /// [`Self::authenticate_lanes`]) on an OT-backed context also uses OT
+    /// (COT authenticated bits + one-time-padded public difference) instead
+    /// of the dealer's `alpha`.
+    #[must_use]
+    pub fn from_two_party_ot_with_key(key: super::ot::AuthKey, batch_words: usize) -> Self {
+        let alpha_shares = key.alpha_shares();
+        Self {
+            n_parties: 2,
+            alpha_shares: alpha_shares.to_vec(),
+            triples: vec![Vec::new(), Vec::new()],
+            cursor: 0,
+            total_consumed: 0,
+            opened: OpenedTranscript::new(2),
+            gates_evaluated: 0,
+            fault: ActiveFaultInjection::default(),
+            source: TripleSource::TwoPartyOt {
+                key,
+                batch_words: batch_words.max(1),
+            },
+        }
+    }
+
+    /// Build a streaming two-party OT-backed context with a fresh Boolean
+    /// [`super::ot::AuthKey`] (see [`Self::from_two_party_ot_with_key`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::Ot`] on RNG failure.
+    pub fn from_two_party_ot(batch_words: usize) -> Result<Self, BooleanMpcError> {
+        let key = super::ot::AuthKey::random().map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+        Ok(Self::from_two_party_ot_with_key(key, batch_words))
+    }
+
     fn ensure_triples(&mut self, count: usize) -> Result<(), BooleanMpcError> {
         let have = self.triples[0].len().saturating_sub(self.cursor);
         if have >= count {
             return Ok(());
         }
-        let extra = (count - have).max(REFILL_AUTH_TRIPLES);
-        let alpha = self.alpha_total();
-        let more = sample_auth_triples(self.n_parties, extra, alpha)?;
-        for (party, triples) in self.triples.iter_mut().zip(more) {
-            party.extend(triples);
+        match self.source {
+            TripleSource::Trusted => {
+                let extra = (count - have).max(REFILL_AUTH_TRIPLES);
+                let alpha = self.alpha_total();
+                let more = sample_auth_triples(self.n_parties, extra, alpha)?;
+                for (party, triples) in self.triples.iter_mut().zip(more) {
+                    party.extend(triples);
+                }
+            }
+            TripleSource::TwoPartyOt { key, batch_words } => {
+                let want = (count - have).max(batch_words);
+                let more = super::ot::lane_triples_two_party_with_key(want, &key)
+                    .map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+                for (party, triples) in self.triples.iter_mut().zip(more) {
+                    party.extend(triples);
+                }
+            }
         }
         Ok(())
     }
@@ -728,16 +811,38 @@ impl SpdzContext {
     /// value share carries `word`, every other value share is zero, and every
     /// party receives a random MAC share so the MACs XOR to `alpha * bits(word)`.
     ///
+    /// On an OT-backed context ([`Self::from_two_party_ot_with_key`]) the
+    /// authentication uses fresh COT authenticated bits and the owner's
+    /// one-time-padded difference (no dealer and no global `alpha`); on the
+    /// trusted context it uses the OS-RNG trusted-preprocessor sharing.
+    ///
     /// # Errors
     ///
     /// Returns [`BooleanMpcError::PartyCountMismatch`] if `owner` is out of
-    /// range, or [`BooleanMpcError::Randomness`] if the OS RNG fails.
+    /// range, [`BooleanMpcError::Ot`] if OT input authentication fails, or
+    /// [`BooleanMpcError::Randomness`] if the OS RNG fails.
     pub fn authenticate_owned_lane(
         &self,
         owner: usize,
         word: u64,
     ) -> Result<Vec<AuthLane>, BooleanMpcError> {
-        share_owned_lane_trusted(self.alpha_total(), self.n_parties, owner, word)
+        if owner >= self.n_parties {
+            return Err(BooleanMpcError::PartyCountMismatch {
+                expected: self.n_parties,
+                got: owner + 1,
+            });
+        }
+        match self.source {
+            TripleSource::Trusted => {
+                share_owned_lane_trusted(self.alpha_total(), self.n_parties, owner, word)
+            }
+            TripleSource::TwoPartyOt { key, .. } => {
+                let shares =
+                    super::ot::authenticate_owned_lanes_two_party_with_key(owner, &[word], &key)
+                        .map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+                Ok(vec![shares[0][0], shares[1][0]])
+            }
+        }
     }
 
     /// Configure an active fault injection (for testing malicious corruption detection).
@@ -777,15 +882,30 @@ impl SpdzContext {
     /// Authenticate a plain lane layout by attaching preprocessed `GF(2^64)`
     /// per-bit MAC shares (the simulator's input-sharing step).
     ///
+    /// On an OT-backed two-party context ([`Self::from_two_party_ot_with_key`])
+    /// the lanes are shared from fresh COT authenticated bits plus the
+    /// one-time-padded public difference, so no dealer `alpha` is used.
+    ///
     /// # Errors
     ///
-    /// Returns [`BooleanMpcError::Randomness`] if the OS RNG fails.
+    /// Returns [`BooleanMpcError::Ot`] if OT input authentication fails, or
+    /// [`BooleanMpcError::Randomness`] if the OS RNG fails.
     pub fn authenticate_lanes(
         &self,
         plain_lanes: &[u64],
     ) -> Result<Vec<Vec<AuthLane>>, BooleanMpcError> {
-        let alpha = self.alpha_total();
-        share_lanes_trusted(alpha, self.n_parties, plain_lanes)
+        match self.source {
+            TripleSource::Trusted => {
+                let alpha = self.alpha_total();
+                share_lanes_trusted(alpha, self.n_parties, plain_lanes)
+            }
+            TripleSource::TwoPartyOt { key, .. } => {
+                let shares =
+                    super::ot::authenticate_owned_lanes_two_party_with_key(0, plain_lanes, &key)
+                        .map_err(|e| BooleanMpcError::Ot(e.to_string()))?;
+                Ok(vec![shares[0].clone(), shares[1].clone()])
+            }
+        }
     }
 
     /// Evaluate `width` parallel authenticated 64-bit Beaver AND gates,

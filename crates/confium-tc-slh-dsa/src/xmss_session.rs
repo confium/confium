@@ -31,15 +31,22 @@
 //! Trust boundary: identical to [`crate::mpc_spdz_prf`] — the driver runs
 //! all `n` framework [`Session`]s in-process (true network transports plug
 //! in behind the same `round_step` interface, as demonstrated by the
-//! `SPDZ-KECCAK-MPC` Noise e2e test) and preprocessing (MAC key, triples,
-//! input sharing of `SK.seed`) comes from the trusted preprocessor. The
-//! lower hypertree layers and FORS of the full signing entry point remain
-//! on the semi-honest in-process simulator; the signature is byte-identical
-//! to deterministic FIPS 205 signing and verifies with the unmodified
-//! `slh-dsa` verifier.
+//! `SPDZ-KECCAK-MPC` Noise e2e test). [`SessionSponge::new`] takes its MAC
+//! key, triples and `SK.seed` input sharing from the trusted preprocessor;
+//! [`SessionSponge::new_two_party_ot`] (#739) is the two-party path with no
+//! trusted preprocessor: key shares are a fresh OT key pair, each
+//! permutation's 600 triples are generated lazily from the two-party OT
+//! stack in bounded batches, and owned `SK.seed` inputs are authenticated
+//! through COT authenticated bits. The lower hypertree layers and FORS of
+//! the full signing entry point remain on the semi-honest in-process
+//! simulator; the signature is byte-identical to deterministic FIPS 205
+//! signing and verifies with the unmodified `slh-dsa` verifier.
 //!
 //! See `docs/DISTRIBUTED-FEASIBILITY.md` and `SECURITY.md`.
 
+use confium_tc::boolean_mpc::ot::{
+    AuthKey, authenticate_owned_lanes_two_party_with_key, lane_triples_two_party_with_key,
+};
 use confium_tc::boolean_mpc::spdz::{
     AuthLane, AuthLaneBeaverShare, share_owned_lane_trusted, trusted_preprocessing, trusted_triples,
 };
@@ -154,20 +161,86 @@ pub struct SpongeOutput {
     pub opened: Option<Vec<u8>>,
 }
 
+/// Refill batch size (in 64-lane triples) of the streaming two-party OT
+/// triple pool: one bounded IKNP exchange per refill, so only a few
+/// permutations' worth of triples are held at a time.
+const OT_PERMUTATION_TRIPLE_BATCH: usize = 2048;
+
+/// Map an OT-layer failure to this crate's error type.
+fn ot_error(err: confium_tc::boolean_mpc::ot_error::OtError) -> Error {
+    match err {
+        confium_tc::boolean_mpc::ot_error::OtError::Randomness(msg) => Error::Randomness(msg),
+        confium_tc::boolean_mpc::ot_error::OtError::InvalidMessage(msg) => {
+            Error::MalformedShare(msg)
+        }
+    }
+}
+
+/// Streaming two-party OT triple pool for a [`SessionSponge`]: triples are
+/// generated lazily from the OT stack
+/// ([`lane_triples_two_party_with_key`]) under this pool's Boolean
+/// [`AuthKey`] in bounded batches, and consumed triples are reclaimed.
+struct OtTriplePool {
+    key: AuthKey,
+    triples: [Vec<AuthLaneBeaverShare>; 2],
+    cursor: usize,
+}
+
+impl OtTriplePool {
+    fn new(key: AuthKey) -> Self {
+        Self {
+            key,
+            triples: [Vec::new(), Vec::new()],
+            cursor: 0,
+        }
+    }
+
+    /// Take the next `KECCAK_TRIPLES` triple rows (one per party), refilling
+    /// from the OT stack in bounded batches when the pool runs low.
+    fn take_permutation_triples(&mut self) -> Result<Vec<Vec<AuthLaneBeaverShare>>> {
+        if self.triples[0].len() - self.cursor < KECCAK_TRIPLES {
+            if self.cursor > 0 {
+                for party in &mut self.triples {
+                    party.drain(..self.cursor);
+                }
+                self.cursor = 0;
+            }
+            let more = lane_triples_two_party_with_key(OT_PERMUTATION_TRIPLE_BATCH, &self.key)
+                .map_err(ot_error)?;
+            for (party, batch) in self.triples.iter_mut().zip(more) {
+                party.extend(batch);
+            }
+        }
+        let start = self.cursor;
+        self.cursor += KECCAK_TRIPLES;
+        Ok(self
+            .triples
+            .iter()
+            .map(|party| party[start..start + KECCAK_TRIPLES].to_vec())
+            .collect())
+    }
+}
+
 /// Networked SPDZ SHAKE256 sponge over the `SPDZ-KECCAK-MPC` session
 /// scheme: chains single-block `SHAKE256(public_prefix ‖ secret_middle)`
 /// evaluations, one framework session per `Keccak-f[1600]` permutation,
 /// under a single global MAC key `alpha`.
 ///
-/// The sponge models the trusted dealer holding `alpha` and its degree-1
-/// shares; every permutation preprocesses fresh authenticated triples under
-/// the same `alpha` ([`trusted_triples`]), feeds the authenticated state
-/// shares through an `n`-party [`Session`] round loop, and returns the
-/// output state shares (and MAC-checked opened lanes when requested).
+/// [`SessionSponge::new`] models the trusted dealer holding `alpha` and its
+/// degree-1 shares; every permutation preprocesses fresh authenticated
+/// triples under the same `alpha` ([`trusted_triples`]). The two-party OT
+/// path ([`SessionSponge::new_two_party_ot`], #739) instead takes its key
+/// shares from the OT stack (`α = Δ0 ⊕ Δ1`), generates every permutation's
+/// triples lazily from OT under that key, and authenticates owned inputs
+/// (`SK.seed` shares) through COT authenticated bits — no trusted
+/// preprocessor and no global `alpha` in one place.
 pub struct SessionSponge {
     party_count: usize,
+    /// Plaintext global MAC key of the trusted-preprocessor path (unused —
+    /// `0` — on the OT path, which only ever holds the two key shares).
     alpha: u64,
     alpha_shares: Vec<u64>,
+    ot: Option<OtTriplePool>,
     permutations: usize,
 }
 
@@ -190,6 +263,29 @@ impl SessionSponge {
             party_count,
             alpha: pre.alpha,
             alpha_shares: pre.alpha_shares,
+            ot: None,
+            permutations: 0,
+        })
+    }
+
+    /// Create a **two-party OT-backed** sponge (#739): the Boolean MAC key
+    /// shares are a fresh two-party OT key pair (`α = Δ0 ⊕ Δ1`), every
+    /// permutation's 600 authenticated triples are generated lazily from the
+    /// two-party OT stack in bounded batches, and owned `SK.seed` inputs are
+    /// authenticated through COT authenticated bits plus the owner's
+    /// one-time-padded difference. No trusted preprocessor is involved.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Randomness`] or [`Error::MalformedShare`] if the OT
+    /// stack fails.
+    pub fn new_two_party_ot() -> Result<Self> {
+        let key = AuthKey::random().map_err(ot_error)?;
+        Ok(Self {
+            party_count: 2,
+            alpha: 0,
+            alpha_shares: key.alpha_shares().to_vec(),
+            ot: Some(OtTriplePool::new(key)),
             permutations: 0,
         })
     }
@@ -229,14 +325,18 @@ impl SessionSponge {
     }
 
     /// Run one `Keccak-f[1600]` permutation across `n` `SPDZ-KECCAK-MPC`
-    /// sessions with fresh triples under `alpha`; returns each party's
+    /// sessions with fresh triples under `alpha` (trusted path) or fresh
+    /// OT-generated triples (two-party OT path); returns each party's
     /// decoded output state share and opened output lanes.
     fn run_permutation(
         &mut self,
         states: &[[AuthLane; KECCAK_LANES]],
         open_lanes: usize,
     ) -> Result<Vec<([AuthLane; KECCAK_LANES], Vec<u64>)>> {
-        let triples = trusted_triples(self.alpha, self.party_count, KECCAK_TRIPLES)?;
+        let triples = match &mut self.ot {
+            Some(pool) => pool.take_permutation_triples()?,
+            None => trusted_triples(self.alpha, self.party_count, KECCAK_TRIPLES)?,
+        };
         self.run_permutation_with(states, open_lanes, &triples)
     }
 
@@ -380,7 +480,18 @@ impl SessionSponge {
                 for (owner, share) in shares.iter().enumerate() {
                     for (k, chunk) in share.as_chunks::<8>().0.iter().enumerate() {
                         let word = u64::from_le_bytes(*chunk);
-                        let owned = share_owned_lane_trusted(self.alpha, n, owner, word)?;
+                        let owned = match &self.ot {
+                            Some(pool) => {
+                                let rows = authenticate_owned_lanes_two_party_with_key(
+                                    owner,
+                                    &[word],
+                                    &pool.key,
+                                )
+                                .map_err(ot_error)?;
+                                vec![rows[0][0], rows[1][0]]
+                            }
+                            None => share_owned_lane_trusted(self.alpha, n, owner, word)?,
+                        };
                         let idx = base_word + k;
                         for (p, st) in states.iter_mut().enumerate() {
                             st[idx] = st[idx].xor(&owned[p]);
@@ -642,6 +753,55 @@ pub fn mpc_xmss_layer_session_spdz(
     })
 }
 
+/// Two-party OT-preprocessed form of [`mpc_xmss_layer_session_spdz`] (#739):
+/// the same per-permutation `SPDZ-KECCAK-MPC` session layer, but driven by
+/// [`SessionSponge::new_two_party_ot`] — key shares, per-permutation triples
+/// and the `SK.seed` input authentication all come from the two-party OT
+/// stack in bounded batches on demand (no trusted preprocessor).
+///
+/// Requires exactly two participants; n > 2 stays on the trusted-preprocessor
+/// path until multi-party OT preprocessing lands (#738).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] unless two participants are active,
+/// and propagates share-list conversion, authenticated session and OT
+/// errors.
+pub fn mpc_xmss_layer_session_spdz_ot_two_party(
+    shares: &[&PartyShare],
+    layer: u32,
+    idx_tree: u64,
+    idx_leaf: u32,
+    msg_n: &[u8],
+) -> Result<SpdzXmssLayerOutput> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    if xor_shares.sk_seed.len() != 2 {
+        return Err(Error::RosterConfig(
+            "two-party OT preprocessing requires exactly two parties",
+        ));
+    }
+    let dims = ShakeDims::of(xor_shares.params)?;
+    if msg_n.len() != dims.n {
+        return Err(Error::RosterConfig("msg_n must be n bytes"));
+    }
+    let pk_seed = &xor_shares.verification_key[..dims.n];
+    let tree = MpcTreeCtx {
+        dims,
+        pk_seed,
+        sk_seed_shares: &xor_shares.sk_seed,
+    };
+    let mut sponge = SessionSponge::new_two_party_ot()?;
+    let before = sponge.permutations();
+    let (sig_and_auth, root) =
+        session_xmss_layer(&tree, layer, idx_tree, idx_leaf, msg_n, &mut sponge)?;
+    let permutations = sponge.permutations() - before;
+    Ok(SpdzXmssLayerOutput {
+        sig_and_auth,
+        root,
+        triples: permutations * KECCAK_TRIPLES,
+    })
+}
+
 /// Full computation-grade SLH-DSA-SHAKE-* signing with the top XMSS tree
 /// evaluated permutation-by-permutation as `SPDZ-KECCAK-MPC` sessions over
 /// the framework round engine (#664).
@@ -666,6 +826,42 @@ pub fn mpc_sign_shake_top_layer_session_spdz(
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<SpdzSignOutput> {
+    mpc_sign_shake_top_layer_session_spdz_framed(shares, msg, ctx, opt_rand, false)
+}
+
+/// Two-party OT-preprocessed form of
+/// [`mpc_sign_shake_top_layer_session_spdz`] (#739): the top XMSS tree is
+/// evaluated permutation-by-permutation as `SPDZ-KECCAK-MPC` sessions over
+/// the framework round engine with every session's preprocessing drawn lazily
+/// from the two-party OT stack ([`SessionSponge::new_two_party_ot`], no
+/// trusted preprocessor). The lower hypertree layers and FORS stay on the
+/// semi-honest in-process simulator, and the signature is byte-identical to
+/// deterministic FIPS 205 signing.
+///
+/// Note the OT preprocessing cost: the top tree is ≈ 4.2k permutations × 600
+/// 64-lane triples = ≈ 2.5M triples (~1.6B IKNP OTs), so a full run is
+/// offline-heavy (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or the active roster
+/// is not exactly two parties, and propagates signing, session and OT errors.
+pub fn mpc_sign_shake_top_layer_session_spdz_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    mpc_sign_shake_top_layer_session_spdz_framed(shares, msg, ctx, opt_rand, true)
+}
+
+fn mpc_sign_shake_top_layer_session_spdz_framed(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+    ot_two_party: bool,
+) -> Result<SpdzSignOutput> {
     let ctx_len = u8::try_from(ctx.len())
         .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
     let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
@@ -673,8 +869,13 @@ pub fn mpc_sign_shake_top_layer_session_spdz(
     framed.push(ctx_len);
     framed.extend_from_slice(ctx);
     framed.extend_from_slice(msg);
-    let (signature, triples) =
-        crate::mpc_prf::mpc_sign_shake_internal_top_session_spdz(shares, &framed, opt_rand)?;
+    let (signature, triples) = if ot_two_party {
+        crate::mpc_prf::mpc_sign_shake_internal_top_session_spdz_ot_two_party(
+            shares, &framed, opt_rand,
+        )?
+    } else {
+        crate::mpc_prf::mpc_sign_shake_internal_top_session_spdz(shares, &framed, opt_rand)?
+    };
     Ok(SpdzSignOutput { signature, triples })
 }
 
@@ -875,6 +1076,66 @@ mod tests {
             mpc_xmss_layer_session_spdz(&subset[..1], 0, 0, 0, &[0u8; 16]),
             Err(Error::BelowThreshold { .. })
         ));
+        // The OT path is two-party only.
+        let three_share = test_shares(params, 3, 3).1;
+        let three: Vec<&PartyShare> = three_share.iter().collect();
+        assert!(matches!(
+            mpc_xmss_layer_session_spdz_ot_two_party(&three, 0, 0, 0, &[0u8; 16]),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            mpc_xmss_layer_session_spdz_ot_two_party(&subset, 0, 0, 0, &[0u8; 8]),
+            Err(Error::RosterConfig(_))
+        ));
+    }
+
+    /// Two-party OT-backed session sponge (#739): `PRF` opened (one
+    /// permutation) followed by a one-step `F` chain (one permutation), both
+    /// with their `SPDZ-KECCAK-MPC` session preprocessing (600 triples per
+    /// permutation + owned `SK.seed` lane authentication) generated from the
+    /// two-party OT stack in bounded batches instead of the OS-RNG trusted
+    /// preprocessor. The opened outputs must match plaintext SHAKE256.
+    #[test]
+    #[ignore = "heavy: three OT-preprocessed SPDZ-KECCAK-MPC permutation sessions (~1.4M IKNP OTs); run with -- --ignored"]
+    fn session_sponge_two_party_ot_prf_and_f_chain_match_plaintext() {
+        let params = ParameterSet::Shake128f;
+        let (seed, parsed, _) = test_shares(params, 2, 3);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = ShakeDims::of(xor.params).expect("dims");
+        let n = dims.n;
+        let pk_seed = &xor.verification_key[..n];
+        let plain_sk_seed = &seed[..n];
+        let adrs = adrs_wots_prf(2, 5, 1, 7);
+        let hash_adrs = adrs_wots_hash(2, 5, 1, 7, 0);
+        let plain_sk = shake256_pub(&[pk_seed, &adrs, plain_sk_seed], n);
+
+        let mut sponge = SessionSponge::new_two_party_ot().expect("ot sponge");
+        assert_eq!(sponge.party_count(), 2);
+        let opened_sk = sponge
+            .prf_sk(pk_seed, &adrs, &xor.sk_seed, true)
+            .expect("ot session prf_sk");
+        assert_eq!(
+            opened_sk.opened.as_deref(),
+            Some(plain_sk.as_slice()),
+            "opened PRF output matches plaintext"
+        );
+        let sk = sponge
+            .prf_sk(pk_seed, &adrs, &xor.sk_seed, false)
+            .expect("ot session prf_sk hidden");
+        assert!(sk.opened.is_none());
+        let chain = sponge
+            .f_chain(pk_seed, &hash_adrs, 0, 1, sk.shared, true)
+            .expect("ot session f_chain");
+        let expected = pub_f_chain(pk_seed, &hash_adrs, 0, 1, &plain_sk);
+        assert_eq!(
+            chain.opened.as_deref(),
+            Some(expected.as_slice()),
+            "OT-session F chain endpoint matches plaintext"
+        );
+        // 1 (opened PRF) + 1 (hidden PRF) + 1 (F chain) permutations.
+        assert_eq!(sponge.permutations(), 3);
+        assert_eq!(sponge.triples_consumed(), 3 * KECCAK_TRIPLES);
     }
 
     /// Full FIPS 205 signature with the top XMSS tree evaluated as
@@ -896,6 +1157,35 @@ mod tests {
         assert_eq!(
             out.signature, plain,
             "session top-layer signature must be bit-identical to deterministic FIPS 205 signing"
+        );
+        assert!(out.permutations() > 4000, "got {}", out.permutations());
+    }
+
+    /// Full FIPS 205 signature with the top XMSS tree evaluated as
+    /// `SPDZ-KECCAK-MPC` sessions whose preprocessing is drawn from the
+    /// streaming two-party OT stack (#739, no trusted preprocessor).
+    ///
+    /// Offline-heavy: the top tree is ≈ 4.2k permutations × 600 64-lane
+    /// triples = ≈ 2.5M triples (≈ 1.6B IKNP OTs); see `SECURITY.md` and
+    /// `docs/DISTRIBUTED-FEASIBILITY.md` for measured OT throughput and the
+    /// extrapolated cost. The OT wiring itself is covered at bounded scale
+    /// by `session_sponge_two_party_ot_prf_and_f_chain_match_plaintext`.
+    #[test]
+    #[ignore = "heavy: top XMSS tree (≈2.5M triples) via two-party OT sessions; run with --release --ignored"]
+    fn mpc_sign_shake_top_layer_session_spdz_ot_two_party_verifies() {
+        let params = ParameterSet::Shake128f;
+        let (seed, parsed, vk) = test_shares(params, 2, 3);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"OT SPDZ session top-XMSS-tree FIPS 205 signing";
+        let out = mpc_sign_shake_top_layer_session_spdz_ot_two_party(&subset, msg, &[], None)
+            .expect("ot session sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(
+            out.signature, plain,
+            "OT session top-layer signature must be bit-identical to deterministic FIPS 205 signing"
         );
         assert!(out.permutations() > 4000, "got {}", out.permutations());
     }

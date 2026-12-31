@@ -21,10 +21,15 @@
 //!
 //! # Trust boundary
 //!
-//! Triples come from the OS RNG: the caller's process plays the trusted
-//! preprocessor. A deployed protocol replaces this with distributed
-//! (OT-extension based) triple generation; nothing here is secret-shared
-//! against the generator itself.
+//! By default triples come from the OS RNG: the caller's process plays the
+//! trusted preprocessor. The OT preprocessing stack ([`ot`]) removes that
+//! assumption for two parties — the streaming [`ot::TwoPartyOtPreprocessor`],
+//! [`spdz::SpdzContext::from_two_party_ot`] and
+//! [`spdz::SpdzContext::from_preprocessed_two_party`] derive MAC key shares,
+//! triples, daBits and owned-input authentication from base OT + IKNP
+//! extension + COT, with bounded on-demand batch refills. Multi-party
+//! (n > 2) OT preprocessing is #738; the OS-RNG generator remains the
+//! trusted mode for n > 2 tests.
 
 use zeroize::Zeroize;
 

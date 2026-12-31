@@ -353,10 +353,34 @@ Not implemented (deliberately out of scope for the research prototype):
    party only, additive-phase deviations abort without attribution, and
    soundness rests on the online batch MAC check (no separate sacrifice
    check).
-   Remaining: wiring the OT bundles (two-party and n-party) into the
-   networked full-MPC scheme (`mpc::network` currently takes
-   trusted-dealer preprocessing blobs from `preprocess_attempt`) and
-   replacing the default OS-RNG generator for all party counts.
+   **Two-party OT wiring (#739) — done.** `ot::TwoPartyOtPreprocessor` is a
+   streaming two-party OT source under one Boolean `AuthKey` and one `Z_q`
+   key pair: it generates 64-lane authenticated triples, both-domain daBits
+   and OT-authenticated owned inputs (`Z_q` input rows via fresh OT daBits +
+   public one-time-padded difference; Boolean owned lanes via COT
+   authenticated bits) in bounded batches on demand.
+   `SpdzContext::from_two_party_ot` / `from_two_party_ot_with_key` build a
+   streaming context that refills its triple pool from OT lazily
+   (`ensure_triples`) and uses OT input sharing instead of the dealer's
+   `alpha`. `mpc::network::preprocess_attempt_ot_two_party` builds the same
+   `PartyBlob` attempt format from that source, and
+   `mpc::network::sign_networked` selects it whenever the roster has exactly
+   two participants (the trusted-dealer `preprocess_attempt` stays the
+   `n > 2` path; the #738 n-party bundle is not yet wired into the driver). The IKNP `mask`/`decrypt` passes were moved to
+   transposed per-OT words and the ALSZ15 check hashes stream the column
+   XORs, so full-attempt OT triple generation stays linear with bounded
+   buffers. Costs: an ML-DSA-44 attempt draws ≈ 28k 64-lane triples
+   (≈ 21.5M IKNP OTs) plus ≈ 109k daBits (≈ 0.5M OTs) plus ≈ 6k owned `Z_q`
+   key coefficients (≈ 0.7M OTs); the full two-party networked signing test
+   is `#[ignore]` heavy (`networked_two_party_signing_from_ot_preprocessing`).
+   Measured: that test passed in **583.93 s** on a shared 10-core host at
+   load average ≈ 230–350 (dev test profile, opt-level 3 for
+   `confium-tc-core` / `confium-tc` / `confium-tc-ml-dsa` / P-256 / SHAKE /
+   SHA3; triple chunks generated across up to 8 worker threads), producing
+   a standard FIPS 204 signature accepted by the unmodified `ml_dsa`
+   verifier.
+   Remaining: wiring the n-party bundle (#738) into the networked driver,
+   and a network transport for the OT rounds.
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
    full-MPC signing path runs without a trusted dealer. The DKG hardening
