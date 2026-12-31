@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Wire streaming two-party OT preprocessing into networked ML-DSA and SLH-DSA SPDZ paths by @[object]
+
+### Added
+
 - Derive dealer-less DKG PK.root under SPDZ MPC by @[object]
 
 ### Other
