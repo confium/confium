@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.43 by @[object]
+- Record SHA2 measured test timings and heavy-test status ([#767](https://github.com/confium/confium/pull/767)) by @[object]
+
+### Added
+
+- SPDZ-SHA2-MPC networked session scheme for SHA2 sets ([#767](https://github.com/confium/confium/pull/767)) by @[object]
+
+### Other
+
 - Record SHA2 measured test timings and heavy-test status ([#767](https://github.com/confium/confium/pull/767)) by @[object]
 
 ### Added
