@@ -42,6 +42,7 @@ rand_core = { workspace = true }
 p256 = { workspace = true, features = ["ecdsa"] }
 p384 = { workspace = true, features = ["ecdsa"] }
 p521 = { workspace = true, features = ["ecdsa"] }
+confium-bp512 = { workspace = true }
 shake = { workspace = true }
 hex = { workspace = true, optional = true }
 
