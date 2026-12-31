@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.36 by @[object]
+- Constant-time audit of the SLH-DSA distributed MPC layers by @[object]
+
+### Added
+
+- Derive dealer-less DKG PK.root under SPDZ MPC by @[object]
+
+### Other
+
 - Constant-time audit of the SLH-DSA distributed MPC layers by @[object]
 
 ### Added
