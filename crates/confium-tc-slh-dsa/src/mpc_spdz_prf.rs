@@ -1764,6 +1764,80 @@ mod tests {
         }
     }
 
+    /// One SHA2-128f FORS tree under SPDZ (127 SHA-256 compressions, ~520k
+    /// authenticated triples) matches the semi-honest tree — selected leaf,
+    /// authentication path and root — and a tampered compression aborts with
+    /// `MacCheckFailed`. Run with `cargo test -p confium-tc-slh-dsa --release
+    /// -- --ignored spdz_sha2_fors_tree`.
+    #[test]
+    #[ignore = "heavy: SHA2-128f FORS tree under SPDZ (~0.5M triples); run with --release --ignored"]
+    fn spdz_sha2_fors_tree_matches_semi_honest_tree() {
+        let params = ParameterSet::Sha2_128f;
+        let (_, parsed, _) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = SlhDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+        let tree_ctx = MpcTreeCtx {
+            dims,
+            pk_seed,
+            sk_seed_shares: &xor.sk_seed,
+        };
+        let (idx_tree, idx_leaf) = (7u64, 3u32);
+        let (tree_idx, selected_local) = (5u32, 17u32);
+
+        let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+        let semi = crate::mpc_prf::mpc_fors_tree(
+            &tree_ctx,
+            idx_tree,
+            idx_leaf,
+            tree_idx,
+            selected_local,
+            &mut beaver,
+        )
+        .expect("semi FORS tree");
+
+        let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        let mut ws = Sha2Workspace::new();
+        let spdz = spdz_fors_tree(
+            &tree_ctx,
+            idx_tree,
+            idx_leaf,
+            tree_idx,
+            selected_local,
+            &mut ctx,
+            &mut ws,
+        )
+        .expect("spdz FORS tree");
+        assert_eq!(spdz.selected_sk, semi.selected_sk);
+        assert_eq!(spdz.auth, semi.auth);
+        assert_eq!(spdz.root, semi.root);
+        // 128f FORS tree: 1 permutation per selected leaf PRF and 2 SHA-256
+        // compressions per sibling leaf (PRF + leaf F), 63 siblings.
+        assert_eq!(ctx.triples_consumed(), 127 * 4_200);
+
+        let mut ctx = SpdzContext::generate(2, 0).expect("ctx");
+        ctx.set_fault_injection(confium_tc::boolean_mpc::spdz::ActiveFaultInjection {
+            target_gate: Some(3 * 4_200 + 7),
+            flip_mask: 1,
+            corrupt_party_mac: None,
+        });
+        let mut ws = Sha2Workspace::new();
+        let res = spdz_fors_tree(
+            &tree_ctx,
+            idx_tree,
+            idx_leaf,
+            tree_idx,
+            selected_local,
+            &mut ctx,
+            &mut ws,
+        );
+        assert!(
+            matches!(res, Err(Error::MacCheckFailed { .. })),
+            "tampered FORS tree must abort with MacCheckFailed"
+        );
+    }
+
     /// One SHA2-128f XMSS layer under SPDZ (~4.2k SHA-256 compressions,
     /// ~17M authenticated triples): run with `cargo test -p
     /// confium-tc-slh-dsa --release -- --ignored spdz_sha2_xmss_layer`.
