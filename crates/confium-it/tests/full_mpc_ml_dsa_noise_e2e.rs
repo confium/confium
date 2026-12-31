@@ -59,8 +59,8 @@ fn connect_mesh(
         assert!(conns[peer].is_none(), "duplicate peer {peer}");
         conns[peer] = Some(conn);
     }
-    for peer in 0..N {
-        if peer != idx && conns[peer].is_none() {
+    for (peer, conn) in conns.iter().enumerate() {
+        if peer != idx && conn.is_none() {
             panic!("party {idx}: missing connection to peer {peer}");
         }
     }
