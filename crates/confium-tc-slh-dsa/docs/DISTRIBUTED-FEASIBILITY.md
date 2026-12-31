@@ -184,6 +184,38 @@ under the SPDZ top-XMSS-tree layer (MPC keygen derivation); cheater
 identification on abort is available for `n >= 3` (degree-1 Shamir/RS MAC
 sharing; `MacCheckFailed { parties }`).
 
+**SHA2 measured runs (2027-01-01, #767).** Measured on a shared 10-core
+host whose load average was 250–480 while these runs were in flight (dev
+test profile, opt-level 3 for `confium-tc-core`, `confium-tc`,
+`confium-tc-slh-dsa` and the hash crates); under that load the pure
+CPU-bound test processes received only ≈ 1–3% of one core (the SPDZ tests,
+which repeatedly call `getrandom` for preprocessing refills, received
+≈ 40–50%). Default (non-ignored) tests: the `spdz_sha2` scheme unit tests
+passed in **22.49 s** (9 tests), `spdz_keccak` in **2.58 s** (10 tests),
+and the `xmss_session` tests in **47.77 s** (7 passed, 5 ignored). Heavy
+`#[ignore]` tests that completed by passing:
+
+- `full_mpc_sign_sha2_128f_matches_single_holder_bit_for_bit`: **1626.81 s**
+  — byte-identical to deterministic FIPS 205 signing and accepted by the
+  unmodified `slh-dsa` verifier.
+- `spdz_pk_root_sha2_matches_the_verification_key_root` (SHA2-128f top
+  XMSS tree, ≈ 4.5k SHA-256 compressions): **753.96 s**.
+- `spdz_sha2_xmss_layer_matches_semi_honest_layer` (SHA2-128f top XMSS
+  layer, ≈ 4.5k SHA-256 compressions ≈ 18.8M triples): **766.44 s**.
+- `joint_entropy_dkg_sha2_128f_then_threshold_sign_and_verify`: **693.63 s**.
+
+Not completed in this environment (attempted in the background at the
+same ≈ 1–2% CPU share; the tests remain `#[ignore]`d for a faster host):
+the semi-honest full-signing tests for `SHA2-256f` (≈ 328k compressions),
+`SHA2-128s` (≈ 2.1M), `SHA2-192s` (≈ 3.5M) and `SHA2-256s` (≈ 2.9M); the
+SPDZ full signing `spdz_sign_sha2_full_matches_single_holder` (≈ 92k
+compressions under SPDZ); and the SHA2 session-layer top-XMSS-tree tests
+(`mpc_xmss_layer_session_spdz_sha2_matches_semi_honest_layer`,
+`mpc_sign_sha2_top_layer_session_spdz_verifies_and_matches_single_holder`,
+≈ 4.5k SHA-256 compression sessions × 2,290 framework rounds).
+`full_mpc_sign_sha2_128f` and `full_mpc_sign_sha2_192f` were already run
+in #740.
+
 ## Gap to fully distributed signing
 
 1. **Distributed preprocessing.** Replace the trusted OS-seeded SHAKE256
