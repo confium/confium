@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.39 by @[object]
+
+### Added
+
+- N-party authenticated OT preprocessing by @[object]
+
+### Other
+
 - DKG hardening analysis — public-coin rho and local Feldman checks by @[object]
 
 ### Added

@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Avoid clippy needless_range_loop in ot_n tests by @[object]
 
+### Other
+
+- Release v0.10.39 by @[object]
+
+### Added
+
+- N-party authenticated OT preprocessing by @[object]
+
+### Fixed
+
+- Avoid clippy needless_range_loop in ot_n tests by @[object]
+
 ### Fixed
 
 - Avoid rustc 1.98 miscompile of `?` on and_auth_lanes in keccak_f1600 by @[object]
