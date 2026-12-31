@@ -1075,4 +1075,66 @@ mod tests {
             }]
         );
     }
+
+    #[test]
+    fn mpc_finalize_path_rejects_feldman_fault_and_pk_carries_rho() {
+        let params = Params::of::<MlDsa44>();
+        let mut parties: Vec<MlDsaDealerlessDkgParty> = (1..=3)
+            .map(|i| MlDsaDealerlessDkgParty::new(params, i, 2, 3).expect("p"))
+            .collect();
+        let r1: Vec<_> = parties
+            .iter()
+            .map(MlDsaDealerlessDkgParty::round1_commit)
+            .collect();
+        let r2: Vec<_> = parties
+            .iter_mut()
+            .map(|p| p.round2_reveal_rho(&r1).expect("r2"))
+            .collect();
+        let mut broadcasts = Vec::new();
+        let mut all_shares = Vec::new();
+        for p in &mut parties {
+            let DkgDealOutcome::Dealt { broadcast, shares } = p.round3_deal(&r2).expect("r3")
+            else {
+                panic!("expected dealt");
+            };
+            broadcasts.push(broadcast);
+            all_shares.push(shares);
+        }
+
+        // Honest MPC finalize: the public key embeds the public-coin rho as
+        // its first 32 bytes (FIPS 204 pk = rho || t1).
+        let incoming: Vec<Round3Share> = all_shares.iter().map(|v| v[0].clone()).collect();
+        let MpcDkgFinalizeOutcome::Complete(share) = parties[0]
+            .round4_verify_and_finalize_mpc(&broadcasts, &incoming)
+            .expect("mpc r4")
+        else {
+            panic!("expected complete");
+        };
+        let pk = share.public_key().to_vec();
+        assert_eq!(pk.len(), params.public_key_bytes);
+        let rho = parties[0].rho_final.expect("rho_final set in round 3");
+        assert_eq!(&pk[..32], &rho, "pk must carry the public-coin rho");
+
+        // Faulty MPC path: party 3 forges its digest to hide a tampered
+        // share; the MPC finalizer still rejects it through the Feldman
+        // equation check, with identifiable attribution.
+        let mut incoming_bad: Vec<Round3Share> = all_shares.iter().map(|v| v[0].clone()).collect();
+        incoming_bad[2].s1_share[0][0] = add(incoming_bad[2].s1_share[0][0], 1);
+        let mut b_forge = broadcasts.clone();
+        b_forge[2].share_digests[0] = share_digest(&incoming_bad[2]);
+        let MpcDkgFinalizeOutcome::Aborted(c) = parties[0]
+            .round4_verify_and_finalize_mpc(&b_forge, &incoming_bad)
+            .expect("mpc r4 fault")
+        else {
+            panic!("expected Feldman abort");
+        };
+        assert_eq!(
+            c,
+            vec![DkgComplaint {
+                accuser: 1,
+                accused: 3,
+                reason: ComplaintReason::FeldmanEquationMismatch,
+            }]
+        );
+    }
 }

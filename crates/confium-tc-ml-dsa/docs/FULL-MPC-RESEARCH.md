@@ -343,10 +343,18 @@ Not implemented (deliberately out of scope for the research prototype):
    preprocessing blobs from `preprocess_attempt`).
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
-   full-MPC signing path runs without a trusted dealer; remaining: run the
-   Feldman VSS commitment verification and `rho` sampling inside the same
-   MPC, and external review before any production claim (see the RNP scope
-   statement in SECURITY.md).
+   full-MPC signing path runs without a trusted dealer. The DKG hardening
+   questions are settled by construction (#743): the round-4 Module-LWE
+   Feldman commitment checks run locally per party on its own received
+   shares against the public commitments (`round4_verify_aggregate`, also
+   executed by the MPC finalizer `round4_verify_and_finalize_mpc`) before
+   any MPC key derivation is accepted — no share is opened, so the check
+   does not need to run inside the MPC circuit; and `rho` is public key
+   material by design (FIPS 204 `pk = rho ‖ t1`; committed in round 1,
+   revealed in round 2, checked in round 3, then folded public-coin into
+   `ExpandA`), so sampling it in the clear reveals nothing beyond `pk`.
+   Remaining: external review before any production claim (see the RNP
+   scope statement in SECURITY.md).
 
 ## 8. Relationship to the other threshold ML-DSA modes in this crate
 

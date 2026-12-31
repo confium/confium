@@ -38,7 +38,13 @@ registered schemes.
   `rho`, local small `(s1_i, s2_i)` sampling in `[-1, 1]`, NTT-domain
   Feldman commitments `C_{i, m} = A·a_{i, m} + b_{i, m}` with identifiable
   abort on Byzantine shares, outputting `TalusKeyShare`s directly
-  consumable by `talus::sign_one_round`.
+  consumable by `talus::sign_one_round`. Round 4 verifies every peer's
+  Module-LWE Feldman equation locally on the party's own received shares
+  against the public commitments before the shares enter the full-MPC key
+  derivation (`keys_from_dealerless_dkg`; `round4_verify_and_finalize_mpc`
+  identifies a failing peer). `rho` is public key material by FIPS 204
+  (`pk = rho ‖ t1`) and is derived public-coin from the round-1
+  commitments and round-2 reveals, so it is opened by design.
 - Zeroization of secret state on drop and on `SessionImpl::destroy`.
 
 ## Trust model and assumptions
