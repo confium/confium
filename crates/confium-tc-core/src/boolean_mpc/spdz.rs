@@ -480,10 +480,12 @@ pub fn trusted_preprocessing(
 /// triples across `n_parties`, authenticated under the same `alpha` as an
 /// earlier [`trusted_preprocessing`] call.
 ///
-/// Networked session drivers that chain several `SPDZ-KECCAK-MPC` sessions
-/// under one global MAC key (a SHAKE sponge / F-chain / XMSS tree evaluated
-/// permutation by permutation) call this to preprocess the triples for each
-/// session while reusing the original `alpha` and its degree-1 shares.
+/// Networked session drivers that chain several `SPDZ-KECCAK-MPC` or
+/// `SPDZ-SHA2-MPC` sessions under one global MAC key (a SHAKE sponge /
+/// F-chain / XMSS tree evaluated permutation by permutation, or a SHA-2
+/// sponge / F-chain / XMSS tree evaluated compression by compression) call
+/// this to preprocess the triples for each session while reusing the
+/// original `alpha` and its degree-1 shares.
 ///
 /// # Errors
 ///

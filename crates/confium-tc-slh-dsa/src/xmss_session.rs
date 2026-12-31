@@ -1,25 +1,38 @@
-//! Networked top-XMSS-tree signing over the framework session layer (#664).
+//! Networked top-XMSS-tree signing over the framework session layer (#664,
+//! #767).
 //!
 //! This module evaluates the top SLH-DSA hypertree layer (the last XMSS
-//! layer, whose root is `PK.root`) as a sequence of `SPDZ-KECCAK-MPC`
-//! sessions driven through the framework's [`Session`]
-//! round engine (`round_step`). Every `Keccak-f[1600]` permutation of the
-//! layer — each `PRF(PK.seed, [SK.seed], ADRS)` and each `F` chain step —
-//! runs as one complete 26/27-round SPDZ session:
+//! layer, whose root is `PK.root`) as a sequence of SPDZ-authenticated
+//! framework sessions driven through the framework's [`Session`] round
+//! engine (`round_step`). Every hash of the layer — each
+//! `PRF(PK.seed, [SK.seed], ADRS)` and each `F` chain step — runs as one
+//! complete SPDZ session:
 //!
-//! - The session's input blob carries the authenticated 25-lane state
-//!   share, the 600 authenticated Beaver triples for the permutation and
-//!   the party's `alpha` share ([`encode_party_blob`]).
-//! - After 24 opening rounds the scheme runs the batch MAC-check sigma
-//!   round and the verification round; a tampered transcript aborts with
+//! - **SHAKE sets (`SPDZ-KECCAK-MPC`).** Each `Keccak-f[1600]` permutation
+//!   is one complete 26/27-round session ([`SessionSponge::new`]). The
+//!   session's input blob carries the authenticated 25-lane state share,
+//!   the 600 authenticated Beaver triples for the permutation and the
+//!   party's `alpha` share (`scheme::spdz_keccak::encode_party_blob`).
+//! - **SHA2 sets (`SPDZ-SHA2-MPC`, #767).** FIPS 205 §11.2.1 defines
+//!   `PRF` and `F` for all six `SLH-DSA-SHA2-*` sets as
+//!   `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))`: the public
+//!   `PK.seed` block is absorbed into a public midstate and the remaining
+//!   data is exactly one SHA-256 compression block, so each hash is one
+//!   `SPDZ-SHA2-MPC` session
+//!   ([`SessionSponge::new_for_suite`]) running the shared
+//!   `boolean_mpc::sha2` Kogge-Stone / carry-save circuit over 2,288
+//!   gate-batch rounds with 4,200 authenticated triples per party (see
+//!   `scheme::spdz_sha2`). The SHAKE `SPDZ-KECCAK-MPC` path is unchanged.
+//! - After the circuit each session runs the batch MAC-check sigma round
+//!   and the verification round; a tampered transcript aborts with
 //!   [`Error::MacCheckFailed`] and, for `n >= 3`, the identified corrupt
 //!   party indices (decoded from the framework's `SchemeInternalError`
-//!   sub-code).
+//!   sub-code of either scheme).
 //! - Public WOTS+ signature elements and chain endpoints are opened via
-//!   the scheme's MAC-checked output-lane opening
+//!   the schemes' MAC-checked output-lane / digest-word opening
 //!   (`SessionParams.message = Some(vec![out_words])`), adding the 27th
-//!   round ([`OPEN_SESSION_ROUNDS`]); intermediate chain values stay
-//!   authenticated and never open.
+//!   Keccak round ([`OPEN_SESSION_ROUNDS`]) / one extra SHA-2 round;
+//!   intermediate chain values stay authenticated and never open.
 //! - All sessions of a signing run share one global MAC key `alpha`: the
 //!   output state share of one session feeds directly (with fresh triples
 //!   under the same `alpha`) into the next session. This is the standard
@@ -31,22 +44,24 @@
 //! Trust boundary: identical to [`crate::mpc_spdz_prf`] — the driver runs
 //! all `n` framework [`Session`]s in-process (true network transports plug
 //! in behind the same `round_step` interface, as demonstrated by the
-//! `SPDZ-KECCAK-MPC` Noise e2e test). [`SessionSponge::new`] takes its MAC
-//! key, triples and `SK.seed` input sharing from the trusted preprocessor;
+//! `SPDZ-KECCAK-MPC` Noise e2e test). [`SessionSponge::new`] /
+//! [`SessionSponge::new_for_suite`] take their MAC key, triples and
+//! `SK.seed` input sharing from the trusted preprocessor;
 //! [`SessionSponge::new_two_party_ot`] (#739) is the two-party path with no
-//! trusted preprocessor: key shares are a fresh OT key pair, each
-//! permutation's 600 triples are generated lazily from the two-party OT
-//! stack in bounded batches, and owned `SK.seed` inputs are authenticated
-//! through COT authenticated bits. The lower hypertree layers and FORS of
-//! the full signing entry point remain on the semi-honest in-process
-//! simulator; the signature is byte-identical to deterministic FIPS 205
-//! signing and verifies with the unmodified `slh-dsa` verifier.
+//! trusted preprocessor for the SHAKE sets: key shares are a fresh OT key
+//! pair, each permutation's 600 triples are generated lazily from the
+//! two-party OT stack in bounded batches, and owned `SK.seed` inputs are
+//! authenticated through COT authenticated bits. The lower hypertree layers
+//! and FORS of the full signing entry point remain on the semi-honest
+//! in-process simulator; the signature is byte-identical to deterministic
+//! FIPS 205 signing and verifies with the unmodified `slh-dsa` verifier.
 //!
 //! See `docs/DISTRIBUTED-FEASIBILITY.md` and `SECURITY.md`.
 
 use confium_tc::boolean_mpc::ot::{
     AuthKey, authenticate_owned_lanes_two_party_with_key, lane_triples_two_party_with_key,
 };
+use confium_tc::boolean_mpc::sha2::sha256_midstate;
 use confium_tc::boolean_mpc::spdz::{
     AuthLane, AuthLaneBeaverShare, share_owned_lane_trusted, trusted_preprocessing, trusted_triples,
 };
@@ -57,6 +72,7 @@ use confium_tc::schemes::spdz_keccak::{
     OPEN_SESSION_ROUNDS, SCHEME_NAME, SESSION_ROUNDS, decode_result, encode_party_blob,
     mac_check_failed_parties,
 };
+use confium_tc::schemes::spdz_sha2;
 use confium_tc::session::{Session, SessionParams};
 use confium_tc::share::Share;
 use zeroize::Zeroize;
@@ -64,10 +80,13 @@ use zeroize::Zeroize;
 use crate::dealer::PartyShare;
 use crate::error::{Error, Result};
 use crate::mpc_prf::{
-    MpcTreeCtx, SlhDims, adrs_hash_tree, adrs_wots_hash, adrs_wots_pk, adrs_wots_prf, pub_f_chain,
-    pub_h, shamir_to_xor_seed_shares, wots_digits,
+    MpcTreeCtx, SlhDims, adrs_compressed, adrs_hash_tree, adrs_wots_hash, adrs_wots_pk,
+    adrs_wots_prf, pub_f_chain, pub_h, sha256_pk_seed_block, shamir_to_xor_seed_shares,
+    wots_digits,
 };
-use crate::mpc_spdz_prf::{AuthBytes, SpdzSignOutput, SpdzXmssLayerOutput};
+use crate::mpc_spdz_prf::{
+    AuthBytes, SpdzSignOutput, SpdzXmssLayerOutput, spdz_auth_bytes_from_lanes,
+};
 use crate::params::HashSuite;
 
 /// SHAKE256 rate in bytes (capacity 32 bytes).
@@ -76,14 +95,16 @@ const SHAKE256_RATE: usize = 136;
 /// SHAKE256 rate in 64-bit state lanes.
 const RATE_WORDS: usize = SHAKE256_RATE / 8;
 
-/// Map a framework error raised by a `SPDZ-KECCAK-MPC` session to this
-/// crate's error type: MAC-check aborts decode to
+/// Map a framework error raised by a `SPDZ-KECCAK-MPC` / `SPDZ-SHA2-MPC`
+/// session to this crate's error type: MAC-check aborts decode to
 /// [`Error::MacCheckFailed`] with the identified corrupt parties (empty
 /// when unattributable, e.g. `n = 2`); any other error keeps its numeric
 /// code in [`Error::Framework`] (the raw scheme sub-code for
 /// `SchemeInternalError`).
 fn framework_error(err: confium_tc::Error) -> Error {
-    match mac_check_failed_parties(&err) {
+    let parties =
+        mac_check_failed_parties(&err).or_else(|| spdz_sha2::mac_check_failed_parties(&err));
+    match parties {
         Some(parties) => Error::MacCheckFailed { parties },
         None => match err {
             confium_tc::Error::SchemeInternalError { code, .. } => Error::Framework { code },
@@ -128,7 +149,7 @@ fn drive(sessions: &mut [Session], rounds: usize) -> Result<()> {
         Ok(())
     } else {
         Err(Error::Internal(
-            "SPDZ-KECCAK-MPC session did not complete within its round budget",
+            "SPDZ session did not complete within its round budget",
         ))
     }
 }
@@ -196,45 +217,59 @@ impl OtTriplePool {
         }
     }
 
-    /// Take the next `KECCAK_TRIPLES` triple rows (one per party), refilling
-    /// from the OT stack in bounded batches when the pool runs low.
-    fn take_permutation_triples(&mut self) -> Result<Vec<Vec<AuthLaneBeaverShare>>> {
-        if self.triples[0].len() - self.cursor < KECCAK_TRIPLES {
+    /// Take the next `count` triple rows (one per party), refilling from the
+    /// OT stack in bounded batches when the pool runs low.
+    fn take_triples(&mut self, count: usize) -> Result<Vec<Vec<AuthLaneBeaverShare>>> {
+        if self.triples[0].len() - self.cursor < count {
             if self.cursor > 0 {
                 for party in &mut self.triples {
                     party.drain(..self.cursor);
                 }
                 self.cursor = 0;
             }
-            let more = lane_triples_two_party_with_key(OT_PERMUTATION_TRIPLE_BATCH, &self.key)
-                .map_err(ot_error)?;
+            let want = count.max(OT_PERMUTATION_TRIPLE_BATCH);
+            let more = lane_triples_two_party_with_key(want, &self.key).map_err(ot_error)?;
             for (party, batch) in self.triples.iter_mut().zip(more) {
                 party.extend(batch);
             }
         }
         let start = self.cursor;
-        self.cursor += KECCAK_TRIPLES;
+        self.cursor += count;
         Ok(self
             .triples
             .iter()
-            .map(|party| party[start..start + KECCAK_TRIPLES].to_vec())
+            .map(|party| party[start..start + count].to_vec())
             .collect())
     }
 }
 
-/// Networked SPDZ SHAKE256 sponge over the `SPDZ-KECCAK-MPC` session
-/// scheme: chains single-block `SHAKE256(public_prefix ‖ secret_middle)`
-/// evaluations, one framework session per `Keccak-f[1600]` permutation,
-/// under a single global MAC key `alpha`.
+/// Networked SPDZ hash sponge over the framework session scheme: chains
+/// single-block hash evaluations under a single global MAC key `alpha`.
 ///
-/// [`SessionSponge::new`] models the trusted dealer holding `alpha` and its
-/// degree-1 shares; every permutation preprocesses fresh authenticated
-/// triples under the same `alpha` ([`trusted_triples`]). The two-party OT
-/// path ([`SessionSponge::new_two_party_ot`], #739) instead takes its key
-/// shares from the OT stack (`α = Δ0 ⊕ Δ1`), generates every permutation's
-/// triples lazily from OT under that key, and authenticates owned inputs
-/// (`SK.seed` shares) through COT authenticated bits — no trusted
-/// preprocessor and no global `alpha` in one place.
+/// The sponge's hash suite selects the session scheme and the hash shape:
+///
+/// - [`HashSuite::Shake`] (`SPDZ-KECCAK-MPC`): single-block
+///   `SHAKE256(public_prefix ‖ secret_middle)` evaluations, one framework
+///   session per `Keccak-f[1600]` permutation, chaining the 25-lane output
+///   state share.
+/// - [`HashSuite::Sha2L1`] / [`HashSuite::Sha2L35`] (`SPDZ-SHA2-MPC`, #767):
+///   single-compression FIPS 205 SHA2 `PRF`/`F`
+///   `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))` evaluations,
+///   one framework session per SHA-256 compression over the public `PK.seed`
+///   prefix midstate, chaining the 8-lane output state share. Both SHA-2
+///   suites share the SHA-256 `PRF`/`F` instance (FIPS 205 §11.2.1); the
+///   category-3/5 SHA-512 `H`/`T_l`/`H_msg` hashes run on public data
+///   outside the sponge.
+///
+/// [`SessionSponge::new`] (SHAKE) / [`SessionSponge::new_for_suite`] model
+/// the trusted dealer holding `alpha` and its degree-1 shares; every hash
+/// preprocesses fresh authenticated triples under the same `alpha`
+/// ([`trusted_triples`]). The two-party OT path
+/// ([`SessionSponge::new_two_party_ot`], #739, SHAKE sets) instead takes
+/// its key shares from the OT stack (`α = Δ0 ⊕ Δ1`), generates every
+/// permutation's triples lazily from OT under that key, and authenticates
+/// owned inputs (`SK.seed` shares) through COT authenticated bits — no
+/// trusted preprocessor and no global `alpha` in one place.
 pub struct SessionSponge {
     party_count: usize,
     /// Plaintext global MAC key of the trusted-preprocessor path (unused —
@@ -242,18 +277,38 @@ pub struct SessionSponge {
     alpha: u64,
     alpha_shares: Vec<u64>,
     ot: Option<OtTriplePool>,
-    permutations: usize,
+    /// Hash suite of the sponge (session scheme + hash shape).
+    suite: HashSuite,
+    /// Hash primitives evaluated so far: `Keccak-f[1600]` permutations in
+    /// SHAKE mode, SHA-256 compressions in SHA2 mode.
+    hashes: usize,
+    /// Authenticated 64-lane triples consumed so far (`600` per permutation,
+    /// `4,200` per SHA-256 compression).
+    triples: usize,
 }
 
 impl SessionSponge {
-    /// Create a sponge for `party_count >= 2` parties with a fresh degree-1
-    /// `alpha` sharing from the trusted preprocessor.
+    /// Create a SHAKE256 sponge for `party_count >= 2` parties with a fresh
+    /// degree-1 `alpha` sharing from the trusted preprocessor.
     ///
     /// # Errors
     ///
     /// Returns [`Error::RosterConfig`] for fewer than two parties, or
     /// [`Error::Randomness`] if the OS RNG fails.
     pub fn new(party_count: usize) -> Result<Self> {
+        Self::new_for_suite(party_count, HashSuite::Shake)
+    }
+
+    /// Create a sponge for `party_count >= 2` parties and hash `suite` with
+    /// a fresh degree-1 `alpha` sharing from the trusted preprocessor: the
+    /// SHAKE sets run over `SPDZ-KECCAK-MPC` sessions, the SHA2 sets over
+    /// `SPDZ-SHA2-MPC` sessions (#767).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::RosterConfig`] for fewer than two parties, or
+    /// [`Error::Randomness`] if the OS RNG fails.
+    pub fn new_for_suite(party_count: usize, suite: HashSuite) -> Result<Self> {
         if party_count < 2 {
             return Err(Error::RosterConfig(
                 "SPDZ session sponge requires at least two parties",
@@ -265,12 +320,14 @@ impl SessionSponge {
             alpha: pre.alpha,
             alpha_shares: pre.alpha_shares,
             ot: None,
-            permutations: 0,
+            suite,
+            hashes: 0,
+            triples: 0,
         })
     }
 
-    /// Create a **two-party OT-backed** sponge (#739): the Boolean MAC key
-    /// shares are a fresh two-party OT key pair (`α = Δ0 ⊕ Δ1`), every
+    /// Create a **two-party OT-backed** SHAKE sponge (#739): the Boolean MAC
+    /// key shares are a fresh two-party OT key pair (`α = Δ0 ⊕ Δ1`), every
     /// permutation's 600 authenticated triples are generated lazily from the
     /// two-party OT stack in bounded batches, and owned `SK.seed` inputs are
     /// authenticated through COT authenticated bits plus the owner's
@@ -287,7 +344,9 @@ impl SessionSponge {
             alpha: 0,
             alpha_shares: key.alpha_shares().to_vec(),
             ot: Some(OtTriplePool::new(key)),
-            permutations: 0,
+            suite: HashSuite::Shake,
+            hashes: 0,
+            triples: 0,
         })
     }
 
@@ -297,16 +356,47 @@ impl SessionSponge {
         self.party_count
     }
 
-    /// Number of `Keccak-f[1600]` permutations evaluated so far.
+    /// Hash suite of this sponge (selects the session scheme and hash shape).
     #[must_use]
-    pub const fn permutations(&self) -> usize {
-        self.permutations
+    pub const fn suite(&self) -> HashSuite {
+        self.suite
     }
 
-    /// Authenticated 64-lane triples consumed so far (`600` per permutation).
+    /// Number of primitive hash evaluations completed so far:
+    /// `Keccak-f[1600]` permutations in SHAKE mode, SHA-256 compressions in
+    /// SHA2 mode.
+    #[must_use]
+    pub const fn hash_count(&self) -> usize {
+        self.hashes
+    }
+
+    /// Number of `Keccak-f[1600]` permutations evaluated so far (`0` for a
+    /// SHA2 sponge, which counts SHA-256 compressions in
+    /// [`Self::hash_count`]).
+    #[must_use]
+    pub const fn permutations(&self) -> usize {
+        match self.suite {
+            HashSuite::Shake => self.hashes,
+            HashSuite::Sha2L1 | HashSuite::Sha2L35 => 0,
+        }
+    }
+
+    /// Number of SHA-256 compressions evaluated so far (`0` for a SHAKE
+    /// sponge, which counts `Keccak-f[1600]` permutations in
+    /// [`Self::hash_count`]).
+    #[must_use]
+    pub const fn compressions(&self) -> usize {
+        match self.suite {
+            HashSuite::Shake => 0,
+            HashSuite::Sha2L1 | HashSuite::Sha2L35 => self.hashes,
+        }
+    }
+
+    /// Authenticated 64-lane triples consumed so far (`600` per Keccak
+    /// permutation, `4,200` per SHA-256 compression).
     #[must_use]
     pub const fn triples_consumed(&self) -> usize {
-        self.permutations * KECCAK_TRIPLES
+        self.triples
     }
 
     /// Party `party`'s authenticated share of the public 64-bit word `word`,
@@ -335,7 +425,7 @@ impl SessionSponge {
         open_lanes: usize,
     ) -> Result<Vec<([AuthLane; KECCAK_LANES], Vec<u64>)>> {
         let triples = match &mut self.ot {
-            Some(pool) => pool.take_permutation_triples()?,
+            Some(pool) => pool.take_triples(KECCAK_TRIPLES)?,
             None => trusted_triples(self.alpha, self.party_count, KECCAK_TRIPLES)?,
         };
         self.run_permutation_with(states, open_lanes, &triples)
@@ -386,7 +476,8 @@ impl SessionSponge {
             .map_err(framework_error)?;
             sessions.push(sess);
         }
-        self.permutations += 1;
+        self.hashes += 1;
+        self.triples += KECCAK_TRIPLES;
         drive(&mut sessions, rounds)?;
         let mut results = Vec::with_capacity(n);
         for sess in &sessions {
@@ -397,6 +488,90 @@ impl SessionSponge {
             if r.1 != results[0].1 {
                 return Err(Error::Internal(
                     "opened output lanes disagree across parties",
+                ));
+            }
+        }
+        Ok(results)
+    }
+
+    /// Run one SHA-256 compression across `n` `SPDZ-SHA2-MPC` sessions with
+    /// fresh triples under `alpha`; returns each party's decoded output
+    /// chaining-state share and opened digest words.
+    fn run_compression(
+        &mut self,
+        states: &[[AuthLane; spdz_sha2::STATE_LANES]],
+        blocks: &[[AuthLane; spdz_sha2::BLOCK_LANES]],
+        open_words: usize,
+    ) -> Result<Vec<([AuthLane; spdz_sha2::STATE_LANES], Vec<u64>)>> {
+        if self.ot.is_some() {
+            return Err(Error::RosterConfig(
+                "the two-party OT session sponge supports the six SLH-DSA-SHAKE-* parameter sets",
+            ));
+        }
+        let triples = trusted_triples(self.alpha, self.party_count, spdz_sha2::SHA256_TRIPLES)?;
+        self.run_compression_with(states, blocks, open_words, &triples)
+    }
+
+    /// Same as [`Self::run_compression`], with the per-party triple rows
+    /// supplied by the caller (the trusted preprocessor in production,
+    /// possibly corrupted rows in active-security tests).
+    fn run_compression_with(
+        &mut self,
+        states: &[[AuthLane; spdz_sha2::STATE_LANES]],
+        blocks: &[[AuthLane; spdz_sha2::BLOCK_LANES]],
+        open_words: usize,
+        triples: &[Vec<AuthLaneBeaverShare>],
+    ) -> Result<Vec<([AuthLane; spdz_sha2::STATE_LANES], Vec<u64>)>> {
+        let n = self.party_count;
+        if states.len() != n || blocks.len() != n || triples.len() != n {
+            return Err(Error::RosterConfig("party count mismatch"));
+        }
+        let algorithm = spdz_sha2::Sha2Algorithm::Sha256;
+        if open_words > algorithm.max_open_words() {
+            return Err(Error::RosterConfig(
+                "open words exceed the SHA-256 digest width",
+            ));
+        }
+        let message = if open_words == 0 {
+            None
+        } else {
+            Some(vec![u8::try_from(open_words).expect("open words fit u8")])
+        };
+        let rounds = algorithm.session_rounds(open_words);
+        let parties = roster(n);
+        let mut sessions: Vec<Session> = Vec::with_capacity(n);
+        for idx in 0..n {
+            let blob = spdz_sha2::encode_party_blob(
+                algorithm,
+                &states[idx],
+                &blocks[idx],
+                &triples[idx],
+                self.alpha_shares[idx],
+            )
+            .map_err(framework_error)?;
+            let sess = Session::create(&SessionParams {
+                scheme: spdz_sha2::SCHEME_NAME.to_string(),
+                parties: parties.clone(),
+                threshold: n as u32,
+                this_party_idx: idx,
+                local_share: Some(Share::new(spdz_sha2::SCHEME_NAME, blob)),
+                message: message.clone(),
+            })
+            .map_err(framework_error)?;
+            sessions.push(sess);
+        }
+        self.hashes += 1;
+        self.triples += spdz_sha2::SHA256_TRIPLES;
+        drive(&mut sessions, rounds)?;
+        let mut results = Vec::with_capacity(n);
+        for sess in &sessions {
+            let bytes = sess.result().map_err(framework_error)?;
+            results.push(spdz_sha2::decode_result(&bytes).map_err(framework_error)?);
+        }
+        for r in &results[1..] {
+            if r.1 != results[0].1 {
+                return Err(Error::Internal(
+                    "opened digest words disagree across parties",
                 ));
             }
         }
@@ -541,12 +716,163 @@ impl SessionSponge {
         })
     }
 
+    /// Evaluate FIPS 205 SHA2 `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖
+    /// secret))` in one SHA-256 compression over the public `PK.seed` prefix
+    /// midstate (#767). The secret middle is `n` bytes (`n` = `PK.seed`
+    /// length); the public 22-byte `ADRS^c` and the SHA-256 padding enter as
+    /// public lane shares. When `open_output` is true the first `out_len / 8`
+    /// digest words are opened through the scheme's MAC-checked digest-word
+    /// path.
+    fn sha2_block(
+        &mut self,
+        pk_seed: &[u8],
+        adrs: &[u8; 32],
+        middle: Middle<'_>,
+        open_output: bool,
+    ) -> Result<SpongeOutput> {
+        let n = self.party_count;
+        let out_len = pk_seed.len();
+        let middle_len = middle.len();
+        if middle_len != out_len || !out_len.is_multiple_of(8) {
+            return Err(Error::MalformedShare("secret share length mismatch"));
+        }
+        let adrs_c = adrs_compressed(adrs);
+        let data_len = adrs_c.len() + middle_len;
+        if data_len + 9 > 64 {
+            return Err(Error::RosterConfig(
+                "session SHA2 input must fit one compression block with padding",
+            ));
+        }
+
+        let mid = sha256_midstate(&sha256_pk_seed_block(pk_seed));
+        let mut states = vec![[AuthLane::default(); spdz_sha2::STATE_LANES]; n];
+        for (p, st) in states.iter_mut().enumerate() {
+            for (i, &word) in mid.iter().enumerate() {
+                st[i] = self.public_lane_share(p, u64::from(word));
+            }
+        }
+
+        // Per-party byte-lane shares of the 64-byte compression block:
+        // ADRS^c (public) ‖ secret ‖ 0x80 ‖ zeros ‖ 64-bit bit length.
+        let mut bytes = vec![vec![AuthLane::default(); 64]; n];
+        for (i, &b) in adrs_c.iter().enumerate() {
+            for (p, row) in bytes.iter_mut().enumerate() {
+                row[i] = self.public_lane_share(p, u64::from(b));
+            }
+        }
+        match middle {
+            Middle::Owned(shares) => {
+                if shares.len() != n {
+                    return Err(Error::RosterConfig("party count mismatch"));
+                }
+                if shares.iter().any(|s| s.len() != middle_len) {
+                    return Err(Error::MalformedShare("secret share length mismatch"));
+                }
+                for (owner, share) in shares.iter().enumerate() {
+                    for (k, &b) in share.iter().enumerate() {
+                        if b == 0 {
+                            continue;
+                        }
+                        let owned = match &self.ot {
+                            Some(pool) => {
+                                let rows = authenticate_owned_lanes_two_party_with_key(
+                                    owner,
+                                    &[u64::from(b)],
+                                    &pool.key,
+                                )
+                                .map_err(ot_error)?;
+                                vec![rows[0][0], rows[1][0]]
+                            }
+                            None => share_owned_lane_trusted(self.alpha, n, owner, u64::from(b))?,
+                        };
+                        for (p, row) in bytes.iter_mut().enumerate() {
+                            row[adrs_c.len() + k] = row[adrs_c.len() + k].xor(&owned[p]);
+                        }
+                    }
+                }
+            }
+            Middle::Shared(val) => {
+                if val.len() != middle_len {
+                    return Err(Error::MalformedShare("secret share length mismatch"));
+                }
+                let words = val.word_shares();
+                if words.len() * 8 != middle_len {
+                    return Err(Error::MalformedShare(
+                        "SHA2 shared secret must be 8-byte aligned",
+                    ));
+                }
+                for (k, ws) in words.iter().enumerate() {
+                    if ws.len() != n {
+                        return Err(Error::RosterConfig("party count mismatch"));
+                    }
+                    for (p, lane) in ws.iter().enumerate() {
+                        for (i, slot) in bytes[p][adrs_c.len() + k * 8..adrs_c.len() + k * 8 + 8]
+                            .iter_mut()
+                            .enumerate()
+                        {
+                            *slot = lane.shift_right((8 * i) as u32).and_public(0xFF);
+                        }
+                    }
+                }
+            }
+        }
+        let mut padding = [0u8; 64];
+        padding[data_len] = 0x80;
+        let bit_len = ((64 + data_len) as u64) * 8;
+        padding[56..64].copy_from_slice(&bit_len.to_be_bytes());
+        for (i, &b) in padding.iter().enumerate() {
+            if b == 0 {
+                continue;
+            }
+            for (p, row) in bytes.iter_mut().enumerate() {
+                row[i] = row[i].xor(&self.public_lane_share(p, u64::from(b)));
+            }
+        }
+
+        // Pack the byte lanes into the 16 big-endian 32-bit block words.
+        let mut blocks = vec![[AuthLane::default(); spdz_sha2::BLOCK_LANES]; n];
+        for (p, block) in blocks.iter_mut().enumerate() {
+            for (j, word) in block.iter_mut().enumerate() {
+                let mut acc = AuthLane::default();
+                for (k, byte) in bytes[p][j * 4..j * 4 + 4].iter().enumerate() {
+                    acc = acc.xor(&byte.shift_left((8 * (3 - k)) as u32));
+                }
+                *word = acc;
+            }
+        }
+
+        let open_words = if open_output { out_len / 8 } else { 0 };
+        let results = self.run_compression(&states, &blocks, open_words)?;
+        for st in &mut states {
+            for lane in st.iter_mut() {
+                lane.zeroize();
+            }
+        }
+        let out_lanes: Vec<Vec<AuthLane>> = results
+            .iter()
+            .map(|(state, _)| digest_bytes_from_state(state, out_len))
+            .collect();
+        let shared = spdz_auth_bytes_from_lanes(&out_lanes, out_len)?;
+        let opened = if open_output {
+            let mut out = Vec::with_capacity(out_len);
+            for w in &results[0].1 {
+                out.extend_from_slice(&w.to_le_bytes());
+            }
+            out.truncate(out_len);
+            Some(out)
+        } else {
+            None
+        };
+        Ok(SpongeOutput { shared, opened })
+    }
+
     /// Evaluate FIPS 205 `PRF(PK.seed, [SK.seed], ADRS)` over the session
-    /// layer: `SHAKE256(PK.seed ‖ ADRS ‖ [SK.seed], n)` with every party's
-    /// XOR share of `SK.seed` entering as owner-authenticated lanes. When
-    /// `open` is true the `n`-byte output is opened (MAC-checked) —
-    /// used only when `PRF` output is itself a public WOTS+ signature
-    /// element (`d = 0`).
+    /// layer: `SHAKE256(PK.seed ‖ ADRS ‖ [SK.seed], n)` for the SHAKE sets,
+    /// `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ [SK.seed]))` for the
+    /// SHA2 sets, with every party's XOR share of `SK.seed` entering as
+    /// owner-authenticated bytes. When `open` is true the `n`-byte output is
+    /// opened (MAC-checked) — used only when `PRF` output is itself a public
+    /// WOTS+ signature element (`d = 0`).
     ///
     /// # Errors
     ///
@@ -562,10 +888,17 @@ impl SessionSponge {
         if sk_seed_shares.len() != self.party_count {
             return Err(Error::RosterConfig("party count mismatch"));
         }
-        let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
-        prefix.extend_from_slice(pk_seed);
-        prefix.extend_from_slice(adrs);
-        self.shake256_block(&prefix, Middle::Owned(sk_seed_shares), pk_seed.len(), open)
+        match self.suite {
+            HashSuite::Shake => {
+                let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+                prefix.extend_from_slice(pk_seed);
+                prefix.extend_from_slice(adrs);
+                self.shake256_block(&prefix, Middle::Owned(sk_seed_shares), pk_seed.len(), open)
+            }
+            HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+                self.sha2_block(pk_seed, adrs, Middle::Owned(sk_seed_shares), open)
+            }
+        }
     }
 
     /// Evaluate `steps` consecutive applications of FIPS 205
@@ -603,20 +936,27 @@ impl SessionSponge {
         let mut opened = None;
         for j in start..(start + steps) {
             adrs[28..32].copy_from_slice(&j.to_be_bytes());
-            prefix[pk_seed.len()..].copy_from_slice(&adrs);
             let is_last = j + 1 == start + steps;
-            let SpongeOutput {
-                shared,
-                opened: step_opened,
-            } = self.shake256_block(
-                &prefix,
-                Middle::Shared(&val),
-                pk_seed.len(),
-                open_endpoint && is_last,
-            )?;
-            val = shared;
+            let out = match self.suite {
+                HashSuite::Shake => {
+                    prefix[pk_seed.len()..].copy_from_slice(&adrs);
+                    self.shake256_block(
+                        &prefix,
+                        Middle::Shared(&val),
+                        pk_seed.len(),
+                        open_endpoint && is_last,
+                    )?
+                }
+                HashSuite::Sha2L1 | HashSuite::Sha2L35 => self.sha2_block(
+                    pk_seed,
+                    &adrs,
+                    Middle::Shared(&val),
+                    open_endpoint && is_last,
+                )?,
+            };
+            val = out.shared;
             if is_last {
-                opened = step_opened;
+                opened = out.opened;
             }
         }
         Ok(SpongeOutput {
@@ -626,9 +966,27 @@ impl SessionSponge {
     }
 }
 
-/// Evaluate one XMSS layer (`2^{h'}` WOTS+ leaves) with every
-/// `Keccak-f[1600]` permutation executed as a `SPDZ-KECCAK-MPC` session
-/// driven through the framework round engine.
+/// Per-party byte-lane shares of a SHA-256 output state's first `out_len`
+/// digest bytes (`[byte]`, big-endian word order, byte in the low 8 bits),
+/// computed with local linear operations from the chaining-state share.
+fn digest_bytes_from_state(
+    state: &[AuthLane; spdz_sha2::STATE_LANES],
+    out_len: usize,
+) -> Vec<AuthLane> {
+    (0..out_len)
+        .map(|i| {
+            let word = i / 4;
+            let shift = (8 * (3 - (i % 4))) as u32;
+            state[word].shift_right(shift).and_public(0xFF)
+        })
+        .collect()
+}
+
+/// Evaluate one XMSS layer (`2^{h'}` WOTS+ leaves) with every hash
+/// executed as an SPDZ-authenticated framework session driven through the
+/// round engine: one `SPDZ-KECCAK-MPC` session per `Keccak-f[1600]`
+/// permutation for the SHAKE sets, one `SPDZ-SHA2-MPC` session per SHA-256
+/// compression for the SHA2 sets.
 ///
 /// Mirrors [`crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx`]: the selected
 /// leaf's `WOTS+` signature elements are opened after their MAC checks,
@@ -638,7 +996,9 @@ impl SessionSponge {
 /// # Errors
 ///
 /// Propagates the authenticated session errors and
-/// [`Error::MacCheckFailed`] on detected active corruption.
+/// [`Error::MacCheckFailed`] on detected active corruption; returns
+/// [`Error::RosterConfig`] if the sponge's hash suite does not match the
+/// parameter set.
 pub(crate) fn session_xmss_layer(
     tree: &MpcTreeCtx<'_>,
     layer: u32,
@@ -648,9 +1008,9 @@ pub(crate) fn session_xmss_layer(
     sponge: &mut SessionSponge,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let dims = tree.dims;
-    if dims.suite != HashSuite::Shake {
+    if sponge.suite() != dims.suite {
         return Err(Error::RosterConfig(
-            "the SPDZ-KECCAK-MPC session layer supports the six SLH-DSA-SHAKE-* parameter sets",
+            "the session sponge hash suite does not match the parameter set",
         ));
     }
     let pk_seed = tree.pk_seed;
@@ -714,10 +1074,12 @@ pub(crate) fn session_xmss_layer(
     Ok((sig_out, level.pop().expect("XMSS root")))
 }
 
-/// Evaluate one XMSS layer (`2^{h'}` WOTS+ leaves) of a SHAKE SLH-DSA
-/// parameter set with every `Keccak-f[1600]` permutation executed as an
-/// `n`-party `SPDZ-KECCAK-MPC` session over the framework round engine
-/// (#664).
+/// Evaluate one XMSS layer (`2^{h'}` WOTS+ leaves) of any of the twelve
+/// FIPS 205 parameter sets with every hash executed as an `n`-party SPDZ
+/// session over the framework round engine: `SPDZ-KECCAK-MPC` per
+/// `Keccak-f[1600]` permutation for the six `SLH-DSA-SHAKE-*` sets (#664)
+/// and `SPDZ-SHA2-MPC` per SHA-256 compression for the six
+/// `SLH-DSA-SHA2-*` sets (#767).
 ///
 /// Byte-for-byte identical to the semi-honest
 /// `mpc_prf::mpc_xmss_layer` and the in-process SPDZ
@@ -738,11 +1100,6 @@ pub fn mpc_xmss_layer_session_spdz(
 ) -> Result<SpdzXmssLayerOutput> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let dims = SlhDims::of(xor_shares.params)?;
-    if dims.suite != HashSuite::Shake {
-        return Err(Error::RosterConfig(
-            "the SPDZ-KECCAK-MPC session layer supports the six SLH-DSA-SHAKE-* parameter sets",
-        ));
-    }
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
     }
@@ -752,15 +1109,13 @@ pub fn mpc_xmss_layer_session_spdz(
         pk_seed,
         sk_seed_shares: &xor_shares.sk_seed,
     };
-    let mut sponge = SessionSponge::new(xor_shares.sk_seed.len())?;
-    let before = sponge.permutations();
+    let mut sponge = SessionSponge::new_for_suite(xor_shares.sk_seed.len(), dims.suite)?;
     let (sig_and_auth, root) =
         session_xmss_layer(&tree, layer, idx_tree, idx_leaf, msg_n, &mut sponge)?;
-    let permutations = sponge.permutations() - before;
     Ok(SpdzXmssLayerOutput {
         sig_and_auth,
         root,
-        triples: permutations * KECCAK_TRIPLES,
+        triples: sponge.triples_consumed(),
     })
 }
 
@@ -770,14 +1125,16 @@ pub fn mpc_xmss_layer_session_spdz(
 /// and the `SK.seed` input authentication all come from the two-party OT
 /// stack in bounded batches on demand (no trusted preprocessor).
 ///
-/// Requires exactly two participants; n > 2 stays on the trusted-preprocessor
-/// path until multi-party OT preprocessing lands (#738).
+/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use the
+/// trusted-preprocessor `SPDZ-SHA2-MPC` session path). Requires exactly two
+/// participants; n > 2 stays on the trusted-preprocessor path until
+/// multi-party OT preprocessing lands (#738).
 ///
 /// # Errors
 ///
-/// Returns [`Error::RosterConfig`] unless two participants are active,
-/// and propagates share-list conversion, authenticated session and OT
-/// errors.
+/// Returns [`Error::RosterConfig`] unless two participants are active (or for
+/// a SHA2 parameter set), and propagates share-list conversion,
+/// authenticated session and OT errors.
 pub fn mpc_xmss_layer_session_spdz_ot_two_party(
     shares: &[&PartyShare],
     layer: u32,
@@ -792,6 +1149,11 @@ pub fn mpc_xmss_layer_session_spdz_ot_two_party(
         ));
     }
     let dims = SlhDims::of(xor_shares.params)?;
+    if dims.suite != HashSuite::Shake {
+        return Err(Error::RosterConfig(
+            "the two-party OT session sponge supports the six SLH-DSA-SHAKE-* parameter sets",
+        ));
+    }
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
     }
@@ -802,14 +1164,12 @@ pub fn mpc_xmss_layer_session_spdz_ot_two_party(
         sk_seed_shares: &xor_shares.sk_seed,
     };
     let mut sponge = SessionSponge::new_two_party_ot()?;
-    let before = sponge.permutations();
     let (sig_and_auth, root) =
         session_xmss_layer(&tree, layer, idx_tree, idx_leaf, msg_n, &mut sponge)?;
-    let permutations = sponge.permutations() - before;
     Ok(SpdzXmssLayerOutput {
         sig_and_auth,
         root,
-        triples: permutations * KECCAK_TRIPLES,
+        triples: sponge.triples_consumed(),
     })
 }
 
@@ -873,13 +1233,7 @@ fn mpc_sign_shake_top_layer_session_spdz_framed(
     opt_rand: Option<&[u8]>,
     ot_two_party: bool,
 ) -> Result<SpdzSignOutput> {
-    let ctx_len = u8::try_from(ctx.len())
-        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
-    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
-    framed.push(0x00);
-    framed.push(ctx_len);
-    framed.extend_from_slice(ctx);
-    framed.extend_from_slice(msg);
+    let framed = frame_fips205_ctx(ctx, msg)?;
     let (signature, triples) = if ot_two_party {
         crate::mpc_prf::mpc_sign_shake_internal_top_session_spdz_ot_two_party(
             shares, &framed, opt_rand,
@@ -888,6 +1242,54 @@ fn mpc_sign_shake_top_layer_session_spdz_framed(
         crate::mpc_prf::mpc_sign_shake_internal_top_session_spdz(shares, &framed, opt_rand)?
     };
     Ok(SpdzSignOutput { signature, triples })
+}
+
+/// Full computation-grade SLH-DSA-SHA2-* signing with the top XMSS tree
+/// evaluated compression-by-compression as `SPDZ-SHA2-MPC` sessions over the
+/// framework round engine (#767).
+///
+/// The lower hypertree layers and FORS run on the semi-honest in-process
+/// simulator; the last (top) XMSS layer whose root is `PK.root` runs on
+/// `n`-party SPDZ-authenticated SHA-256 compression sessions with a batch
+/// MAC check per compression and aborts with [`Error::MacCheckFailed`] on
+/// active tampering (identifying the corrupt party for `n >= 3`). The
+/// signature is byte-identical to deterministic FIPS 205 signing and
+/// verifies with the unmodified `slh-dsa` verifier. `SpdzSignOutput::triples`
+/// reports the session-evaluated top layer's authenticated triples
+/// (`4,200` per SHA-256 compression).
+///
+/// Note the cost: a `SLH-DSA-SHA2-128f` top tree is ≈ 4.5k compressions ×
+/// 4,200 triples ≈ 18.8M triples (a ≈ 6.5 MB input blob per party per
+/// compression), so a full run is offline-heavy (see `SECURITY.md` and
+/// `docs/DISTRIBUTED-FEASIBILITY.md`).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255`, propagates the
+/// signing and session errors, plus [`Error::MacCheckFailed`] on detected
+/// active corruption.
+pub fn mpc_sign_sha2_top_layer_session_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    let framed = frame_fips205_ctx(ctx, msg)?;
+    let (signature, triples) =
+        crate::mpc_prf::mpc_sign_sha2_internal_top_session_spdz(shares, &framed, opt_rand)?;
+    Ok(SpdzSignOutput { signature, triples })
+}
+
+/// FIPS 205 §10.2 external-signature framing: `[0x00, ctx.len(), ctx, msg]`.
+fn frame_fips205_ctx(ctx: &[u8], msg: &[u8]) -> Result<Vec<u8>> {
+    let ctx_len = u8::try_from(ctx.len())
+        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
+    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
+    framed.push(0x00);
+    framed.push(ctx_len);
+    framed.extend_from_slice(ctx);
+    framed.extend_from_slice(msg);
+    Ok(framed)
 }
 
 #[cfg(test)]
@@ -999,6 +1401,26 @@ mod tests {
             framework_error(other),
             Error::Framework { code: 0x1234 }
         ));
+        // `SPDZ-SHA2-MPC` MAC-check aborts decode the same way (#767).
+        use confium_tc::schemes::spdz_sha2::mac_abort_code as sha2_mac_abort_code;
+        for cheater in 0..3usize {
+            let err = error::SchemeInternalSnafu {
+                code: sha2_mac_abort_code(Some(cheater)),
+            }
+            .build();
+            match framework_error(err) {
+                Error::MacCheckFailed { parties } => assert_eq!(parties, vec![cheater]),
+                other => panic!("expected MacCheckFailed, got {other:?}"),
+            }
+        }
+        let sha2_unattributed = error::SchemeInternalSnafu {
+            code: sha2_mac_abort_code(None),
+        }
+        .build();
+        assert!(matches!(
+            framework_error(sha2_unattributed),
+            Error::MacCheckFailed { parties } if parties.is_empty()
+        ));
     }
 
     #[test]
@@ -1058,7 +1480,12 @@ mod tests {
     #[test]
     fn session_sponge_rejects_bad_configuration() {
         assert!(matches!(SessionSponge::new(1), Err(Error::RosterConfig(_))));
+        assert!(matches!(
+            SessionSponge::new_for_suite(1, HashSuite::Sha2L1),
+            Err(Error::RosterConfig(_))
+        ));
         let mut sponge = SessionSponge::new(2).expect("sponge");
+        assert_eq!(sponge.suite(), HashSuite::Shake);
         let dummy = AuthBytes::from_words(16, vec![vec![AuthLane::default(); 2]; 2]);
         // Wrong party count for the owned SK.seed shares.
         assert!(matches!(
@@ -1071,6 +1498,112 @@ mod tests {
             Err(Error::MalformedShare(_))
         ));
         assert_eq!(sponge.permutations(), 0);
+        // A SHA2 sponge reports its own suite and compression counter.
+        let sha2_sponge = SessionSponge::new_for_suite(2, HashSuite::Sha2L1).expect("sha2 sponge");
+        assert_eq!(sha2_sponge.suite(), HashSuite::Sha2L1);
+        assert_eq!(sha2_sponge.permutations(), 0);
+        assert_eq!(sha2_sponge.compressions(), 0);
+    }
+
+    /// SHA2 session sponge (#767): `PRF` opened (one SHA-256 compression) and
+    /// a hidden `PRF` followed by a 4-step `F` chain whose endpoint opens
+    /// (five compressions) match plaintext FIPS 205 SHA2 hashing for two and
+    /// three parties over `SPDZ-SHA2-MPC` sessions.
+    #[test]
+    fn session_prf_and_f_chain_sha2_match_plaintext_two_and_three_parties() {
+        for (threshold, party_count) in [(2u32, 3u32), (3, 3)] {
+            let params = ParameterSet::Sha2_128f;
+            let suite = params.hash_suite();
+            let (seed, parsed, _) = test_shares(params, threshold, party_count);
+            let n_parties = threshold as usize;
+            let subset: Vec<&PartyShare> = parsed.iter().take(n_parties).collect();
+            let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+            let dims = SlhDims::of(xor.params).expect("dims");
+            let n = dims.n;
+            let pk_seed = &xor.verification_key[..n];
+            let plain_sk_seed = &seed[..n];
+            let adrs = adrs_wots_prf(2, 5, 1, 7);
+            let hash_adrs = adrs_wots_hash(2, 5, 1, 7, 0);
+            let plain_sk = pub_f(suite, pk_seed, &adrs, plain_sk_seed);
+
+            let mut sponge = SessionSponge::new_for_suite(n_parties, suite).expect("sponge");
+            assert_eq!(sponge.suite(), suite);
+            assert_eq!(sponge.party_count(), n_parties);
+
+            // PRF output opened: the public signature element for d = 0.
+            let opened_sk = sponge
+                .prf_sk(pk_seed, &adrs, &xor.sk_seed, true)
+                .expect("session sha2 prf_sk open");
+            assert_eq!(
+                opened_sk.opened.as_deref(),
+                Some(plain_sk.as_slice()),
+                "opened SHA2 PRF output matches plaintext (parties={n_parties})"
+            );
+
+            // PRF kept secret, then a 4-step F chain opened only at its endpoint.
+            let sk = sponge
+                .prf_sk(pk_seed, &adrs, &xor.sk_seed, false)
+                .expect("session sha2 prf_sk");
+            assert!(sk.opened.is_none());
+            let chain = sponge
+                .f_chain(pk_seed, &hash_adrs, 0, 4, sk.shared, true)
+                .expect("session sha2 f_chain");
+            let expected = pub_f_chain(suite, pk_seed, &hash_adrs, 0, 4, &plain_sk);
+            assert_eq!(
+                chain.opened.as_deref(),
+                Some(expected.as_slice()),
+                "SHA2 F^4 endpoint matches plaintext (parties={n_parties})"
+            );
+
+            // 1 (opened PRF) + 1 (hidden PRF) + 4 (F chain) compressions.
+            assert_eq!(sponge.compressions(), 6);
+            assert_eq!(sponge.permutations(), 0);
+            assert_eq!(sponge.triples_consumed(), 6 * spdz_sha2::SHA256_TRIPLES);
+        }
+    }
+
+    /// SHA2 session sponge over all three `n` sizes (#767): `PRF` opened and
+    /// one `F` step opened match plaintext FIPS 205 SHA-256 `PRF`/`F` for
+    /// `Sha2_128f` (n = 16), `Sha2_192f` (n = 24) and `Sha2_256f` (n = 32).
+    #[test]
+    fn session_sha2_prf_and_f_step_match_plaintext_all_n_sizes() {
+        for params in [
+            ParameterSet::Sha2_128f,
+            ParameterSet::Sha2_192f,
+            ParameterSet::Sha2_256f,
+        ] {
+            let suite = params.hash_suite();
+            let (seed, parsed, _) = test_shares(params, 2, 3);
+            let subset = [&parsed[0], &parsed[2]];
+            let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+            let dims = SlhDims::of(xor.params).expect("dims");
+            let n = dims.n;
+            let pk_seed = &xor.verification_key[..n];
+            let plain_sk_seed = &seed[..n];
+            let adrs = adrs_wots_prf(1, 9, 2, 3);
+            let hash_adrs = adrs_wots_hash(1, 9, 2, 3, 0);
+            let plain_sk = pub_f(suite, pk_seed, &adrs, plain_sk_seed);
+
+            let mut sponge = SessionSponge::new_for_suite(2, suite).expect("sponge");
+            let opened_sk = sponge
+                .prf_sk(pk_seed, &adrs, &xor.sk_seed, true)
+                .expect("session sha2 prf_sk");
+            assert_eq!(
+                opened_sk.opened.as_deref(),
+                Some(plain_sk.as_slice()),
+                "{params:?} opened SHA2 PRF output"
+            );
+            let chain = sponge
+                .f_chain(pk_seed, &hash_adrs, 0, 1, opened_sk.shared, true)
+                .expect("session sha2 f_chain");
+            let expected = pub_f_chain(suite, pk_seed, &hash_adrs, 0, 1, &plain_sk);
+            assert_eq!(
+                chain.opened.as_deref(),
+                Some(expected.as_slice()),
+                "{params:?} SHA2 F endpoint"
+            );
+            assert_eq!(sponge.compressions(), 2, "{params:?}");
+        }
     }
 
     #[test]
@@ -1097,6 +1630,18 @@ mod tests {
         ));
         assert!(matches!(
             mpc_xmss_layer_session_spdz_ot_two_party(&subset, 0, 0, 0, &[0u8; 8]),
+            Err(Error::RosterConfig(_))
+        ));
+        // SHA2 sets validate msg_n the same way, and stay off the OT path.
+        let sha2_params = ParameterSet::Sha2_128f;
+        let (_, sha2_parsed, _) = test_shares(sha2_params, 2, 3);
+        let sha2_subset = [&sha2_parsed[0], &sha2_parsed[2]];
+        assert!(matches!(
+            mpc_xmss_layer_session_spdz(&sha2_subset, 0, 0, 0, &[0u8; 8]),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            mpc_xmss_layer_session_spdz_ot_two_party(&sha2_subset, 0, 0, 0, &[0u8; 16]),
             Err(Error::RosterConfig(_))
         ));
     }
@@ -1150,17 +1695,72 @@ mod tests {
         assert_eq!(sponge.triples_consumed(), 3 * KECCAK_TRIPLES);
     }
 
+    /// SHA2 session layer (#767): the top XMSS layer of `SLH-DSA-SHA2-128f`
+    /// evaluated compression-by-compression as `SPDZ-SHA2-MPC` sessions
+    /// (~4.5k SHA-256 compressions, ~18.8M triples) matches the semi-honest
+    /// `mpc_xmss_layer` byte for byte. Run with `cargo test -p
+    /// confium-tc-slh-dsa --release -- --ignored
+    /// mpc_xmss_layer_session_spdz_sha2`.
     #[test]
-    fn mpc_xmss_layer_session_spdz_rejects_sha2_sets() {
-        // The SPDZ-KECCAK-MPC session scheme is Keccak-round specific; the
-        // SHA2 parameter sets use the in-process SPDZ SHA-2 layers (#740).
+    #[ignore = "heavy: SHA2-128f top XMSS layer over ~4.5k SPDZ-SHA2-MPC sessions; run with --release --ignored"]
+    fn mpc_xmss_layer_session_spdz_sha2_matches_semi_honest_layer() {
         let params = ParameterSet::Sha2_128f;
         let (_, parsed, _) = test_shares(params, 2, 3);
         let subset = [&parsed[0], &parsed[2]];
-        assert!(matches!(
-            mpc_xmss_layer_session_spdz(&subset, 0, 0, 0, &[0u8; 16]),
-            Err(Error::RosterConfig(_))
-        ));
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = SlhDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+        let msg = [0x42u8; 16];
+        let (layer, idx_tree, idx_leaf) = (0u32, 7u64, 3u32);
+
+        // Semi-honest reference layer.
+        let tree_ctx = MpcTreeCtx {
+            dims,
+            pk_seed,
+            sk_seed_shares: &xor.sk_seed,
+        };
+        let mut beaver = crate::mpc_prf::StreamingBeaverSource::new(2).expect("beaver");
+        let (semi_sig, semi_root) =
+            crate::mpc_prf::mpc_xmss_layer(&tree_ctx, layer, idx_tree, idx_leaf, &msg, &mut beaver)
+                .expect("semi-honest layer");
+
+        // SPDZ-SHA2-MPC session layer.
+        let out = mpc_xmss_layer_session_spdz(&subset, layer, idx_tree, idx_leaf, &msg)
+            .expect("sha2 session layer");
+        assert_eq!(out.sig_and_auth, semi_sig, "sig+auth bytes must match");
+        assert_eq!(out.root, semi_root, "XMSS root must match");
+        assert_eq!(out.triples % spdz_sha2::SHA256_TRIPLES, 0);
+        assert!(
+            out.triples > 10_000_000,
+            "top tree ~4.5k compressions, got {} triples",
+            out.triples
+        );
+    }
+
+    /// Full FIPS 205 signature with the top XMSS tree of `SLH-DSA-SHA2-128f`
+    /// evaluated as `SPDZ-SHA2-MPC` sessions over the framework round engine
+    /// (#767): byte-identical to deterministic FIPS 205 signing and accepted
+    /// by the unmodified `slh-dsa` verifier. Run with `cargo test -p
+    /// confium-tc-slh-dsa --release -- --ignored
+    /// mpc_sign_sha2_top_layer_session_spdz`.
+    #[test]
+    #[ignore = "heavy: full SHA2-128f signing + ~4.5k SPDZ-SHA2-MPC sessions for the top tree; run with --release --ignored"]
+    fn mpc_sign_sha2_top_layer_session_spdz_verifies_and_matches_single_holder() {
+        let params = ParameterSet::Sha2_128f;
+        let (seed, parsed, vk) = test_shares(params, 2, 3);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"SPDZ-SHA2-MPC session top-XMSS-tree FIPS 205 signing";
+        let out = mpc_sign_sha2_top_layer_session_spdz(&subset, msg, &[], None)
+            .expect("sha2 session sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(
+            out.signature, plain,
+            "SHA2 session top-layer signature must be bit-identical to deterministic FIPS 205 signing"
+        );
+        assert!(out.triples > 10_000_000, "got {} triples", out.triples);
     }
 
     /// Full FIPS 205 signature with the top XMSS tree evaluated as

@@ -1677,13 +1677,12 @@ fn mpc_sign_sha2_internal_top_spdz(
 }
 
 /// Same as [`mpc_sign_shake_internal_top_spdz`], but the top XMSS tree runs
-/// permutation-by-permutation as `SPDZ-KECCAK-MPC` sessions over the
-/// framework round engine ([`crate::xmss_session`]). Returns the signature
-/// and the authenticated triples consumed by the session-evaluated layer.
+/// hash-by-hash as `SPDZ-KECCAK-MPC` sessions over the framework round
+/// engine ([`crate::xmss_session`]). Returns the signature and the
+/// authenticated triples consumed by the session-evaluated layer.
 ///
-/// The `SPDZ-KECCAK-MPC` session scheme is Keccak-round specific, so this
-/// entry point covers the six `SLH-DSA-SHAKE-*` sets only (the SHA2 sets
-/// use [`mpc_sign_sha2_internal_top_spdz`]).
+/// Covers the six `SLH-DSA-SHAKE-*` sets (the SHA2 sets use
+/// [`mpc_sign_sha2_internal_top_session_spdz`]).
 ///
 /// # Errors
 ///
@@ -1701,6 +1700,32 @@ pub(crate) fn mpc_sign_shake_internal_top_session_spdz(
         opt_rand,
         TopLayerEngine::SessionSpdz,
         FamilyFilter::Shake,
+    )
+}
+
+/// Same as [`mpc_sign_sha2_internal_top_spdz`], but the top XMSS tree runs
+/// compression-by-compression as `SPDZ-SHA2-MPC` sessions over the framework
+/// round engine ([`crate::xmss_session`], #767). Returns the signature and
+/// the authenticated triples consumed by the session-evaluated layer.
+///
+/// Covers the six `SLH-DSA-SHA2-*` sets (the SHAKE sets use
+/// [`mpc_sign_shake_internal_top_session_spdz`]).
+///
+/// # Errors
+///
+/// Same as [`mpc_sign_sha2_internal`], plus [`Error::MacCheckFailed`] if
+/// active tampering is detected in the authenticated top layer.
+pub(crate) fn mpc_sign_sha2_internal_top_session_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<(Vec<u8>, usize)> {
+    mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::SessionSpdz,
+        FamilyFilter::Sha2,
     )
 }
 
@@ -1813,7 +1838,10 @@ fn mpc_sign_internal_impl(
                     let mut sponge = if top_layer == TopLayerEngine::SessionSpdzOtTwoParty {
                         crate::xmss_session::SessionSponge::new_two_party_ot()?
                     } else {
-                        crate::xmss_session::SessionSponge::new(xor_shares.sk_seed.len())?
+                        crate::xmss_session::SessionSponge::new_for_suite(
+                            xor_shares.sk_seed.len(),
+                            dims.suite,
+                        )?
                     };
                     let out = crate::xmss_session::session_xmss_layer(
                         &tree_ctx,
@@ -2157,15 +2185,11 @@ mod tests {
         );
     }
 
-    /// Full FIPS 205 SHA2 signature over 2-of-3 Shamir shares in the
-    /// semi-honest Boolean-MPC layer: verifies under the unmodified
-    /// `slh-dsa` verifier and is bit-identical to deterministic
-    /// single-holder signing. Heavy (~92k SHA-256 compressions for 128f):
-    /// run with `cargo test -p confium-tc-slh-dsa --release -- --ignored`.
-    #[test]
-    #[ignore = "heavy: full SHA2 MPC signing (~92k SHA-256 compressions for 128f); run with --release --ignored"]
-    fn full_mpc_sign_sha2_128f_matches_single_holder_bit_for_bit() {
-        let params = ParameterSet::Sha2_128f;
+    /// Full FIPS 205 signature for a SHA2 parameter set over 2-of-3 Shamir
+    /// shares in the semi-honest Boolean-MPC layer: verifies under the
+    /// unmodified `slh-dsa` verifier and is bit-identical to deterministic
+    /// single-holder signing.
+    fn assert_full_mpc_sign_sha2_matches_single_holder(params: ParameterSet) {
         let kp = sig::keygen(params).expect("keygen");
         let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
         let parsed: Vec<PartyShare> = dealt
@@ -2174,17 +2198,30 @@ mod tests {
             .map(|b| parse_share(b).expect("parse"))
             .collect();
         let subset = [&parsed[0], &parsed[2]];
-        let msg = b"computation-grade FIPS 205 SLH-DSA-SHA2-128f via Boolean MPC";
+        let msg = format!(
+            "computation-grade FIPS 205 {} via Boolean MPC",
+            params.scheme_name()
+        );
 
-        let mpc_sig = mpc_sign_sha2(&subset, msg, &[], None).expect("mpc_sign_sha2");
+        let mpc_sig = mpc_sign_sha2(&subset, msg.as_bytes(), &[], None).expect("mpc_sign_sha2");
         assert_eq!(mpc_sig.len(), params.signature_size());
-        drv::verify(params, &kp.verification_key, msg, &mpc_sig).expect("std FIPS 205 verify");
-        let plain_sig =
-            sig::sign(params, &kp.seed, &kp.verification_key, msg).expect("single-holder sign");
+        drv::verify(params, &kp.verification_key, msg.as_bytes(), &mpc_sig)
+            .expect("std FIPS 205 verify");
+        let plain_sig = sig::sign(params, &kp.seed, &kp.verification_key, msg.as_bytes())
+            .expect("single-holder sign");
         assert_eq!(
             mpc_sig, plain_sig,
-            "MPC-PRF SLH-DSA-SHA2 signature must be bit-for-bit identical to FIPS 205 deterministic signing"
+            "{params:?} MPC-PRF SLH-DSA-SHA2 signature must be bit-for-bit identical to FIPS 205 deterministic signing"
         );
+    }
+
+    /// Full FIPS 205 SHA2-128f signature (~92k SHA-256 compressions): run
+    /// with `cargo test -p confium-tc-slh-dsa --release -- --ignored
+    /// full_mpc_sign_sha2_128f`.
+    #[test]
+    #[ignore = "heavy: full SHA2 MPC signing (~92k SHA-256 compressions for 128f); run with --release --ignored"]
+    fn full_mpc_sign_sha2_128f_matches_single_holder_bit_for_bit() {
+        assert_full_mpc_sign_sha2_matches_single_holder(ParameterSet::Sha2_128f);
     }
 
     /// Full FIPS 205 SHA2-128s signature (heavy: ~2.1M SHA-256 compressions):
@@ -2193,23 +2230,7 @@ mod tests {
     #[test]
     #[ignore = "heavy: full SHA2-128s MPC signing (~2.1M SHA-256 compressions); run with --release --ignored"]
     fn full_mpc_sign_sha2_128s_matches_single_holder_bit_for_bit() {
-        let params = ParameterSet::Sha2_128s;
-        let kp = sig::keygen(params).expect("keygen");
-        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
-        let parsed: Vec<PartyShare> = dealt
-            .shares
-            .iter()
-            .map(|b| parse_share(b).expect("parse"))
-            .collect();
-        let subset = [&parsed[0], &parsed[2]];
-        let msg = b"computation-grade FIPS 205 SLH-DSA-SHA2-128s via Boolean MPC";
-
-        let mpc_sig = mpc_sign_sha2(&subset, msg, &[], None).expect("mpc_sign_sha2");
-        assert_eq!(mpc_sig.len(), params.signature_size());
-        drv::verify(params, &kp.verification_key, msg, &mpc_sig).expect("std FIPS 205 verify");
-        let plain_sig =
-            sig::sign(params, &kp.seed, &kp.verification_key, msg).expect("single-holder sign");
-        assert_eq!(mpc_sig, plain_sig);
+        assert_full_mpc_sign_sha2_matches_single_holder(ParameterSet::Sha2_128s);
     }
 
     /// Full FIPS 205 SHA2-192f signature (SHA-256 + SHA-512 + HMAC-SHA-512;
@@ -2218,29 +2239,40 @@ mod tests {
     #[test]
     #[ignore = "heavy: full SHA2-192f MPC signing (~165k compressions); run with --release --ignored"]
     fn full_mpc_sign_sha2_192f_matches_single_holder_bit_for_bit() {
-        let params = ParameterSet::Sha2_192f;
-        let kp = sig::keygen(params).expect("keygen");
-        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
-        let parsed: Vec<PartyShare> = dealt
-            .shares
-            .iter()
-            .map(|b| parse_share(b).expect("parse"))
-            .collect();
-        let subset = [&parsed[0], &parsed[2]];
-        let msg = b"computation-grade FIPS 205 SLH-DSA-SHA2-192f via Boolean MPC";
+        assert_full_mpc_sign_sha2_matches_single_holder(ParameterSet::Sha2_192f);
+    }
 
-        let mpc_sig = mpc_sign_sha2(&subset, msg, &[], None).expect("mpc_sign_sha2");
-        assert_eq!(mpc_sig.len(), params.signature_size());
-        drv::verify(params, &kp.verification_key, msg, &mpc_sig).expect("std FIPS 205 verify");
-        let plain_sig =
-            sig::sign(params, &kp.seed, &kp.verification_key, msg).expect("single-holder sign");
-        assert_eq!(mpc_sig, plain_sig);
+    /// Full FIPS 205 SHA2-192s signature (SHA-256 `PRF`/`F` + SHA-512 `H`/
+    /// `T_l`/HMAC-SHA-512; heavy: ~3.5M compressions): run with `cargo test
+    /// -p confium-tc-slh-dsa --release -- --ignored full_mpc_sign_sha2_192s`.
+    #[test]
+    #[ignore = "heavy: full SHA2-192s MPC signing (~3.5M compressions); run with --release --ignored"]
+    fn full_mpc_sign_sha2_192s_matches_single_holder_bit_for_bit() {
+        assert_full_mpc_sign_sha2_matches_single_holder(ParameterSet::Sha2_192s);
+    }
+
+    /// Full FIPS 205 SHA2-256s signature (SHA-256 `PRF`/`F` + SHA-512 `H`/
+    /// `T_l`/HMAC-SHA-512; heavy: ~2.9M compressions): run with `cargo test
+    /// -p confium-tc-slh-dsa --release -- --ignored full_mpc_sign_sha2_256s`.
+    #[test]
+    #[ignore = "heavy: full SHA2-256s MPC signing (~2.9M compressions); run with --release --ignored"]
+    fn full_mpc_sign_sha2_256s_matches_single_holder_bit_for_bit() {
+        assert_full_mpc_sign_sha2_matches_single_holder(ParameterSet::Sha2_256s);
+    }
+
+    /// Full FIPS 205 SHA2-256f signature (SHA-256 `PRF`/`F` + SHA-512 `H`/
+    /// `T_l`/HMAC-SHA-512; heavy: ~328k compressions): run with `cargo test
+    /// -p confium-tc-slh-dsa --release -- --ignored full_mpc_sign_sha2_256f`.
+    #[test]
+    #[ignore = "heavy: full SHA2-256f MPC signing (~328k compressions); run with --release --ignored"]
+    fn full_mpc_sign_sha2_256f_matches_single_holder_bit_for_bit() {
+        assert_full_mpc_sign_sha2_matches_single_holder(ParameterSet::Sha2_256f);
     }
 
     /// SHA2-256f (n = 32: SHA-256 `PRF`/`F` over the `PK.seed` prefix,
     /// HMAC-SHA-512 `PRF_msg`): single-holder equivalence of the
     /// Boolean-MPC primitives over 2-of-3 dealer shares. The full 256f
-    /// signature (~328k compressions) is not run in the default suite.
+    /// signature (~328k compressions) is `#[ignore]`d above.
     #[test]
     fn sha2_256f_mpc_prf_primitives_match_single_holder_hashes() {
         let params = ParameterSet::Sha2_256f;

@@ -75,33 +75,59 @@ layer described below for the SHAKE parameter sets:
   `shake` crate's 16-byte digest.
 
 - **Networked top-XMSS-tree driver.** `confium_tc_slh_dsa::xmss_session`
-  runs the top XMSS layer permutation-by-permutation as `n`-party
-  `SPDZ-KECCAK-MPC` sessions over the framework round engine
-  (`Session::round_step`): each `PRF` and each `F` chain step is one
-  26-round session (27 with MAC-checked output-lane opening for the
-  public WOTS+ signature elements and chain endpoints), all sessions of
-  the tree share one global MAC key `alpha`, and a session's output state
-  share feeds directly into the next session under freshly preprocessed
-  triples (`spdz::trusted_triples` under the caller-held `alpha`). A
-  failed check aborts with `Error::MacCheckFailed { parties }`,
-  identifying the corrupt party for `n >= 3`. `SessionSponge` exposes the
-  chained sponge (`prf_sk`, `f_chain`),
+  runs the top XMSS layer hash-by-hash as `n`-party SPDZ sessions over the
+  framework round engine (`Session::round_step`): for the six
+  `SLH-DSA-SHAKE-*` sets each `PRF` and each `F` chain step is one 26-round
+  `SPDZ-KECCAK-MPC` session (27 with MAC-checked output-lane opening for the
+  public WOTS+ signature elements and chain endpoints), and for the six
+  `SLH-DSA-SHA2-*` sets each `PRF`/`F` is one `SPDZ-SHA2-MPC` session
+  running one SHA-256 compression over the public `PK.seed` prefix midstate
+  (2,288 gate-batch rounds, 4,200 authenticated triples per party, plus the
+  optional digest-word opening round and the two MAC-check rounds: 2,290
+  rounds hidden, 2,291 with opening — see below). All sessions of the tree
+  share one global MAC key `alpha`, and a session's output state share
+  feeds directly into the next session under freshly preprocessed triples
+  (`spdz::trusted_triples` under the caller-held `alpha`). A failed check
+  aborts with `Error::MacCheckFailed { parties }`, identifying the corrupt
+  party for `n >= 3`. `SessionSponge` exposes the chained sponge
+  (`prf_sk`, `f_chain`),
   `xmss_session::mpc_xmss_layer_session_spdz` evaluates one layer, and
-  `xmss_session::mpc_sign_shake_top_layer_session_spdz` produces the full
-  FIPS 205 signature with the top layer over sessions (verified by the
-  unmodified `slh-dsa` verifier and bit-identical to deterministic
-  signing). Because each permutation is its own session, the 26-round
-  session budget never accumulates across the tree's ≈ 4.2k sequential
-  permutations.
+  `xmss_session::mpc_sign_shake_top_layer_session_spdz` /
+  `mpc_sign_sha2_top_layer_session_spdz` produce the full FIPS 205
+  signature with the top layer over sessions (verified by the unmodified
+  `slh-dsa` verifier and bit-identical to deterministic signing). Because
+  each hash is its own session, the round budget never accumulates across
+  the tree's thousands of sequential hashes.
+
+- **Networked SHA2 session scheme (`SPDZ-SHA2-MPC`, #767).**
+  `confium_tc::schemes::spdz_sha2` registers the SHA-2 compression session
+  scheme: one SPDZ-authenticated SHA-256 (4,200 triples, 2,288 gate-batch
+  rounds) or SHA-512 (6,072 triples, 3,272 gate-batch rounds) compression
+  across `n >= 2` parties over the framework round engine. Each circuit
+  dependency-level batch broadcasts the parties' masked Beaver operands
+  (`d_p`, `e_p` per gate), recording the opened values and own MAC shares
+  in the flat MAC-check transcript; `SessionParams.message` may carry one
+  byte `k` (`0..=4` SHA-256, `0..=8` SHA-512) to open the first `k` digest
+  words through the MAC-checked opening path (one extra round); the batch
+  MAC-check contribution and verification rounds close the session. Active
+  corruption aborts (`mac_check_failed_parties`, identified for `n >= 3`).
+  The input blob carries the party's 8-lane state share, 16-lane block
+  share, the compression's triples and `alpha` (≈ 6.5 MB per party for
+  SHA-256, ≈ 9.5 MB for SHA-512). `xmss_session::SessionSponge` selects the
+  scheme from the parameter set's hash suite: FIPS 205 SHA2 `PRF` and `F`
+  for all six `SLH-DSA-SHA2-*` sets are
+  `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))`, exactly one
+  SHA-256 compression per hash, so the top XMSS tree of a SHA2 set runs
+  over `SPDZ-SHA2-MPC` sessions with the same chained-state driver as the
+  SHAKE sets (the SHAKE `SPDZ-KECCAK-MPC` path is unchanged). The two-party
+  OT-preprocessed session path remains SHAKE-only; SHA2 session driver runs
+  on the trusted-preprocessor path.
 
 Still open: n > 2 authenticated preprocessing (#738), a networked
-transport for the OT rounds, a single-session tree (the framework's
-`Session` round counter is a `u8`, i.e. at most 255 rounds per session;
-the networked driver instead chains per-permutation sessions), running the
-chained tree sessions over real network transports per session (the scheme
-itself is exercised over `confium-net-noise`), a networked framework session
-scheme for the SHA2 sets (their circuits run on the in-process SPDZ layer),
-and distributed keygen.
+transport for the OT rounds, running the chained tree sessions over real
+network transports per session (the schemes themselves are exercised over
+`confium-net-noise` for Keccak), the SHA2 sets on the two-party OT
+preprocessing path, and distributed keygen.
 **Two-party OT preprocessing (#739) — wired.** The shared
 `confium_tc_core::boolean_mpc::ot` stack (Chou–Orlandi base OT, IKNP
 extension with the ALSZ15 malicious-receiver consistency check, minimum κ
@@ -148,10 +174,11 @@ beyond a practical test run.
 SHA-512 circuits (`confium_tc_core::boolean_mpc::sha2`) and the FIPS 205
 SHA2 HMAC-bound instantiations cover the six `SLH-DSA-SHA2-*` sets in both
 the semi-honest (`mpc_prf`) and the SPDZ-authenticated (`mpc_spdz_prf`)
-layers, byte-identical to deterministic FIPS 205 signing. What remains: a
-networked `SPDZ-SHA2-MPC` framework session scheme (the existing
-`SPDZ-KECCAK-MPC` scheme is Keccak-round specific), i.e. the session-engine
-counterpart of `xmss_session` for SHA2.
+layers, byte-identical to deterministic FIPS 205 signing. The networked
+`SPDZ-SHA2-MPC` framework session scheme (#767) and the `xmss_session` SHA2
+mode are described above; all twelve FIPS 205 parameter sets are supported
+in the networked session layer (SHAKE via `SPDZ-KECCAK-MPC`, SHA2 via
+`SPDZ-SHA2-MPC`).
 `mpc_spdz_prf::spdz_pk_root` now derives `PK.root` from the seed shares
 under the SPDZ top-XMSS-tree layer (MPC keygen derivation); cheater
 identification on abort is available for `n >= 3` (degree-1 Shamir/RS MAC
@@ -183,10 +210,10 @@ sharing; `MacCheckFailed { parties }`).
    HMAC-bound instantiations now cover the six `SLH-DSA-SHA2-*` sets in
    both the semi-honest (`mpc_prf`) and the SPDZ-authenticated
    (`mpc_spdz_prf`) layers (#740), byte-identical to deterministic FIPS
-   205 signing. What remains: a networked `SPDZ-SHA2-MPC` framework
-   session scheme (the existing `SPDZ-KECCAK-MPC` scheme is Keccak-round
-   specific), i.e. the session-engine counterpart of `xmss_session` for
-   SHA2.
+   205 signing, and the networked `SPDZ-SHA2-MPC` framework session scheme
+   with its `xmss_session` driver covers the SHA2 top XMSS tree (#767).
+   What remains: SHA2 two-party OT-preprocessed sessions (the trusted
+   preprocessor path covers the SHA2 sets).
 5. **Distributed keygen (`PK.root`).** Current joint-entropy DKG
    (`dkg_dealerless`) commits/shares the seed but evaluates `PK.root`
    control-grade. Full distribution requires evaluating the top XMSS
@@ -227,21 +254,26 @@ batched AND-gate openings per Keccak round.
   `SessionSponge::new_two_party_ot` / `SpdzContext::from_two_party_ot`)
   generates them from OT in bounded batches on demand. Multi-party OT
   preprocessing (#738) and a transport for the OT rounds remain open.
-- **Online:** one AND-sharing round per Keccak round; each AND gate opens one
-  bit; batch MAC check per permutation; abort with identifiable
+- **Online:** one AND-sharing round per Keccak round (or gate-batch
+  dependency level of the SHA-2 circuit); each AND gate opens one bit;
+  batch MAC check per permutation / compression; abort with identifiable
   corruptor when a MAC check fails. — implemented in-process by
   `mpc_spdz_prf`, as the networked `SPDZ-KECCAK-MPC` session scheme for
   one permutation (26 framework rounds, active security with
   single-cheater identification for `n >= 3`, over `confium-net-noise`),
-  and as the chained per-permutation top-XMSS-tree session driver
-  `xmss_session` (one framework `Session` per permutation; a full top
-  XMSS tree completes under the `u8` round counter because no session
-  exceeds 27 rounds).
+  as the networked `SPDZ-SHA2-MPC` session scheme for one SHA-256
+  compression (2,288 gate-batch rounds + MAC check, 4,200 triples) or
+  SHA-512 compression (3,272 gate-batch rounds, 6,072 triples), and as the
+  chained top-XMSS-tree session driver `xmss_session` (one framework
+  `Session` per hash; the framework `Session` round counter is a `u32` and
+  the informational `Message::round` label wraps a `u8`, so a 2,290-round
+  SHA2 compression session runs in one session).
 - **Output:** the same public leaf/chain digests and final standard
   SLH-DSA signature as `mpc_prf`, so unmodified FIPS 205 verifiers
   accept it. — byte-identical output verified against the semi-honest
-  layer; `mpc_sign_shake_top_layer_spdz` and the session-driven
-  `mpc_sign_shake_top_layer_session_spdz` yield standard-verifier
+  layer; `mpc_sign_shake_top_layer_spdz`, `mpc_sign_sha2_top_layer_spdz`,
+  `mpc_sign_shake_top_layer_session_spdz` and
+  `mpc_sign_sha2_top_layer_session_spdz` yield standard-verifier
   signatures with the top tree under SPDZ.
 
 ## Deliberate boundaries

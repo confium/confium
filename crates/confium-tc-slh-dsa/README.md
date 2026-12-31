@@ -25,10 +25,12 @@ parameter sets, where no party reconstructs `(SK.seed, SK.prf)`, plus the
 SPDZ-authenticated `mpc_spdz_prf` layer (active security with abort on
 tamper): one XMSS tree and the full signing computation (FORS + hypertree
 + `PRF_msg`) under authenticated lanes for SHAKE and SHA2 sets, and the
-`xmss_session` driver that runs the SHAKE top XMSS tree
-permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC` sessions over
-the framework round engine; those layers are a research prototype
-(in-process driver, trusted preprocessing, not constant-time). See
+`xmss_session` driver that runs the top XMSS tree hash-by-hash as
+`n`-party SPDZ sessions over the framework round engine —
+`SPDZ-KECCAK-MPC` per Keccak permutation for the SHAKE sets and
+`SPDZ-SHA2-MPC` per SHA-256 compression for the SHA2 sets; those layers
+are a research prototype (in-process driver, trusted preprocessing, not
+constant-time). See
 [SECURITY.md](SECURITY.md) for the authoritative scope statement, the
 one-time-leak analysis, and the measured cost note; the remaining
 network-distributed construction is analysed in

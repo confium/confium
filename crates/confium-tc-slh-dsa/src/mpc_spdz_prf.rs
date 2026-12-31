@@ -375,7 +375,10 @@ fn spdz_segment_lanes(ctx: &SpdzContext, segs: &[SpdzSeg<'_>]) -> Result<Vec<Vec
 /// Pack per-party digest byte-lane shares (`[party][byte]`) into an
 /// [`AuthBytes`] value (little-endian 64-bit words; `out_len` must be a
 /// multiple of 8).
-fn spdz_auth_bytes_from_lanes(out: &[Vec<AuthLane>], out_len: usize) -> Result<AuthBytes> {
+pub(crate) fn spdz_auth_bytes_from_lanes(
+    out: &[Vec<AuthLane>],
+    out_len: usize,
+) -> Result<AuthBytes> {
     if !out_len.is_multiple_of(8) {
         return Err(Error::MalformedShare(
             "SPDZ SHA-2 output length must be 8-byte aligned",
