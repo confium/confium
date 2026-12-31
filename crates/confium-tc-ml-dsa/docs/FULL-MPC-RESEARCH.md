@@ -297,7 +297,8 @@ Not implemented (deliberately out of scope for the research prototype):
    and OT-based authenticated AND gates / 64-lane triples matching the
    `SpdzContext` degree-1 MAC layout — consumed through
    `SpdzContext::from_preprocessed_two_party` instead of the OS-RNG
-   generator (which stays as the trusted mode for multi-party tests) — and
+   generator (which stays as the trusted mode for the in-process
+   simulators; the n-party `ot_n` bundle covers `n >= 3` below) — and
    OT-generated authenticated daBits valid in both MAC domains
    (`authenticated_dabits_two_party`, consumed through
    `ZqContext::from_preprocessed_two_party` / `SpdzContext`, two parties).
@@ -315,7 +316,8 @@ Not implemented (deliberately out of scope for the research prototype):
    `SessionImpl` setup scheme (`OT-Preprocessing-2PC`, 5 framework rounds,
    serde JSON payloads) in `confium-tc`. `SpdzContext::generate_distributed_two_party`
    is the distributed two-party constructor (the OS-RNG `generate` remains the
-   trusted mode for tests and multi-party runs).
+   trusted mode for the in-process simulators; `ot_n::preprocess_n_party`
+   is the distributed `n >= 3` constructor).
    The online Boolean layer has its first registry-registered piece: the
    3-round `SPDZ-AND-2PC` setup session (`confium-tc`) executes one
    degree-1-MAC-authenticated 64-lane SPDZ AND gate over the session round
@@ -337,10 +339,24 @@ Not implemented (deliberately out of scope for the research prototype):
    opens a 16-byte single-block SHAKE256 digest).
    `spdz::trusted_preprocessing` / `spdz::share_lanes_trusted` expose the
    trusted-dealer input seam for session blobs.
-   Remaining: n > 2 parties, replacing the default generator for all
-   party counts, and wiring the two-party OT bundle into the networked
-   full-MPC scheme (`mpc::network` currently takes trusted-dealer
-   preprocessing blobs from `preprocess_attempt`).
+   The n-party (`n >= 3`) path now exists in
+   `confium_tc_core::boolean_mpc::ot_n`: `ot_n::preprocess_n_party`
+   generates authenticated 64-lane Boolean triples and daBits in both MAC
+   domains from the same pairwise OT stack (TinyOT-style pairwise-COT bits,
+   GMW/OT-based AND, prefix-XOR OT bit-to-arithmetic conversion, committed
+   additive-to-degree-1 resharing), consumed through
+   `SpdzContext::from_preprocessed` / `ZqContext::from_preprocessed`, with
+   identifiable abort (ALSZ15 IKNP receiver rejection, degree-1 RS cheater
+   identification, resharing dispute resolution). It is an in-process
+   simulator: resharing evaluations assume pairwise authenticated private
+   channels, the degree-1 Shamir MAC layout hides the key from one corrupt
+   party only, additive-phase deviations abort without attribution, and
+   soundness rests on the online batch MAC check (no separate sacrifice
+   check).
+   Remaining: wiring the OT bundles (two-party and n-party) into the
+   networked full-MPC scheme (`mpc::network` currently takes
+   trusted-dealer preprocessing blobs from `preprocess_attempt`) and
+   replacing the default OS-RNG generator for all party counts.
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
    full-MPC signing path runs without a trusted dealer. The DKG hardening

@@ -615,6 +615,55 @@ impl SpdzContext {
         Self::from_preprocessed_two_party(alpha_shares, party_triples)
     }
 
+    /// Build an n-party context (`n >= 2`) from distributed preprocessing
+    /// material (per-party degree-1 `GF(2^64)` alpha shares at the public
+    /// points `x_p = p + 1` and per-party authenticated 64-lane Beaver
+    /// triples), e.g. produced by [`super::ot::lane_triples_two_party`] for
+    /// `n = 2` or by [`super::ot_n::preprocess_n_party`] for `n >= 3`.
+    ///
+    /// The context's online MAC checks verify the supplied material exactly
+    /// as they verify freshly generated material: any inconsistent triple or
+    /// key share makes the next batch check abort (with single-share cheater
+    /// identification for `n >= 3`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BooleanMpcError::TooFewParties`] when `n < 2`, or
+    /// [`BooleanMpcError::PartyCountMismatch`] when the number of triple rows
+    /// or their lengths disagree.
+    pub fn from_preprocessed(
+        alpha_shares: Vec<u64>,
+        party_triples: Vec<Vec<AuthLaneBeaverShare>>,
+    ) -> Result<Self, BooleanMpcError> {
+        let n = alpha_shares.len();
+        if n < 2 {
+            return Err(BooleanMpcError::TooFewParties { min: 2, got: n });
+        }
+        if party_triples.len() != n {
+            return Err(BooleanMpcError::PartyCountMismatch {
+                expected: n,
+                got: party_triples.len(),
+            });
+        }
+        let triple_len = party_triples[0].len();
+        if let Some(bad) = party_triples.iter().find(|row| row.len() != triple_len) {
+            return Err(BooleanMpcError::PartyCountMismatch {
+                expected: triple_len,
+                got: bad.len(),
+            });
+        }
+        Ok(Self {
+            n_parties: n,
+            alpha_shares,
+            triples: party_triples,
+            cursor: 0,
+            total_consumed: 0,
+            opened: OpenedTranscript::new(n),
+            gates_evaluated: 0,
+            fault: ActiveFaultInjection::default(),
+        })
+    }
+
     /// Build a two-party context from distributed preprocessing material
     /// (authenticated triples and degree-1 alpha shares, e.g. produced by
     /// [`super::ot::lane_triples_two_party`]) instead of the OS-RNG
@@ -632,22 +681,7 @@ impl SpdzContext {
         alpha_shares: [u64; 2],
         party_triples: [Vec<AuthLaneBeaverShare>; 2],
     ) -> Result<Self, BooleanMpcError> {
-        if party_triples[0].len() != party_triples[1].len() {
-            return Err(BooleanMpcError::PartyCountMismatch {
-                expected: party_triples[0].len(),
-                got: party_triples[1].len(),
-            });
-        }
-        Ok(Self {
-            n_parties: 2,
-            alpha_shares: alpha_shares.to_vec(),
-            triples: party_triples.into_iter().collect(),
-            cursor: 0,
-            total_consumed: 0,
-            opened: OpenedTranscript::new(2),
-            gates_evaluated: 0,
-            fault: ActiveFaultInjection::default(),
-        })
+        Self::from_preprocessed(alpha_shares.to_vec(), party_triples.into_iter().collect())
     }
 
     fn ensure_triples(&mut self, count: usize) -> Result<(), BooleanMpcError> {

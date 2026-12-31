@@ -33,6 +33,19 @@
 //!    [`super::spdz::SpdzContext`] / [`super::zq_spdz::ZqContext`] alpha
 //!    shares ([`TwoPartyPreprocessing::spdz_context`] /
 //!    [`TwoPartyPreprocessing::zq_context`]).
+//! 6. **n-party preprocessing (`n >= 3`)** — [`super::ot_n`] lifts the same
+//!    pairwise OT stack to any `n >= 3` parties:
+//!    [`super::ot_n::preprocess_n_party`] generates n-party authenticated
+//!    64-lane Boolean triples and daBits in both degree-1 Shamir MAC
+//!    domains (TinyOT-style pairwise-COT authenticated bits, GMW/OT-based
+//!    Boolean AND, a prefix-XOR OT bit-to-arithmetic conversion for the
+//!    daBits, and a committed additive-to-degree-1 resharing), consumed
+//!    through [`super::spdz::SpdzContext::from_preprocessed`] /
+//!    [`super::zq_spdz::ZqContext::from_preprocessed`]. Active cheating
+//!    aborts with an identified party where the layout allows (IKNP
+//!    receiver rejection by the ALSZ15 check, degree-1 RS cheater
+//!    identification, resharing dispute resolution); see the `ot_n` module
+//!    docs for the trust assumptions and remaining caveats.
 //!
 //! The IKNP extension carries the ALSZ15 malicious-receiver consistency
 //! check: after sending the `u` columns the receiver also sends, for every
@@ -260,14 +273,14 @@ fn check_hash(alpha: usize, beta: usize, x: &[u8]) -> [u8; CHECK_HASH_BYTES] {
 }
 
 /// IKNP round 1 (receiver → sender): κ base-OT commitments `A_i`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IkmpMsg1 {
     /// Compressed P-256 points `A_i` (33 bytes each).
     pub a_pubs: Vec<Vec<u8>>,
 }
 
 /// IKNP round 2 (sender → receiver): κ base-OT choice points `B_i`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IkmpMsg2 {
     /// Compressed P-256 points `B_i` (33 bytes each).
     pub b_pubs: Vec<Vec<u8>>,
@@ -276,7 +289,7 @@ pub struct IkmpMsg2 {
 /// IKNP round 3 (receiver → sender): base-OT seed ciphertexts, the `u`
 /// columns (`u^i = G(k_i^0) ⊕ G(k_i^1) ⊕ r`, `m` bits each) and the
 /// malicious-receiver consistency check.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IkmpMsg3 {
     /// Per base OT: encryption of `(k_i^0, k_i^1)` (16 bytes each).
     pub seed_cts: Vec<(Vec<u8>, Vec<u8>)>,
@@ -290,7 +303,7 @@ pub struct IkmpMsg3 {
 }
 
 /// IKNP round 4 (sender → receiver): the `m` masked message pairs.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IkmpMsg4 {
     /// Masked message 0 per OT.
     pub y0: Vec<Vec<u8>>,
