@@ -29,8 +29,8 @@
 
 use crate::algorithm_ids;
 use crate::{
-    ComponentSigner, CompositeError, CompositeSignature, ECDSA_P256, ECDSA_P384, ECDSA_P521, ED448,
-    ED25519, MLDSA44, MLDSA65, MLDSA87, transition_verifier,
+    ComponentSigner, CompositeError, CompositeSignature, ECDSA_BP512, ECDSA_P256, ECDSA_P384,
+    ECDSA_P521, ED448, ED25519, MLDSA44, MLDSA65, MLDSA87, transition_verifier,
 };
 
 /// A named classical + post-quantum composite pair.
@@ -89,6 +89,18 @@ pub const ECDSAP384_MLDSA65: CompositePair = CompositePair {
 pub const ECDSAP521_MLDSA87: CompositePair = CompositePair {
     id: algorithm_ids::ECDSAP521_MLDSA87,
     classical: ECDSA_P521,
+    pq: MLDSA87,
+    security_level_bits: 256,
+    pq_category: 5,
+};
+
+/// 256-bit: ECDSA-brainpoolP512r1 + ML-DSA-87
+/// (`id-MLDSA87-ECDSA-brainpoolP512r1`, draft-ietf-openpgp-nist-bp-comp-05
+/// algorithm ID 44). Interop-only: compose/verify at the single-party
+/// level (no threshold assembly).
+pub const ECDSABP512_MLDSA87: CompositePair = CompositePair {
+    id: algorithm_ids::ECDSABP512_MLDSA87,
+    classical: ECDSA_BP512,
     pq: MLDSA87,
     security_level_bits: 256,
     pq_category: 5,
@@ -154,6 +166,7 @@ pub const SUPPORTED: &[CompositePair] = &[
     ECDSAP384_MLDSA65,
     ECDSAP521_MLDSA87,
     ED448_MLDSA87,
+    ECDSABP512_MLDSA87,
     ED25519_MLDSA65,
     ECDSAP256_MLDSA65,
     #[cfg(feature = "pq-slh")]
@@ -225,7 +238,7 @@ mod tests {
 
     #[test]
     fn supported_includes_matrix_and_transition_pairs() {
-        let expected = LEVEL_MATCHED.len() + 2 + if cfg!(feature = "pq-slh") { 1 } else { 0 };
+        let expected = LEVEL_MATCHED.len() + 3 + if cfg!(feature = "pq-slh") { 1 } else { 0 };
         assert_eq!(SUPPORTED.len(), expected);
         for pair in SUPPORTED {
             let (a, b) = pair.components();
@@ -248,6 +261,8 @@ mod tests {
         assert_eq!(ECDSAP256_MLDSA44.id, "id-MLDSA44-ECDSA-P256");
         assert_eq!(ECDSAP384_MLDSA65.id, "id-MLDSA65-ECDSA-P384");
         assert_eq!(ECDSAP521_MLDSA87.id, "id-MLDSA87-ECDSA-P521");
+        assert_eq!(ECDSABP512_MLDSA87.id, "id-MLDSA87-ECDSA-brainpoolP512r1");
+        assert_eq!(ECDSABP512_MLDSA87.classical, ECDSA_BP512);
         assert_eq!(ED448_MLDSA87.id, "id-MLDSA87-Ed448");
         assert_eq!(ED25519_MLDSA65.id, "id-MLDSA65-Ed25519");
         assert_eq!(ECDSAP256_MLDSA65.id, "id-MLDSA65-ECDSA-P256");

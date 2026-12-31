@@ -1660,6 +1660,7 @@ dependencies = [
 name = "confium-composite"
 version = "0.10.37"
 dependencies = [
+ "confium-bp512",
  "confium-composite",
  "ed25519-dalek",
  "ed448-goldilocks 0.9.0",
