@@ -46,7 +46,10 @@
 //!    [`PairwiseOtRound`] carrying the same [`IkmpMsg1`]..[`IkmpMsg4`] rounds
 //!    as the two-party stack). The ALSZ15 consistency check rejects a
 //!    malicious IKNP receiver; the sender attributes the rejection to that
-//!    receiver (`NPartyOtError::Abort { parties: [receiver] }`).
+//!    receiver (`NPartyOtError::Abort { parties: [receiver] }`). Internally
+//!    the simulator runs long pairwise exchanges in independent IKNP chunks
+//!    across worker threads, so transient OT buffers stay bounded; the
+//!    serializable round messages are unchanged.
 //! 2. **n-party authenticated bits (TinyOT-style, additive MAC).** Party `p`
 //!    holds an additive key share `Δ_p` (global `α = XOR_p Δ_p`) and a
 //!    random value share bit `x_p` per bit. For each ordered pair
@@ -87,8 +90,22 @@
 //! - A malicious IKNP receiver is rejected by the sender's ALSZ15 check and
 //!   identified ([`NPartyFaultInjection::tamper_iknp_receiver`] exercises
 //!   this path).
-//! - A single corrupted final MAC share (or a party whose OT choices did not
-//!   match its declared value shares) makes the subsequent
+//! - **Pre-reshare additive consistency check.** Before any resharing, the
+//!   generated additive shares are checked in both MAC domains: every
+//!   authenticated bit and daBit must satisfy the additive MAC relation under
+//!   the XOR/`Z_q`-sum of the parties' key shares, the Boolean AND value
+//!   relation `c = a ∧ b` must hold, and the Boolean and `Z_q` daBit halves
+//!   must agree. A party that deviates in the additive/OT phase — e.g. uses
+//!   OT choices other than its declared value shares
+//!   ([`NPartyFaultInjection::deviating_choices`]) — makes the check fail
+//!   and is named in [`NPartyOtError::Abort`] through the additive dispute
+//!   evidence: the simulator resolves the dispute by comparing each
+//!   receiver's opened OT choice bits with its declared value shares (the
+//!   pairwise transcript opening a deployed protocol obtains from the sender
+//!   masks and receiver messages). The abort is therefore attributable
+//!   before any material is reshared or consumed; when the evidence does not
+//!   single out a party the abort carries an empty party list.
+//! - A single corrupted final MAC share makes the subsequent
 //!   [`super::spdz::SpdzContext::verify_mac_batch`] /
 //!   [`super::zq_spdz::ZqContext::verify_mac_batch`] abort with
 //!   `MacCheckFailed { parties }` / `ZqMacCheckFailed { parties }`,
@@ -96,7 +113,11 @@
 //!   Reed-Solomon MAC check.
 //! - Cheating in the resharing sub-protocol is exposed by
 //!   [`resolve_reshare_dispute`] using the parties' commitments and
-//!   openings (the opening is only needed after an abort).
+//!   openings (the opening is only needed after an abort); the generator
+//!   runs that check over the resharing transcript before exporting a
+//!   bundle, so a dishonest resharer is named in [`NPartyOtError::Abort`],
+//!   and [`NPartyPreprocessing::dispute_resharing`] re-checks a bundle's
+//!   transcript.
 //!
 //! # Caveats and remaining scope
 //!
@@ -105,26 +126,31 @@
 //!   direct delivery, and the resharing eval messages must be carried over
 //!   authenticated private channels in a deployment. Only the IKNP round
 //!   messages and the resharing messages are exposed as serializable wire
-//!   objects; a networked session driver (e.g. for the ML-DSA session
-//!   scheme) can route them, but is not wired here yet.
+//!   objects; the additive-phase dispute is resolved directly from the
+//!   simulator's views, whereas a deployment carries the pairwise transcript
+//!   opening (sender masks, receiver received messages, and commitments to
+//!   the declared value shares) over its dispute channel. A networked
+//!   session driver (e.g. for the ML-DSA session scheme) can route the OT
+//!   and resharing messages, but is not wired here yet.
 //! - The degree-1 Shamir MAC layout is inherited from `spdz`/`zq_spdz`: it
 //!   gives single-corrupt-share identification for `n >= 3`, but the global
 //!   key is recoverable from any two shares, so — as for the trusted
 //!   preprocessor — secrecy holds against a single corrupt party, not
 //!   colluding pairs.
-//! - Preprocessing soundness rests on the online batch MAC check when the
-//!   material is consumed: a party that deviates during the additive phase
-//!   (e.g. uses OT choices other than its value shares) keeps every
-//!   party's reshared share on a line with the wrong constant term, so the
-//!   abort is detected but may be unattributable (`parties: []`, the same
-//!   convention as the contexts use for unattributable faults). There is no
-//!   extra "sacrifice"/consistency opening over the generated triples.
+//! - The pre-reshare check catches additive-phase deviations before the
+//!   material leaves preprocessing. If a corrupted bundle is nevertheless
+//!   consumed (e.g. a party hands out a blob whose reshared MAC shares lie on
+//!   a line with the wrong constant term), the online batch MAC check still
+//!   aborts but is unattributable (`parties: []`): every reshared share lies
+//!   on the same wrong line, and attributing it needs the additive-phase
+//!   transcript opening carried through a dispute round. Soundness on the
+//!   honest path still rests on the online batch MAC check when the material
+//!   is consumed (there is no separate "sacrifice" check over the generated
+//!   triples beyond the linear MAC consistency check).
 //! - Scope: Boolean `GF(2^64)` 64-lane triples and Boolean + `Z_q` daBits
 //!   for any `n >= 3`; the daBit modulus must be odd, at least 3, and
 //!   greater than `n` (distinct evaluation points; a prime `q` is required
-//!   for `Z_q` cheater identification). The trusted OS-RNG preprocessing is
-//!   still used elsewhere (e.g. the networked ML-DSA session driver) until
-//!   this module is wired into it.
+//!   for `Z_q` cheater identification).
 
 use serde::{Deserialize, Serialize};
 use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
@@ -218,16 +244,27 @@ fn fill_random(out: &mut [u8]) -> NpResult<()> {
     getrandom::fill(out).map_err(|e| NPartyOtError::Randomness(e.to_string()))
 }
 
-fn random_u64() -> NpResult<u64> {
-    let mut buf = [0u8; 8];
-    fill_random(&mut buf)?;
-    Ok(u64::from_le_bytes(buf))
-}
-
 fn random_u32() -> NpResult<u32> {
     let mut buf = [0u8; 4];
     fill_random(&mut buf)?;
     Ok(u32::from_le_bytes(buf))
+}
+
+/// `count` uniform 64-bit values from a single OS-RNG read.
+fn random_u64s(count: usize) -> NpResult<Vec<u64>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let mut raw = vec![0u8; count * 8];
+    fill_random(&mut raw)?;
+    let out: Vec<u64> = raw
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|c| u64::from_le_bytes(*c))
+        .collect();
+    raw.zeroize();
+    Ok(out)
 }
 
 /// Uniform element of `Z_q` by rejection sampling (no modulo bias).
@@ -240,6 +277,30 @@ fn random_mod(q: u32) -> NpResult<u32> {
             return Ok(v % q);
         }
     }
+}
+
+/// `count` uniform elements of `Z_q` by rejection sampling (no modulo bias),
+/// drawn from batched OS-RNG reads.
+fn random_mods(count: usize, q: u32) -> NpResult<Vec<u32>> {
+    debug_assert!(q > 0);
+    let zone = (u32::MAX / q) * q;
+    let mut out = Vec::with_capacity(count);
+    while out.len() < count {
+        let want = count - out.len();
+        let mut raw = vec![0u8; want * 4];
+        fill_random(&mut raw)?;
+        for chunk in raw.as_chunks::<4>().0 {
+            let v = u32::from_le_bytes(*chunk);
+            if v < zone {
+                out.push(v % q);
+                if out.len() == count {
+                    break;
+                }
+            }
+        }
+        raw.zeroize();
+    }
+    Ok(out)
 }
 
 fn random_bits(count: usize) -> NpResult<Vec<bool>> {
@@ -394,15 +455,208 @@ fn run_pairwise_ot(
     ))
 }
 
+/// Number of extended OTs per independent IKNP chunk in the internal
+/// additive-phase pairwise exchanges (`1024` 64-lane words, the scale of the
+/// two-party triple batches). Chunks run concurrently so transient IKNP
+/// buffers stay bounded and long exchanges use every core.
+const OT_CHUNK_OTS: usize = 1 << 18;
+/// Maximum worker threads for one chunked pairwise exchange.
+const OT_MAX_THREADS: usize = 8;
+
+/// One IKNP instance over `pairs` (`>= MIN_IKNP_OTS` OTs), without cloning
+/// the sender's message pairs, returning the receiver's chosen messages.
+/// `tamper` corrupts round 3 like
+/// [`NPartyFaultInjection::tamper_iknp_receiver`].
+fn run_pairwise_ot_iknp(
+    receiver: usize,
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    choices: &[bool],
+    tamper: bool,
+) -> NpResult<Vec<Vec<u8>>> {
+    let n_ots = pairs.len();
+    if choices.len() != n_ots {
+        return Err(NPartyOtError::InvalidInput(
+            "pairwise OT choice vector length mismatch",
+        ));
+    }
+    let (mut receiver_state, msg1) =
+        IkmpReceiver::start_with_choices(n_ots, l_bytes, choices.to_vec())?;
+    let (mut sender_state, msg2) = IkmpSender::start(n_ots, l_bytes, &msg1)?;
+    let mut msg3 = receiver_state.handle_msg2(&msg2)?;
+    if tamper {
+        if let Some(byte) = msg3.u_cols.first_mut().and_then(|col| col.first_mut()) {
+            *byte ^= 1;
+        } else {
+            return Err(NPartyOtError::InvalidInput("empty IKNP u column"));
+        }
+    }
+    sender_state
+        .handle_msg3(&msg3)
+        .map_err(|_| NPartyOtError::Abort {
+            parties: vec![receiver],
+        })?;
+    let msg4 = sender_state.mask(pairs)?;
+    Ok(receiver_state.decrypt(&msg4)?)
+}
+
+/// Run one ordered pairwise OT exchange over a slice shorter than
+/// [`MIN_IKNP_OTS`] by padding with random OTs (truncated from the output),
+/// matching [`run_pairwise_ot`]'s behaviour without building a
+/// [`PairwiseOtRound`].
+fn run_pairwise_ot_short(
+    receiver: usize,
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    choices: &[bool],
+    tamper: bool,
+) -> NpResult<Vec<Vec<u8>>> {
+    let n_ots = pairs.len();
+    if choices.len() != n_ots {
+        return Err(NPartyOtError::InvalidInput(
+            "pairwise OT choice vector length mismatch",
+        ));
+    }
+    let total = n_ots.max(MIN_IKNP_OTS);
+    let mut padded_pairs = pairs.to_vec();
+    let mut padded_choices = choices.to_vec();
+    for _ in n_ots..total {
+        let mut m0 = vec![0u8; l_bytes];
+        let mut m1 = vec![0u8; l_bytes];
+        fill_random(&mut m0)?;
+        fill_random(&mut m1)?;
+        padded_pairs.push((m0, m1));
+        let mut bit = [0u8; 1];
+        fill_random(&mut bit)?;
+        padded_choices.push(bit[0] & 1 == 1);
+    }
+    let mut messages =
+        run_pairwise_ot_iknp(receiver, l_bytes, &padded_pairs, &padded_choices, tamper)?;
+    messages.truncate(n_ots);
+    Ok(messages)
+}
+
+/// Worker result slots of [`run_pairwise_ot_chunked`].
+type PairwiseOtChunkResults = std::sync::Mutex<Vec<Option<NpResult<Vec<Vec<u8>>>>>>;
+
+/// Chunked, parallel form of [`run_pairwise_ot`] used by the internal
+/// additive-phase exchanges: splits the request into independent IKNP chunks
+/// of at most [`OT_CHUNK_OTS`] OTs and concatenates the receiver's chosen
+/// messages in order. The first chunk carries the `tamper_iknp_receiver`
+/// fault when it targets this ordered pair.
+fn run_pairwise_ot_chunked(
+    sender: usize,
+    receiver: usize,
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    choices: &[bool],
+    faults: &NPartyFaultInjection,
+) -> NpResult<Vec<Vec<u8>>> {
+    run_pairwise_ot_chunked_sized(
+        sender,
+        receiver,
+        l_bytes,
+        pairs,
+        choices,
+        faults,
+        OT_CHUNK_OTS,
+    )
+}
+
+/// [`run_pairwise_ot_chunked`] with an explicit chunk size (the tests use a
+/// small chunk to exercise the concurrent path at bounded scale).
+fn run_pairwise_ot_chunked_sized(
+    sender: usize,
+    receiver: usize,
+    l_bytes: usize,
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    choices: &[bool],
+    faults: &NPartyFaultInjection,
+    chunk_ots: usize,
+) -> NpResult<Vec<Vec<u8>>> {
+    let n_ots = pairs.len();
+    if choices.len() != n_ots {
+        return Err(NPartyOtError::InvalidInput(
+            "pairwise OT choice vector length mismatch",
+        ));
+    }
+    let chunk_ots = chunk_ots.max(MIN_IKNP_OTS);
+    let tamper = faults.tamper_iknp_receiver == Some((sender, receiver));
+    if n_ots <= chunk_ots {
+        if n_ots >= MIN_IKNP_OTS {
+            return run_pairwise_ot_iknp(receiver, l_bytes, pairs, choices, tamper);
+        }
+        return run_pairwise_ot_short(receiver, l_bytes, pairs, choices, tamper);
+    }
+    let n_chunks = n_ots.div_ceil(chunk_ots);
+    let threads = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1)
+        .min(OT_MAX_THREADS)
+        .min(n_chunks);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: PairwiseOtChunkResults =
+        std::sync::Mutex::new((0..n_chunks).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if idx >= n_chunks {
+                        break;
+                    }
+                    let start = idx * chunk_ots;
+                    let end = (start + chunk_ots).min(n_ots);
+                    let chunk_pairs = &pairs[start..end];
+                    let chunk_choices = &choices[start..end];
+                    let res = if chunk_pairs.len() >= MIN_IKNP_OTS {
+                        run_pairwise_ot_iknp(
+                            receiver,
+                            l_bytes,
+                            chunk_pairs,
+                            chunk_choices,
+                            tamper && idx == 0,
+                        )
+                    } else {
+                        run_pairwise_ot_short(
+                            receiver,
+                            l_bytes,
+                            chunk_pairs,
+                            chunk_choices,
+                            tamper && idx == 0,
+                        )
+                    };
+                    let mut guard = results.lock().expect("OT result lock poisoned");
+                    if let Some(slot) = guard.get_mut(idx) {
+                        *slot = Some(res);
+                    }
+                }
+            });
+        }
+    });
+    let mut out = Vec::with_capacity(n_ots);
+    for slot in results.into_inner().expect("OT result lock poisoned") {
+        let mut messages =
+            slot.ok_or(NPartyOtError::InvalidInput("OT worker produced no result"))??;
+        out.append(&mut messages);
+    }
+    Ok(out)
+}
+
 /// n-party additive-MAC authenticated random bits (Boolean `GF(2^64)`).
 ///
 /// `key` holds the additive key shares `Δ_p` (`α = XOR_p Δ_p`) and `value`
 /// the per-party value-share bits `[party][bit]`. Returns the additive MAC
 /// shares `m_p` with `XOR_p m_p = α · (XOR_p x_p)`.
+///
+/// `deviating_receivers` collects the receivers whose pairwise OT choice
+/// bits differ from their declared value shares (the additive-phase dispute
+/// evidence used by [`preprocess_n_party_with_faults`]).
 fn additive_authenticated_bits(
     key: &[u64],
     value: &[Vec<bool>],
     faults: &NPartyFaultInjection,
+    deviating_receivers: &mut Vec<usize>,
 ) -> NpResult<PartyBoolMacs> {
     let n = key.len();
     if value.len() != n {
@@ -431,7 +685,7 @@ fn additive_authenticated_bits(
             if i == j {
                 continue;
             }
-            let masks: Vec<u64> = (0..m).map(|_| random_u64()).collect::<NpResult<_>>()?;
+            let masks = random_u64s(m)?;
             let pairs: Vec<(Vec<u8>, Vec<u8>)> = masks
                 .iter()
                 .map(|&a| {
@@ -446,8 +700,11 @@ fn additive_authenticated_bits(
             } else {
                 value[j].clone()
             };
-            let (_round, received) =
-                run_pairwise_ot(i, j, BOOL_ELEM_BYTES, &pairs, &choices, faults)?;
+            if choices.as_slice() != value[j].as_slice() {
+                deviating_receivers.push(j);
+            }
+            let received =
+                run_pairwise_ot_chunked(i, j, BOOL_ELEM_BYTES, &pairs, &choices, faults)?;
             for k in 0..m {
                 macs[i][k] ^= masks[k];
                 macs[j][k] ^= read_u64(&received[k])?;
@@ -462,12 +719,17 @@ fn additive_authenticated_bits(
 /// Value shares follow the GMW cross-term construction and MAC shares are the
 /// additive sharing of `(αa)·b` obtained by multiplying the additive MAC
 /// shares of `a` with the bit shares of `b` through pairwise 1-out-of-2 OTs.
+///
+/// `deviating_receivers` collects the receivers whose pairwise OT choice
+/// bits differ from their declared value shares (the additive-phase dispute
+/// evidence used by [`preprocess_n_party_with_faults`]).
 fn additive_authenticated_and(
     a_bits: &[Vec<bool>],
     a_macs: &[Vec<u64>],
     b_bits: &[Vec<bool>],
     b_macs: &[Vec<u64>],
     faults: &NPartyFaultInjection,
+    deviating_receivers: &mut Vec<usize>,
 ) -> NpResult<(PartyBits, PartyBoolMacs)> {
     let n = a_bits.len();
     let m = a_bits.first().map_or(0, Vec::len);
@@ -511,22 +773,23 @@ fn additive_authenticated_and(
             }
             // MAC cross terms: receiver j chooses b_j and receives
             // r ⊕ b_j · m_i^a; sender i keeps r.
-            let mut masks = Vec::with_capacity(m);
-            for &mac in &a_macs[i] {
-                let r = random_u64()?;
-                masks.push(r);
+            let masks = random_u64s(m)?;
+            for (&r, &mac) in masks.iter().zip(&a_macs[i]) {
                 pairs.push((r.to_le_bytes().to_vec(), (r ^ mac).to_le_bytes().to_vec()));
             }
+            let mut declared = Vec::with_capacity(2 * m);
+            declared.extend_from_slice(&a_bits[j]);
+            declared.extend_from_slice(&b_bits[j]);
             let choices: Vec<bool> = if faults.deviating_choices == Some(j) {
                 random_bits(2 * m)?
             } else {
-                let mut c = Vec::with_capacity(2 * m);
-                c.extend_from_slice(&a_bits[j]);
-                c.extend_from_slice(&b_bits[j]);
-                c
+                declared.clone()
             };
-            let (_round, received) =
-                run_pairwise_ot(i, j, BOOL_ELEM_BYTES, &pairs, &choices, faults)?;
+            if choices.as_slice() != declared.as_slice() {
+                deviating_receivers.push(j);
+            }
+            let received =
+                run_pairwise_ot_chunked(i, j, BOOL_ELEM_BYTES, &pairs, &choices, faults)?;
             for k in 0..m {
                 c_bits[j][k] ^= read_u64(&received[k])? & 1 == 1;
                 c_macs[i][k] ^= masks[k];
@@ -610,8 +873,8 @@ fn additive_dabits_arithmetic(
                 ));
                 choices.push(bit[k]);
             }
-            let (_round, received) =
-                run_pairwise_ot(sender, owner, ZQ_ELEM_BYTES, &pairs, &choices, &faults)?;
+            let received =
+                run_pairwise_ot_chunked(sender, owner, ZQ_ELEM_BYTES, &pairs, &choices, &faults)?;
             let mut offset = 0usize;
             if with_products {
                 for k in 0..count {
@@ -646,6 +909,92 @@ fn additive_dabits_arithmetic(
         }
     }
     Ok((e, mu))
+}
+
+/// Inputs of the pre-reshare consistency check (see
+/// [`additive_consistency_holds`]).
+struct AdditiveConsistency<'a> {
+    boolean_key: &'a [u64],
+    zq_key: &'a [u32],
+    value_bits: &'a [Vec<bool>],
+    bool_macs: &'a [Vec<u64>],
+    c_bits: &'a [Vec<bool>],
+    c_macs: &'a [Vec<u64>],
+    d_arith_shares: &'a [Vec<u32>],
+    d_zq_macs: &'a [Vec<u32>],
+    lanes: usize,
+    dabit_count: usize,
+    q: u32,
+}
+
+/// Pre-reshare consistency check over the generated additive shares.
+///
+/// In the in-process simulator every party's additive shares are available,
+/// so the check is exact: for each Boolean authenticated bit the XOR of the
+/// additive MAC shares must equal `α_b · bit` (`α_b` the XOR of the
+/// additive key shares), the Boolean AND value shares must reconstruct
+/// `c = a ∧ b`, each Boolean daBit must satisfy the same MAC relation, and
+/// each `Z_q` daBit must satisfy `Σ val = bit (mod q)` and
+/// `Σ mac = α_q · bit (mod q)`. Any deviation returns `false`; the caller
+/// then attributes it from the additive-phase dispute evidence. A deployed
+/// protocol runs the same relations as a Fiat-Shamir random linear
+/// combination with the opened transcript.
+fn additive_consistency_holds(m: &AdditiveConsistency<'_>) -> bool {
+    let AdditiveConsistency {
+        boolean_key,
+        zq_key,
+        value_bits,
+        bool_macs,
+        c_bits,
+        c_macs,
+        d_arith_shares,
+        d_zq_macs,
+        lanes,
+        dabit_count,
+        q,
+    } = *m;
+    let alpha_b = boolean_key.iter().fold(0u64, |acc, &k| acc ^ k);
+    let alpha_q = zq_key.iter().fold(0u32, |acc, &k| zq_add(acc, k, q));
+    for k in 0..lanes {
+        let a_val = value_bits.iter().fold(false, |acc, row| acc ^ row[k]);
+        let b_val = value_bits
+            .iter()
+            .fold(false, |acc, row| acc ^ row[lanes + k]);
+        let a_mac = bool_macs.iter().fold(0u64, |acc, row| acc ^ row[k]);
+        let b_mac = bool_macs.iter().fold(0u64, |acc, row| acc ^ row[lanes + k]);
+        if a_mac != if a_val { alpha_b } else { 0 } || b_mac != if b_val { alpha_b } else { 0 } {
+            return false;
+        }
+        let c_val = c_bits.iter().fold(false, |acc, row| acc ^ row[k]);
+        if c_val != (a_val & b_val) {
+            return false;
+        }
+        let c_mac = c_macs.iter().fold(0u64, |acc, row| acc ^ row[k]);
+        if c_mac != if c_val { alpha_b } else { 0 } {
+            return false;
+        }
+    }
+    for j in 0..dabit_count {
+        let idx = 2 * lanes + j;
+        let d_val = value_bits.iter().fold(false, |acc, row| acc ^ row[idx]);
+        let d_mac = bool_macs.iter().fold(0u64, |acc, row| acc ^ row[idx]);
+        if d_mac != if d_val { alpha_b } else { 0 } {
+            return false;
+        }
+        let arith_sum = d_arith_shares
+            .iter()
+            .fold(0u32, |acc, row| zq_add(acc, row[j], q));
+        if arith_sum != u32::from(d_val) {
+            return false;
+        }
+        let zq_mac = d_zq_macs
+            .iter()
+            .fold(0u32, |acc, row| zq_add(acc, row[j], q));
+        if zq_mac != zq_mul(alpha_q, arith_sum, q) {
+            return false;
+        }
+    }
+    true
 }
 
 /// MAC domain of a resharing vector.
@@ -710,16 +1059,25 @@ fn reshare_commitment(
     sender: usize,
     evals: &[Vec<u64>],
 ) -> Vec<u8> {
+    // Stream rows in 4096-element byte chunks so the hash absorbs the same
+    // little-endian element stream with a bounded buffer instead of one
+    // SHAKE update per element (large Boolean resharing matrices).
+    const CHUNK: usize = 4096;
     let mut xof = shake::Shake256::default();
     xof.update(b"confium-otn-reshare-commit-v1");
     xof.update(domain_tag(domain));
     xof.update(&(n_parties as u64).to_le_bytes());
     xof.update(&(sender as u64).to_le_bytes());
     xof.update(&(evals.len() as u64).to_le_bytes());
+    let mut buf = Vec::with_capacity(CHUNK * 8);
     for row in evals {
         xof.update(&(row.len() as u64).to_le_bytes());
-        for value in row {
-            xof.update(&value.to_le_bytes());
+        for chunk in row.chunks(CHUNK) {
+            buf.clear();
+            for value in chunk {
+                buf.extend_from_slice(&value.to_le_bytes());
+            }
+            xof.update(&buf);
         }
     }
     let mut out = vec![0u8; RESHARE_COMMIT_BYTES];
@@ -745,10 +1103,13 @@ fn eval_affine(domain: ReshareDomain, point: u64, base: u64, slope: u64, modulus
     }
 }
 
-fn sample_slope(domain: ReshareDomain, modulus: u32) -> NpResult<u64> {
+fn sample_slopes(domain: ReshareDomain, modulus: u32, len: usize) -> NpResult<Vec<u64>> {
     match domain {
-        ReshareDomain::Boolean64 => random_u64(),
-        ReshareDomain::Zq => Ok(u64::from(random_mod(modulus)?)),
+        ReshareDomain::Boolean64 => random_u64s(len),
+        ReshareDomain::Zq => Ok(random_mods(len, modulus)?
+            .into_iter()
+            .map(u64::from)
+            .collect()),
     }
 }
 
@@ -786,9 +1147,7 @@ fn reshare_additive_to_degree1(
     let mut evals = Vec::with_capacity(n * n);
     let mut openings = Vec::with_capacity(n);
     for (q, row) in additive.iter().enumerate() {
-        let slopes: Vec<u64> = (0..len)
-            .map(|_| sample_slope(domain, modulus))
-            .collect::<NpResult<_>>()?;
+        let slopes = sample_slopes(domain, modulus, len)?;
         let mut matrix: Vec<Vec<u64>> = vec![vec![0u64; len]; n];
         for (p, eval_row) in matrix.iter_mut().enumerate() {
             let point = party_point(p);
@@ -853,21 +1212,17 @@ fn check_affine_row(
         return false;
     }
     // Every element's evaluations must lie on the line through the first two
-    // party points (X_0 = 1, X_1 = 2).
-    let mut columns = vec![Vec::with_capacity(n_parties); len];
-    for row in matrix {
-        for (column, &value) in columns.iter_mut().zip(row) {
-            column.push(value);
-        }
-    }
-    for column in &columns {
-        let v0 = column[0];
-        let v1 = column[1];
+    // party points (X_0 = 1, X_1 = 2). Check element by element without
+    // materialising a column vector per element (large resharing matrices).
+    let inv3 = gf2_64_inv(3);
+    for (k, _) in matrix[0].iter().enumerate() {
+        let v0 = matrix[0][k];
+        let v1 = matrix[1][k];
         match domain {
             ReshareDomain::Boolean64 => {
-                let slope = gf2_64_mul(v1 ^ v0, gf2_64_inv(3));
-                for (p, &vp) in column.iter().enumerate().skip(2) {
-                    if vp != v0 ^ gf2_64_mul(slope, party_point(p) ^ party_point(0)) {
+                let slope = gf2_64_mul(v1 ^ v0, inv3);
+                for (p, row) in matrix.iter().enumerate().skip(2) {
+                    if row[k] != v0 ^ gf2_64_mul(slope, party_point(p) ^ party_point(0)) {
                         return false;
                     }
                 }
@@ -875,9 +1230,9 @@ fn check_affine_row(
             ReshareDomain::Zq => {
                 // Slope `(v_1 - v_0) / (X_1 - X_0)` with `X_1 - X_0 = 1`.
                 let slope = zq_sub(v1 as u32, v0 as u32, modulus);
-                for (p, &vp) in column.iter().enumerate().skip(2) {
+                for (p, row) in matrix.iter().enumerate().skip(2) {
                     let expect = zq_add(v0 as u32, zq_mul(slope, p as u32, modulus), modulus);
-                    if vp as u32 != expect {
+                    if row[k] as u32 != expect {
                         return false;
                     }
                 }
@@ -1058,6 +1413,21 @@ impl NPartyPreprocessing {
             q,
         )
     }
+
+    /// Resolve a resharing dispute for `domain` from this bundle's stored
+    /// resharing commitments, delivered evaluation messages and committed
+    /// openings (the openings are only revealed on dispute).
+    #[must_use]
+    pub fn dispute_resharing(&self, domain: ReshareDomain) -> Vec<usize> {
+        resolve_reshare_dispute(
+            domain,
+            self.n_parties,
+            self.modulus,
+            &self.reshare_commitments,
+            &self.reshare_evals,
+            &self.reshare_openings,
+        )
+    }
 }
 
 /// Generate a complete n-party [`NPartyPreprocessing`] bundle from the
@@ -1123,12 +1493,14 @@ pub fn preprocess_n_party_with_faults(
 
     // ---- Boolean additive key shares and the authenticated bits for the
     // triples' a/b shares and the daBits' Boolean shares (one batch).
-    let boolean_key: Vec<u64> = (0..n).map(|_| random_u64()).collect::<NpResult<_>>()?;
+    let boolean_key: Vec<u64> = random_u64s(n)?;
     let total_bits = 2 * lanes + dabit_count;
     let value_bits: Vec<Vec<bool>> = (0..n)
         .map(|_| random_bits(total_bits))
         .collect::<NpResult<_>>()?;
-    let all_macs = additive_authenticated_bits(&boolean_key, &value_bits, faults)?;
+    let mut deviating_receivers = Vec::new();
+    let all_macs =
+        additive_authenticated_bits(&boolean_key, &value_bits, faults, &mut deviating_receivers)?;
     let a_bits: Vec<Vec<bool>> = value_bits.iter().map(|v| v[..lanes].to_vec()).collect();
     let b_bits: Vec<Vec<bool>> = value_bits
         .iter()
@@ -1141,12 +1513,42 @@ pub fn preprocess_n_party_with_faults(
         .map(|m| m[lanes..2 * lanes].to_vec())
         .collect();
     let d_bool_add_macs: Vec<Vec<u64>> = all_macs.iter().map(|m| m[2 * lanes..].to_vec()).collect();
-    let (c_bits, c_add_macs) =
-        additive_authenticated_and(&a_bits, &a_add_macs, &b_bits, &b_add_macs, faults)?;
+    let (c_bits, c_add_macs) = additive_authenticated_and(
+        &a_bits,
+        &a_add_macs,
+        &b_bits,
+        &b_add_macs,
+        faults,
+        &mut deviating_receivers,
+    )?;
 
     // ---- Z_q additive key shares and the daBits' arithmetic shares.
-    let zq_key: Vec<u32> = (0..n).map(|_| random_mod(q)).collect::<NpResult<_>>()?;
+    let zq_key: Vec<u32> = random_mods(n, q)?;
     let (d_arith_shares, d_zq_add_macs) = additive_dabits_arithmetic(&zq_key, &d_bits, q)?;
+
+    // ---- Pre-reshare consistency check: the additive MAC relations and
+    // the AND value relation must hold before the shares are reshared. A
+    // deviating additive-phase party is attributed from the dispute
+    // evidence gathered in the pairwise exchanges.
+    if !additive_consistency_holds(&AdditiveConsistency {
+        boolean_key: &boolean_key,
+        zq_key: &zq_key,
+        value_bits: &value_bits,
+        bool_macs: &all_macs,
+        c_bits: &c_bits,
+        c_macs: &c_add_macs,
+        d_arith_shares: &d_arith_shares,
+        d_zq_macs: &d_zq_add_macs,
+        lanes,
+        dabit_count,
+        q,
+    }) {
+        deviating_receivers.sort_unstable();
+        deviating_receivers.dedup();
+        return Err(NPartyOtError::Abort {
+            parties: deviating_receivers,
+        });
+    }
 
     // ---- Resharing of the additive key/MAC shares into degree-1 Shamir
     // evaluations at X_p = p + 1.
@@ -1172,6 +1574,34 @@ pub fn preprocess_n_party_with_faults(
         }
     }
     let zq_reshare = reshare_additive_to_degree1(ReshareDomain::Zq, &zq_additive, q, faults)?;
+
+    // ---- Resharing transcript consistency: every delivered evaluation
+    // vector must match its sender's committed affine matrix and the matrix
+    // must be affine in X_p. A dishonest resharer is named before any
+    // material leaves preprocessing.
+    let mut reshare_offenders = resolve_reshare_dispute(
+        ReshareDomain::Boolean64,
+        n,
+        q,
+        &bool_reshare.commitments,
+        &bool_reshare.evals,
+        &bool_reshare.openings,
+    );
+    reshare_offenders.extend(resolve_reshare_dispute(
+        ReshareDomain::Zq,
+        n,
+        q,
+        &zq_reshare.commitments,
+        &zq_reshare.evals,
+        &zq_reshare.openings,
+    ));
+    if !reshare_offenders.is_empty() {
+        reshare_offenders.sort_unstable();
+        reshare_offenders.dedup();
+        return Err(NPartyOtError::Abort {
+            parties: reshare_offenders,
+        });
+    }
 
     // ---- Unpack the degree-1 shares into the SpdzContext / ZqContext
     // layouts.
@@ -1307,6 +1737,38 @@ mod tests {
     }
 
     #[test]
+    fn chunked_pairwise_ot_matches_the_single_exchange() {
+        let l = 8usize;
+        // Two chunks: one full IKNP chunk plus a shorter padded tail.
+        let m = MIN_IKNP_OTS + 72;
+        let pairs: Vec<(Vec<u8>, Vec<u8>)> = (0..m)
+            .map(|j| {
+                (
+                    (j as u64).to_le_bytes().to_vec(),
+                    ((j as u64) ^ 0xdead_beef).to_le_bytes().to_vec(),
+                )
+            })
+            .collect();
+        let choices: Vec<bool> = (0..m).map(|j| j % 5 == 0).collect();
+        let faults = NPartyFaultInjection::default();
+        let got = run_pairwise_ot_chunked_sized(0, 1, l, &pairs, &choices, &faults, MIN_IKNP_OTS)
+            .expect("chunked OT");
+        assert_eq!(got.len(), m);
+        for (j, (got_j, pair)) in got.iter().zip(&pairs).enumerate() {
+            let want = if choices[j] { &pair.1 } else { &pair.0 };
+            assert_eq!(got_j, want, "chunked OT {j}");
+        }
+        let tamper = NPartyFaultInjection {
+            tamper_iknp_receiver: Some((0, 1)),
+            ..NPartyFaultInjection::default()
+        };
+        match run_pairwise_ot_chunked_sized(0, 1, l, &pairs, &choices, &tamper, MIN_IKNP_OTS) {
+            Err(NPartyOtError::Abort { parties }) => assert_eq!(parties, vec![1]),
+            other => panic!("expected identified Abort, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn reshare_messages_round_trip_through_serde() {
         let commit = ReshareCommitMsg {
             sender: 1,
@@ -1438,6 +1900,9 @@ mod tests {
             );
         }
         assert!(saw_zero && saw_one, "daBits are random bits");
+        // The honest resharing transcript is consistent in both domains.
+        assert!(pp.dispute_resharing(ReshareDomain::Boolean64).is_empty());
+        assert!(pp.dispute_resharing(ReshareDomain::Zq).is_empty());
     }
 
     #[test]
@@ -1678,30 +2143,42 @@ mod tests {
     }
 
     #[test]
-    fn deviating_ot_choices_abort_the_consuming_mac_check() {
+    fn deviating_ot_choices_are_attributed_before_resharing() {
+        // A deviation in the triple authenticated-bit / AND batches is
+        // attributed to the deviating receiver before resharing.
         let faults = NPartyFaultInjection {
             deviating_choices: Some(1),
             ..NPartyFaultInjection::default()
         };
-        let pp = preprocess_n_party_with_faults(3, 1, 0, Q, &faults)
-            .expect("preprocessing runs; consistency is checked at use");
-        let mut ctx = pp.spdz_context().expect("context");
-        let xa = ctx
-            .authenticate_lanes(&[0x0123_4567_89ab_cdefu64])
-            .expect("x");
-        let ya = ctx
-            .authenticate_lanes(&[0xf0f0_f0f0_0f0f_0f0fu64])
-            .expect("y");
-        let za = ctx.and_auth_lanes(&xa, &ya).expect("and");
-        let shares: Vec<AuthLane> = (0..3).map(|p| za[p][0]).collect();
-        let _ = ctx.open_and_record(&shares);
-        assert!(
-            matches!(
-                ctx.verify_mac_batch(),
-                Err(BooleanMpcError::MacCheckFailed { .. })
-            ),
-            "deviating OT choices must break the MAC check"
-        );
+        match preprocess_n_party_with_faults(3, 1, 0, Q, &faults) {
+            Err(NPartyOtError::Abort { parties }) => assert_eq!(parties, vec![1]),
+            Err(other) => panic!("expected identified Abort, got {other:?}"),
+            Ok(_) => panic!("expected identified Abort, got a bundle"),
+        }
+        // A deviation confined to the daBit authenticated-bit batch is
+        // attributed the same way.
+        let faults = NPartyFaultInjection {
+            deviating_choices: Some(2),
+            ..NPartyFaultInjection::default()
+        };
+        match preprocess_n_party_with_faults(3, 0, 8, Q, &faults) {
+            Err(NPartyOtError::Abort { parties }) => assert_eq!(parties, vec![2]),
+            Err(other) => panic!("expected identified Abort, got {other:?}"),
+            Ok(_) => panic!("expected identified Abort, got a bundle"),
+        }
+    }
+
+    #[test]
+    fn resharing_fault_is_attributed_before_bundle_export() {
+        let faults = NPartyFaultInjection {
+            tamper_reshare_eval: Some((2, 0)),
+            ..NPartyFaultInjection::default()
+        };
+        match preprocess_n_party_with_faults(3, 1, 0, Q, &faults) {
+            Err(NPartyOtError::Abort { parties }) => assert_eq!(parties, vec![2]),
+            Err(other) => panic!("expected identified Abort, got {other:?}"),
+            Ok(_) => panic!("expected identified Abort, got a bundle"),
+        }
     }
 
     #[test]

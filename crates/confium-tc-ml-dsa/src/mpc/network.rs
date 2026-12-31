@@ -29,7 +29,7 @@
 //!   [`sign_networked`] drives that rejection loop over the framework
 //!   session engine and returns the standard signature.
 //!
-//! # Preprocessing (trusted dealer, and two-party OT)
+//! # Preprocessing (trusted dealer and OT)
 //!
 //! [`preprocess_attempt`] produces one input blob per party for one
 //! attempt from a trusted dealer: this party's additive key share, its
@@ -37,18 +37,35 @@
 //! of every owner's key-share input and its daBit batches (Boolean and `Z_q`
 //! halves). The preprocessing material — not OS randomness at signing time —
 //! fixes the attempt's randomness, exactly like the in-process
-//! authenticated layer.
+//! authenticated layer. It is the explicit trusted-dealer seam (used by
+//! tests and by callers that deliberately run a dealer); [`sign_networked`]
+//! never selects it.
 //!
-//! For a **two-party** roster [`preprocess_attempt_ot_two_party`] (#739)
-//! generates the same blob format from the two-party OT stack
-//! (`boolean_mpc::ot::TwoPartyOtPreprocessor`): the Boolean and `Z_q` MAC
-//! key shares, the per-attempt 64-lane authenticated Beaver triples (in
-//! bounded OT batches), the both-domain daBits and the owners' `Z_q`
-//! key-share input rows all come from base OT + IKNP extension + COT under
-//! one OT key pair — no trusted dealer and no plaintext global `alpha`.
-//! [`sign_networked`] selects the OT path whenever the roster has exactly
-//! two participants; the trusted-dealer path remains the `n > 2` path until
-//! multi-party OT preprocessing lands (#738).
+//! [`preprocess_attempt_ot`] generates the same blob format from the OT
+//! stack for **every** roster size, so the networked full-MPC ML-DSA path
+//! has no OS-RNG trusted preprocessor for any party count:
+//!
+//! - [`preprocess_attempt_ot_two_party`] (#739): for a two-party roster,
+//!   the two-party OT stack (`boolean_mpc::ot::TwoPartyOtPreprocessor`) —
+//!   the Boolean and `Z_q` MAC key shares, the per-attempt 64-lane
+//!   authenticated Beaver triples (in bounded OT batches), the both-domain
+//!   daBits and the owners' `Z_q` key-share input rows all come from base
+//!   OT + IKNP extension + COT under one OT key pair.
+//! - [`preprocess_attempt_ot_n_party`] (#765): for three or more parties,
+//!   the n-party OT stack (`boolean_mpc::ot_n::preprocess_n_party`) —
+//!   TinyOT-style pairwise-COT authenticated bits, GMW/OT-based Boolean AND,
+//!   a prefix-XOR OT bit-to-arithmetic conversion for the daBits and a
+//!   committed additive-to-degree-1 Shamir resharing, under one degree-1
+//!   shared Boolean and `Z_q` key. The blob carries the reshared triples,
+//!   the daBit batches repacked into the plane/arithmetic layout, the alpha
+//!   shares from the bundle, and the owners' key-share rows authenticated
+//!   under the OT `Z_q` key (`ZqContext::from_preprocessed` +
+//!   `authenticate_owned_many`).
+//!
+//! [`sign_networked`] selects [`preprocess_attempt_ot`] for every roster of
+//! at least two parties; the additive/OT phase is checked by
+//! `ot_n::preprocess_n_party` before resharing (identifiable abort on a
+//! deviating party).
 //!
 //! # Cost
 //!
@@ -58,7 +75,10 @@
 //! The OT-preprocessed two-party attempt draws ≈ 28k 64-lane triples
 //! (≈ 21.5M IKNP OTs), ≈ 109k daBits (≈ 0.5M OTs) and ≈ 6k `Z_q`
 //! key-share coefficients (≈ 0.7M OTs) from the OT stack, so its
-//! preprocessing is offline-heavy relative to the online rounds.
+//! preprocessing is offline-heavy relative to the online rounds. A
+//! three-party ML-DSA-44 attempt draws ≈ 33k triples and the same daBit
+//! volume through the pairwise IKNP exchanges of all ordered party pairs
+//! (≈ 50M IKNP OTs).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -67,7 +87,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
-use confium_tc::boolean_mpc::ot::TwoPartyOtPreprocessor;
+use confium_tc::boolean_mpc::ot::{AuthDaBitShare, TwoPartyOtPreprocessor};
+use confium_tc::boolean_mpc::ot_n::{NPartyOtError, NPartyPreprocessing, preprocess_n_party};
 use confium_tc::boolean_mpc::spdz::{
     AuthLane, AuthLaneBeaverShare, check_sigma_line, mac_check_sigma, share_lanes_trusted,
     trusted_preprocessing, trusted_triples,
@@ -705,6 +726,123 @@ fn attempt_shape<P: MlDsaParams>(n: usize) -> Result<Arc<AttemptShape>> {
     Ok(shape)
 }
 
+/// Number of single-bit daBits consumed by one attempt: the sum of the
+/// batch widths times the 64 lanes per plane.
+fn total_dabit_count(shape: &AttemptShape) -> Result<usize> {
+    shape
+        .dabit_widths
+        .iter()
+        .try_fold(0usize, |acc, &w| {
+            w.checked_mul(64).and_then(|x| acc.checked_add(x))
+        })
+        .ok_or(Error::Internal("daBit count overflow"))
+}
+
+/// Repack per-party single-bit OT daBits into the blob's batch layout: for
+/// each `width`-plane batch, plane `j`'s lane `lane` bit and MAC come from
+/// the corresponding single-bit daBit, and the 64 `Z_q` lane values are the
+/// weighted sums `Σ_j 2^j · bit_j mod Q` over the same daBits.
+fn repack_dabit_batches(
+    shape: &AttemptShape,
+    dabits: &[Vec<AuthDaBitShare>],
+) -> Result<Vec<Vec<DabitBatch>>> {
+    let n = dabits.len();
+    let total_dabits = total_dabit_count(shape)?;
+    if dabits.iter().any(|row| row.len() != total_dabits) {
+        return Err(Error::Internal("daBit count mismatch"));
+    }
+    let mut batches: Vec<Vec<DabitBatch>> = (0..n).map(|_| Vec::new()).collect();
+    let mut cursor = 0usize;
+    for &width in &shape.dabit_widths {
+        if width > 32 {
+            return Err(Error::Internal("daBit batch width exceeds 32 planes"));
+        }
+        let mut planes: Vec<Vec<AuthLane>> = (0..n).map(|_| Vec::with_capacity(width)).collect();
+        let mut arith: Vec<Vec<ZqAuth>> = vec![vec![ZqAuth::default(); 64]; n];
+        for plane in 0..width {
+            let weight = ((1u64 << plane) % u64::from(Q)) as u32;
+            let mut lanes = vec![AuthLane::default(); n];
+            for (party, lane_arith) in arith.iter_mut().enumerate() {
+                for (lane, slot) in lane_arith.iter_mut().enumerate() {
+                    let d = dabits[party][cursor + plane * 64 + lane];
+                    if d.boolean.bit {
+                        lanes[party].val |= 1u64 << lane;
+                    }
+                    lanes[party].macs[lane] = d.boolean.mac;
+                    slot.val = add_mod(slot.val, mul_mod(weight, d.arith.val, Q), Q);
+                    slot.mac = add_mod(slot.mac, mul_mod(weight, d.arith.mac, Q), Q);
+                }
+            }
+            for (party_planes, lane) in planes.iter_mut().zip(lanes) {
+                party_planes.push(lane);
+            }
+        }
+        cursor += width * 64;
+        for (party_batches, (party_planes, party_arith)) in
+            batches.iter_mut().zip(planes.into_iter().zip(arith))
+        {
+            party_batches.push(DabitBatch {
+                planes: party_planes,
+                arith: party_arith,
+            });
+        }
+    }
+    if cursor != total_dabits {
+        return Err(Error::Internal("daBit consumption mismatch"));
+    }
+    Ok(batches)
+}
+
+/// Per-party key-authentication rows (`key_rows[party][call][coefficient]`).
+type KeyRows = Vec<Vec<Vec<ZqAuth>>>;
+
+/// Per-party `Z_q` rows returned by an owner-input authentication callback.
+type OwnedAuthRows = Vec<Vec<ZqAuth>>;
+
+/// Callback authenticating one owner's flat key-share values: returns
+/// `out[party][coefficient]`.
+type OwnedAuthFn<'a> = dyn FnMut(usize, &[u32]) -> Result<OwnedAuthRows> + 'a;
+
+/// Authenticate every owner's key-share polyvectors (`s1`, `s2`, `t0`) via
+/// `auth(owner, flat_values)` and group the per-party `Z_q` rows in the
+/// order the networked circuit consumes them (`key_rows[party]`).
+fn collect_key_rows(
+    keys: &[MpcKeyShare],
+    shape: &AttemptShape,
+    auth: &mut OwnedAuthFn<'_>,
+) -> Result<KeyRows> {
+    let n = keys.len();
+    let mut key_rows: KeyRows = vec![Vec::new(); n];
+    let s1: Vec<&[Poly]> = keys.iter().map(|k| k.s1_additive()).collect();
+    let s2: Vec<&[Poly]> = keys.iter().map(|k| k.s2_additive()).collect();
+    let t0: Vec<&[Poly]> = keys.iter().map(|k| k.t0_additive()).collect();
+    let mut expected_lens = shape.key_auth_lens.iter();
+    for polyvec in [s1.as_slice(), s2.as_slice(), t0.as_slice()] {
+        for (owner, values) in polyvec.iter().enumerate() {
+            let values: &[Poly] = values;
+            let flat: Vec<u32> = polyvec_u32(values).collect();
+            if expected_lens.next().copied() != Some(flat.len()) {
+                return Err(Error::Internal(
+                    "preprocessing shape does not match the circuit",
+                ));
+            }
+            let shares = auth(owner, &flat)?;
+            if shares.len() != n {
+                return Err(Error::Internal("key authentication party count mismatch"));
+            }
+            for (p, row) in shares.into_iter().enumerate() {
+                key_rows[p].push(row);
+            }
+        }
+    }
+    if expected_lens.next().is_some() {
+        return Err(Error::Internal(
+            "preprocessing shape does not match the circuit",
+        ));
+    }
+    Ok(key_rows)
+}
+
 /// Trusted-dealer preprocessing for **one signing attempt**: returns one
 /// input blob per participant (in `keys` order) for the registered
 /// networked scheme of `P`.
@@ -715,6 +853,10 @@ fn attempt_shape<P: MlDsaParams>(n: usize) -> Result<Arc<AttemptShape>> {
 /// authenticated rows of every owner's key-share input and its daBit
 /// batches. A rejected attempt consumes the whole blob; call again for the
 /// next attempt.
+///
+/// This is the explicit **trusted-dealer test seam**: [`sign_networked`]
+/// never selects it for any party count (it uses [`preprocess_attempt_ot`]);
+/// tests and callers that deliberately model a dealer use it directly.
 ///
 /// # Errors
 ///
@@ -737,31 +879,9 @@ pub fn preprocess_attempt<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<Vec<Ve
     let zq = ZqContext::generate(n, Q)?;
     let zq_alpha_shares: Vec<u32> = (0..n).map(|p| zq.alpha_share(p)).collect();
 
-    let mut key_rows: Vec<Vec<Vec<ZqAuth>>> = vec![Vec::new(); n];
-    let s1: Vec<&[Poly]> = keys.iter().map(|k| k.s1_additive()).collect();
-    let s2: Vec<&[Poly]> = keys.iter().map(|k| k.s2_additive()).collect();
-    let t0: Vec<&[Poly]> = keys.iter().map(|k| k.t0_additive()).collect();
-    let mut expected_lens = shape.key_auth_lens.iter();
-    for polyvec in [s1.as_slice(), s2.as_slice(), t0.as_slice()] {
-        for (owner, values) in polyvec.iter().enumerate() {
-            let values: &[Poly] = values;
-            let flat: Vec<u32> = polyvec_u32(values).collect();
-            if expected_lens.next().copied() != Some(flat.len()) {
-                return Err(Error::Internal(
-                    "preprocessing shape does not match the circuit",
-                ));
-            }
-            let shares = zq.authenticate_owned_many(owner, &flat)?;
-            for (p, row) in shares.into_iter().enumerate() {
-                key_rows[p].push(row);
-            }
-        }
-    }
-    if expected_lens.next().is_some() {
-        return Err(Error::Internal(
-            "preprocessing shape does not match the circuit",
-        ));
-    }
+    let key_rows = collect_key_rows(keys, &shape, &mut |owner, flat| {
+        Ok(zq.authenticate_owned_many(owner, flat)?)
+    })?;
 
     let mut batches: Vec<Vec<DabitBatch>> = (0..n).map(|_| Vec::new()).collect();
     for &width in &shape.dabit_widths {
@@ -821,8 +941,9 @@ const OT_TRIPLE_BATCH: usize = 1024;
 ///   public one-time-padded difference) under the same `Z_q` key;
 /// - the per-party `alpha` shares are the two parties' own OT key shares.
 ///
-/// The n > 2 trusted-dealer path stays in [`preprocess_attempt`] until
-/// multi-party OT preprocessing lands (#738).
+/// For three or more participants [`preprocess_attempt_ot_n_party`] builds
+/// the same blob format from the n-party OT stack (#765), and
+/// [`sign_networked`] selects the OT preprocessor for every roster size.
 ///
 /// # Errors
 ///
@@ -856,13 +977,7 @@ pub fn preprocess_attempt_ot_two_party<P: MlDsaParams>(
         .map_err(|_| Error::Internal(OT_FAILED))?;
 
     // Authenticated daBits (Boolean + Z_q domains) for every daBit batch.
-    let total_dabits: usize = shape
-        .dabit_widths
-        .iter()
-        .try_fold(0usize, |acc, &w| {
-            w.checked_mul(64).and_then(|x| acc.checked_add(x))
-        })
-        .ok_or(Error::Internal("daBit count overflow"))?;
+    let total_dabits = total_dabit_count(&shape)?;
     let dabits = ot
         .dabits(total_dabits)
         .map_err(|_| Error::Internal(OT_FAILED))?;
@@ -874,77 +989,15 @@ pub fn preprocess_attempt_ot_two_party<P: MlDsaParams>(
 
     // Owners' key-share input rows, authenticated from OT under the same
     // Z_q MAC key (each party's additive key share is the owner's input).
-    let mut key_rows: Vec<Vec<Vec<ZqAuth>>> = vec![Vec::new(); n];
-    let s1: Vec<&[Poly]> = keys.iter().map(|k| k.s1_additive()).collect();
-    let s2: Vec<&[Poly]> = keys.iter().map(|k| k.s2_additive()).collect();
-    let t0: Vec<&[Poly]> = keys.iter().map(|k| k.t0_additive()).collect();
-    let mut expected_lens = shape.key_auth_lens.iter();
-    for polyvec in [s1.as_slice(), s2.as_slice(), t0.as_slice()] {
-        for (owner, values) in polyvec.iter().enumerate() {
-            let values: &[Poly] = values;
-            let flat: Vec<u32> = polyvec_u32(values).collect();
-            if expected_lens.next().copied() != Some(flat.len()) {
-                return Err(Error::Internal(
-                    "preprocessing shape does not match the circuit",
-                ));
-            }
-            let shares = ot
-                .authenticate_owned_zq(owner, &flat)
-                .map_err(|_| Error::Internal(OT_FAILED))?;
-            for (p, row) in shares.into_iter().enumerate() {
-                key_rows[p].push(row);
-            }
-        }
-    }
-    if expected_lens.next().is_some() {
-        return Err(Error::Internal(
-            "preprocessing shape does not match the circuit",
-        ));
-    }
+    let key_rows = collect_key_rows(keys, &shape, &mut |owner, flat| {
+        let shares = ot
+            .authenticate_owned_zq(owner, flat)
+            .map_err(|_| Error::Internal(OT_FAILED))?;
+        Ok(shares.into_iter().collect())
+    })?;
 
-    // Repack the OT single-bit daBits into the blob's batch layout: a batch
-    // of `width` planes (one 64-lane `AuthLane` per plane, bit `lane` of
-    // plane `j` from the corresponding OT daBit) plus the 64 `Z_q` lane
-    // values, each the weighted sum of its `width` bits mod Q.
-    let mut batches: Vec<Vec<DabitBatch>> = (0..n).map(|_| Vec::new()).collect();
-    let mut cursor = 0usize;
-    for &width in &shape.dabit_widths {
-        if width > 32 {
-            return Err(Error::Internal("daBit batch width exceeds 32 planes"));
-        }
-        let mut planes: [Vec<AuthLane>; 2] = [Vec::with_capacity(width), Vec::with_capacity(width)];
-        let mut arith: [Vec<ZqAuth>; 2] =
-            [vec![ZqAuth::default(); 64], vec![ZqAuth::default(); 64]];
-        for plane in 0..width {
-            let weight = ((1u64 << plane) % u64::from(Q)) as u32;
-            let mut lanes = [AuthLane::default(); 2];
-            let [arith0, arith1] = &mut arith;
-            for (lane, (slot0, slot1)) in arith0.iter_mut().zip(arith1.iter_mut()).enumerate() {
-                let idx = cursor + plane * 64 + lane;
-                for (party, slot) in [slot0, slot1].into_iter().enumerate() {
-                    let d = dabits[party][idx];
-                    if d.boolean.bit {
-                        lanes[party].val |= 1u64 << lane;
-                    }
-                    lanes[party].macs[lane] = d.boolean.mac;
-                    slot.val = add_mod(slot.val, mul_mod(weight, d.arith.val, Q), Q);
-                    slot.mac = add_mod(slot.mac, mul_mod(weight, d.arith.mac, Q), Q);
-                }
-            }
-            planes[0].push(lanes[0]);
-            planes[1].push(lanes[1]);
-        }
-        cursor += width * 64;
-        for party in 0..n {
-            batches[party].push(DabitBatch {
-                planes: std::mem::take(&mut planes[party]),
-                arith: std::mem::take(&mut arith[party]),
-            });
-        }
-    }
-    if cursor != total_dabits {
-        return Err(Error::Internal("daBit consumption mismatch"));
-    }
+    // Repack the OT single-bit daBits into the blob's batch layout.
+    let batches = repack_dabit_batches(&shape, &dabits)?;
 
     let mut blobs = Vec::with_capacity(n);
     for p in 0..n {
@@ -963,6 +1016,144 @@ pub fn preprocess_attempt_ot_two_party<P: MlDsaParams>(
         ));
     }
     Ok(blobs)
+}
+
+/// Map an n-party OT preprocessing error to the crate error type; a
+/// detected active cheat keeps its identified party list through
+/// [`Error::MacCheckFailed`].
+fn n_party_ot_error(err: NPartyOtError) -> Error {
+    match err {
+        NPartyOtError::Abort { parties } => Error::MacCheckFailed { parties },
+        NPartyOtError::Randomness(msg) => Error::Randomness(msg),
+        _ => Error::Internal("n-party OT preprocessing failed"),
+    }
+}
+
+/// Pack an [`NPartyPreprocessing`] bundle into the networked attempt blob
+/// format for the `shape` and `keys` of one attempt (the pure layout step of
+/// [`preprocess_attempt_ot_n_party`], reusable at bounded test scale).
+fn pack_ot_n_party_blobs(
+    params: &Params,
+    keys: &[MpcKeyShare],
+    shape: &AttemptShape,
+    pp: &NPartyPreprocessing,
+) -> Result<Vec<Vec<u8>>> {
+    let n = keys.len();
+    if pp.n_parties != n
+        || pp.modulus != Q
+        || pp.party_triples.len() != n
+        || pp.party_dabits.len() != n
+        || pp.boolean_alpha_shares.len() != n
+        || pp.zq_alpha_shares.len() != n
+    {
+        return Err(Error::Internal(
+            "n-party preprocessing bundle does not match the roster",
+        ));
+    }
+    if pp
+        .party_triples
+        .iter()
+        .any(|row| row.len() != shape.triples)
+    {
+        return Err(Error::Internal(
+            "preprocessing shape does not match the circuit",
+        ));
+    }
+    // Owners' key-share input rows authenticated under the n-party OT `Z_q`
+    // key (the alpha shares come from the bundle, so the rows, daBits and
+    // triples all share one MAC key).
+    let zq = ZqContext::from_preprocessed(pp.zq_alpha_shares.clone(), Q)?;
+    let key_rows = collect_key_rows(keys, shape, &mut |owner, flat| {
+        Ok(zq.authenticate_owned_many(owner, flat)?)
+    })?;
+    let batches = repack_dabit_batches(shape, &pp.party_dabits)?;
+    let mut blobs = Vec::with_capacity(n);
+    for p in 0..n {
+        blobs.push(encode_party_blob(
+            params,
+            &PartyBlob {
+                role: p,
+                n_parties: n,
+                alpha_share: pp.boolean_alpha_shares[p],
+                zq_alpha_share: pp.zq_alpha_shares[p],
+                key: &keys[p],
+                triples: &pp.party_triples[p],
+                key_rows: &key_rows[p],
+                dabits: &batches[p],
+            },
+        ));
+    }
+    Ok(blobs)
+}
+
+/// n-party OT-based preprocessing for **one signing attempt** (#765).
+///
+/// Same per-party blob format as the trusted-dealer [`preprocess_attempt`]
+/// and the two-party [`preprocess_attempt_ot_two_party`], but for three or
+/// more participants the whole bundle is generated by
+/// `boolean_mpc::ot_n::preprocess_n_party` under one degree-1 Shamir shared
+/// Boolean `GF(2^64)` MAC key and one degree-1 Shamir shared `Z_q` MAC key —
+/// no trusted preprocessor:
+///
+/// - the per-attempt 64-lane authenticated Boolean Beaver triples are the
+///   bundle's per-party `AuthLaneBeaverShare` rows;
+/// - the bundle's single-bit authenticated daBits (Boolean `AuthBitShare` +
+///   `Z_q` `ZqAuth`) are repacked into the blob's plane/arithmetic batch
+///   layout;
+/// - the owners' key-share input rows are authenticated under the same OT
+///   `Z_q` key via `ZqContext::from_preprocessed` +
+///   `ZqContext::authenticate_owned_many`;
+/// - the per-party `alpha` shares are the bundle's degree-1 Shamir shares at
+///   `X_p = p + 1`.
+///
+/// `preprocess_n_party` verifies the additive phase before resharing and
+/// returns an identified abort ([`Error::MacCheckFailed`]) when a party
+/// deviates there.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] for fewer than three participants, key
+/// validation errors, [`Error::MacCheckFailed`] on an identified additive
+/// or OT abort, and maps other OT failures to [`Error::Internal`].
+pub fn preprocess_attempt_ot_n_party<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<Vec<Vec<u8>>> {
+    let params = Params::of::<P>();
+    let n = keys.len();
+    if n < 3 {
+        return Err(Error::RosterConfig(
+            "n-party OT preprocessing requires at least three participants",
+        ));
+    }
+    if n > usize::from(u8::MAX) {
+        return Err(Error::RosterConfig(
+            "too many parties for the preprocessing blob role byte",
+        ));
+    }
+    signing_context::<P>(keys, &[], &[])?;
+    let shape = attempt_shape::<P>(n)?;
+    let total_dabits = total_dabit_count(&shape)?;
+    let pp = preprocess_n_party(n, shape.triples, total_dabits, Q).map_err(n_party_ot_error)?;
+    pack_ot_n_party_blobs(&params, keys, &shape, &pp)
+}
+
+/// OT-based preprocessing for **one signing attempt** for any roster of at
+/// least two participants: [`preprocess_attempt_ot_two_party`] for `n == 2`
+/// and [`preprocess_attempt_ot_n_party`] for `n >= 3`. This is the
+/// preprocessing [`sign_networked`] selects, so the networked full-MPC
+/// ML-DSA path has no OS-RNG trusted preprocessor for any party count.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] for fewer than two participants (or a
+/// malformed OT preprocessing error), propagates key-validation errors and
+/// [`Error::MacCheckFailed`] on an identified additive/OT abort.
+pub fn preprocess_attempt_ot<P: MlDsaParams>(keys: &[MpcKeyShare]) -> Result<Vec<Vec<u8>>> {
+    match keys.len() {
+        2 => preprocess_attempt_ot_two_party::<P>(keys),
+        n if n >= 3 => preprocess_attempt_ot_n_party::<P>(keys),
+        _ => Err(Error::RosterConfig(
+            "at least two participants are required",
+        )),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1835,10 +2026,12 @@ fn drive_sessions_parallel(sessions: Vec<Session>, roster: &[String]) -> Result<
 /// Full-MPC threshold ML-DSA signing over the framework session engine
 /// (#663): runs the registered networked scheme (`Full-MPC-ML-DSA-44/65/87`)
 /// with the participants' additive key shares, one session per FIPS 204
-/// attempt with fresh preprocessing per attempt — from the two-party OT
-/// stack ([`preprocess_attempt_ot_two_party`], #739) when the roster has
-/// exactly two participants, from the trusted dealer ([`preprocess_attempt`])
-/// otherwise — until an attempt is accepted.
+/// attempt with fresh preprocessing per attempt — from the OT stack
+/// ([`preprocess_attempt_ot`]) for **every** roster size: two-party OT
+/// ([`preprocess_attempt_ot_two_party`], #739) for `n == 2` and n-party OT
+/// ([`preprocess_attempt_ot_n_party`], #765) for `n >= 3` — until an attempt
+/// is accepted. No OS-RNG trusted preprocessor is used for any party count
+/// (the trusted-dealer [`preprocess_attempt`] is an explicit test seam).
 ///
 /// Returns a standard FIPS 204 signature (self-verified by every
 /// participant with the unmodified `ml_dsa` verifier); `triples` and
@@ -1862,6 +2055,17 @@ pub fn sign_networked<P: MlDsaParams>(
             "the networked full-MPC scheme signs the raw message (empty context)",
         ));
     }
+    drive_networked_signing::<P>(keys, message, preprocess_attempt_ot::<P>)
+}
+
+/// Drive the reveal/attempt loop of [`sign_networked`] with a caller-chosen
+/// preprocessing source (the tests use this to exercise the explicit
+/// trusted-dealer [`preprocess_attempt`] seam without the OT cost).
+fn drive_networked_signing<P: MlDsaParams>(
+    keys: &[MpcKeyShare],
+    message: &[u8],
+    mut preprocess: impl FnMut(&[MpcKeyShare]) -> Result<Vec<Vec<u8>>>,
+) -> Result<MpcSignature> {
     let params = Params::of::<P>();
     let scheme = scheme_name(&params).ok_or(Error::UnsupportedParameterSet(params.tag))?;
     let n = keys.len();
@@ -1870,7 +2074,7 @@ pub fn sign_networked<P: MlDsaParams>(
             "at least two participants are required",
         ));
     }
-    signing_context::<P>(keys, message, ctx)?;
+    signing_context::<P>(keys, message, &[])?;
     let shape = attempt_shape::<P>(n)?;
     let roster: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
     let mut attempts = 0u32;
@@ -1881,11 +2085,7 @@ pub fn sign_networked<P: MlDsaParams>(
                 attempts: MAX_SIGN_ATTEMPTS,
             });
         }
-        let blobs = if n == 2 {
-            preprocess_attempt_ot_two_party::<P>(keys)?
-        } else {
-            preprocess_attempt::<P>(keys)?
-        };
+        let blobs = preprocess(keys)?;
         let parties =
             PartyList::from_parties((0..n).map(|i| Party::inproc(format!("p{i}"))).collect());
         let mut sessions = Vec::with_capacity(n);
@@ -2018,9 +2218,14 @@ mod tests {
 
     #[test]
     fn networked_signing_matches_standard_verifier_three_parties() {
+        // Trusted-dealer seam (#765): `sign_networked` itself selects n-party
+        // OT preprocessing for three parties (heavy ignored test below); this
+        // fast test drives the same networked circuit and session schedule
+        // through `drive_networked_signing` with trusted-dealer blobs.
         let (vk, keys) = test_keys(3);
         let message = b"networked full-MPC ML-DSA-44";
-        let out = sign_networked::<MlDsa44>(&keys, message, &[]).expect("networked sign");
+        let out = drive_networked_signing::<MlDsa44>(&keys, message, preprocess_attempt::<MlDsa44>)
+            .expect("networked sign");
         assert_eq!(out.signature.len(), Params::of::<MlDsa44>().signature_bytes);
         assert!(
             verify_standard(&vk, message, &out.signature),
@@ -2135,6 +2340,194 @@ mod tests {
         ));
         let (_, two) = test_keys(2);
         assert!(preprocess_attempt_ot_two_party::<MlDsa44>(&two[..1]).is_err());
+    }
+
+    /// End-to-end three-party networked full-MPC ML-DSA-44 signing whose
+    /// per-attempt preprocessing is generated entirely from the n-party OT
+    /// stack (#765, no trusted preprocessor): `sign_networked` selects
+    /// [`preprocess_attempt_ot_n_party`] for rosters of three or more
+    /// participants. Every attempt consumes ≈33k 64-lane triples and ≈109k
+    /// daBits drawn through the pairwise IKNP exchanges of all ordered party
+    /// pairs (≈50M IKNP OTs), so the run is offline-heavy (see `SECURITY.md`
+    /// and `docs/FULL-MPC-RESEARCH.md` §7 for the measured cost).
+    #[test]
+    #[ignore = "heavy: three-party OT preprocessing (~50M IKNP OTs) per ML-DSA-44 attempt; run with --release --ignored"]
+    fn networked_three_party_signing_from_ot_preprocessing() {
+        let (vk, keys) = test_keys(3);
+        let message = b"three-party networked from OT preprocessing";
+        let out = sign_networked::<MlDsa44>(&keys, message, &[]).expect("3-party OT sign");
+        assert_eq!(out.signature.len(), Params::of::<MlDsa44>().signature_bytes);
+        assert!(
+            verify_standard(&vk, message, &out.signature),
+            "the unmodified FIPS 204 verifier accepts the n-party OT-preprocessed signature"
+        );
+        assert!(out.attempts >= 1);
+        assert_eq!(out.parties, 3);
+        let shape = attempt_shape::<MlDsa44>(3).expect("shape");
+        assert_eq!(
+            out.triples,
+            shape.triples * usize::try_from(out.attempts).expect("attempts fit usize")
+        );
+    }
+
+    #[test]
+    fn preprocess_attempt_ot_n_party_rejects_small_rosters() {
+        let (_, two) = test_keys(2);
+        assert!(matches!(
+            preprocess_attempt_ot_n_party::<MlDsa44>(&two),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            preprocess_attempt_ot_n_party::<MlDsa44>(&two[..1]),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            preprocess_attempt_ot::<MlDsa44>(&two[..1]),
+            Err(Error::RosterConfig(_))
+        ));
+    }
+
+    /// Bounded-scale test of the n-party OT blob layout (#765): a small
+    /// three-party `ot_n` bundle is packed with [`pack_ot_n_party_blobs`]
+    /// using a synthetic attempt shape, decoded per party, and checked in
+    /// both MAC domains — triples drive a three-party SPDZ AND + batch MAC
+    /// check, daBit planes/arithmetic match the bundle rows, and the key
+    /// rows carry the owner's values with degree-1 MAC shares under the
+    /// bundle's `Z_q` key.
+    #[test]
+    fn n_party_ot_preprocessing_packs_into_blobs() {
+        use confium_tc::boolean_mpc::spdz::SpdzContext;
+        use confium_tc::boolean_mpc::zq_spdz::sub_mod;
+
+        let (_, keys) = test_keys(3);
+        let params = Params::of::<MlDsa44>();
+        let dabit_widths = vec![2usize, 1usize];
+        let dabits_count: usize = dabit_widths.iter().map(|&w| w * 64).sum();
+        let s1: Vec<&[Poly]> = keys.iter().map(|k| k.s1_additive()).collect();
+        let s2: Vec<&[Poly]> = keys.iter().map(|k| k.s2_additive()).collect();
+        let t0: Vec<&[Poly]> = keys.iter().map(|k| k.t0_additive()).collect();
+        let mut key_auth_lens = Vec::new();
+        for polyvec in [s1.as_slice(), s2.as_slice(), t0.as_slice()] {
+            for values in polyvec {
+                key_auth_lens.push(polyvec_u32(values).count());
+            }
+        }
+        let shape = AttemptShape {
+            triples: 2,
+            dabits: dabits_count,
+            dabit_widths,
+            key_auth_lens,
+        };
+        let pp = preprocess_n_party(3, shape.triples, dabits_count, Q)
+            .expect("bounded n-party OT preprocessing");
+        let blobs = pack_ot_n_party_blobs(&params, &keys, &shape, &pp).expect("pack blobs");
+        assert_eq!(blobs.len(), 3);
+        let decoded: Vec<PartyPreprocessing> = blobs
+            .iter()
+            .enumerate()
+            .map(|(p, blob)| decode_party_blob(blob, &params, p, 3).expect("decode blob"))
+            .collect();
+        for (p, d) in decoded.iter().enumerate() {
+            assert_eq!(d.alpha_share, pp.boolean_alpha_shares[p]);
+            assert_eq!(d.zq_alpha_share, pp.zq_alpha_shares[p]);
+            assert_eq!(d.triples.len(), shape.triples);
+            assert_eq!(d.key_rows.len(), shape.key_auth_lens.len());
+            assert_eq!(d.dabits.len(), 2);
+            assert_eq!(d.dabits[0].planes.len(), 2);
+            assert_eq!(d.dabits[1].planes.len(), 1);
+        }
+
+        // Triples drive an honest three-party SPDZ AND + batch MAC check.
+        let triples: Vec<Vec<AuthLaneBeaverShare>> =
+            decoded.iter().map(|d| d.triples.clone()).collect();
+        let alpha_shares: Vec<u64> = decoded.iter().map(|d| d.alpha_share).collect();
+        let mut ctx = SpdzContext::from_preprocessed(alpha_shares, triples).expect("spdz ctx");
+        let x = 0x0123_4567_89ab_cdefu64;
+        let y = 0xf0f0_f0f0_0f0f_0f0fu64;
+        let xa = ctx.authenticate_lanes(&[x]).expect("x");
+        let ya = ctx.authenticate_lanes(&[y]).expect("y");
+        let za = ctx.and_auth_lanes(&xa, &ya).expect("and");
+        let shares: Vec<AuthLane> = (0..3).map(|p| za[p][0]).collect();
+        assert_eq!(ctx.open_and_record(&shares), x & y);
+        ctx.verify_mac_batch().expect("triple MAC check");
+
+        // daBits: Boolean and Z_q halves reconstruct consistently, and the
+        // packed planes/arithmetic match the bundle rows.
+        let mut cursor = 0usize;
+        for (bi, &width) in shape.dabit_widths.iter().enumerate() {
+            for (lane, _) in decoded[0].dabits[bi].arith.iter().enumerate() {
+                let mut value = 0u32;
+                for (plane, _) in decoded[0].dabits[bi].planes.iter().enumerate() {
+                    let mut word = 0u64;
+                    for d in &decoded {
+                        word ^= d.dabits[bi].planes[plane].val;
+                    }
+                    if (word >> lane) & 1 == 1 {
+                        value += 1u32 << plane;
+                    }
+                }
+                value %= Q;
+                let sum = decoded
+                    .iter()
+                    .fold(0u32, |acc, d| add_mod(acc, d.dabits[bi].arith[lane].val, Q));
+                assert_eq!(sum, value, "daBit batch {bi} lane {lane}");
+            }
+            for (p, d) in decoded.iter().enumerate() {
+                for (plane, plane_share) in d.dabits[bi].planes.iter().enumerate() {
+                    for (lane, slot) in plane_share.macs.iter().enumerate() {
+                        let idx = cursor + plane * 64 + lane;
+                        let bit = pp.party_dabits[p][idx].boolean.bit;
+                        assert_eq!((plane_share.val >> lane) & 1 == 1, bit);
+                        assert_eq!(*slot, pp.party_dabits[p][idx].boolean.mac);
+                    }
+                }
+                for (lane, slot) in d.dabits[bi].arith.iter().enumerate() {
+                    let (val, mac) = (0..width).fold((0u32, 0u32), |(v, m), plane| {
+                        let weight = ((1u64 << plane) % u64::from(Q)) as u32;
+                        let d_bit = pp.party_dabits[p][cursor + plane * 64 + lane];
+                        (
+                            add_mod(v, mul_mod(weight, d_bit.arith.val, Q), Q),
+                            add_mod(m, mul_mod(weight, d_bit.arith.mac, Q), Q),
+                        )
+                    });
+                    assert_eq!(slot.val, val);
+                    assert_eq!(slot.mac, mac);
+                }
+            }
+            cursor += width * 64;
+        }
+        assert_eq!(cursor, dabits_count);
+
+        // Key rows: the owner's values are placed in the owner's slot and
+        // every party's MAC share lies on a degree-1 line with constant term
+        // alpha_q * value under the bundle's Z_q key.
+        let zq =
+            ZqContext::from_preprocessed(decoded.iter().map(|d| d.zq_alpha_share).collect(), Q)
+                .expect("zq ctx");
+        let mut row = 0usize;
+        for polyvec in [s1.as_slice(), s2.as_slice(), t0.as_slice()] {
+            for (owner, values) in polyvec.iter().enumerate() {
+                let flat: Vec<u32> = polyvec_u32(values).collect();
+                for (i, &v) in flat.iter().enumerate() {
+                    let target = zq.alpha_times(v);
+                    let macs: Vec<u32> = decoded.iter().map(|d| d.key_rows[row][i].mac).collect();
+                    let constant = sub_mod(mul_mod(2, macs[0], Q), macs[1], Q);
+                    assert_eq!(constant, target, "key row {row} coefficient {i}");
+                    let slope = sub_mod(macs[1], macs[0], Q);
+                    for (p, &mac) in macs.iter().enumerate() {
+                        assert_eq!(
+                            mac,
+                            add_mod(target, mul_mod(slope, p as u32 + 1, Q), Q),
+                            "key row {row} coefficient {i} party {p}"
+                        );
+                        let expect_val = if p == owner { v } else { 0 };
+                        assert_eq!(decoded[p].key_rows[row][i].val, expect_val);
+                    }
+                }
+                row += 1;
+            }
+        }
+        assert_eq!(row, shape.key_auth_lens.len());
     }
 
     #[test]

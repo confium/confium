@@ -32,7 +32,9 @@
 //! [`SpdzContext::from_two_party_ot`] build a streaming context whose MAC key
 //! shares are the two parties' OT key shares and whose triples are generated
 //! lazily from the OT stack in bounded batches (and whose input sharing uses
-//! OT rather than a dealer's `alpha`). Multi-party OT preprocessing is #738.
+//! OT rather than a dealer's `alpha`). For `n >= 3`,
+//! [`SpdzContext::from_preprocessed`] consumes the degree-1 triples and
+//! alpha shares of [`super::ot_n::preprocess_n_party`].
 
 use sha3::{Digest as _, Sha3_256};
 use zeroize::Zeroize;
