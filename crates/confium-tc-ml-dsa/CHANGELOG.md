@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Other
+
+- DKG hardening analysis — public-coin rho and local Feldman checks by @[object]
+
 ### Added
 
 - Networked full-MPC signing over the framework session engine by @[object]
