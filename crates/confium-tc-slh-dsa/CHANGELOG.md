@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.41 by @[object]
+- Escape Keccak-f[1600] in dkg_dealerless doc comments by @[object]
+- SPDZ-authenticated SHA2 FORS tree coverage ([#740](https://github.com/confium/confium/pull/740)) by @[object]
+
+### Added
+
+- Distributed SLH-DSA-SHA2 parameter sets ([#740](https://github.com/confium/confium/pull/740)) by @[object]
+
+### Other
+
 - Escape Keccak-f[1600] in dkg_dealerless doc comments by @[object]
 - SPDZ-authenticated SHA2 FORS tree coverage ([#740](https://github.com/confium/confium/pull/740)) by @[object]
 

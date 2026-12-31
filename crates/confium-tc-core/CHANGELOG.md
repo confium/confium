@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Distributed SLH-DSA-SHA2 parameter sets ([#740](https://github.com/confium/confium/pull/740)) by @[object]
 
+### Other
+
+- Release v0.10.41 by @[object]
+
+### Added
+
+- Distributed SLH-DSA-SHA2 parameter sets ([#740](https://github.com/confium/confium/pull/740)) by @[object]
+
 ### Added
 
 - Wire streaming two-party OT preprocessing into networked ML-DSA and SLH-DSA SPDZ paths by @[object]
