@@ -127,11 +127,15 @@ fn mac_abort(offender: Option<usize>) -> crate::Error {
 
 /// Decode the party list carried by a `SPDZ-KECCAK-MPC` MAC-check abort:
 /// `Some(vec![])` for an unattributable abort, `Some(vec![p])` when party
-/// `p` is identified, `None` for any other error.
+/// `p` is identified, `None` for any other error (including scheme-error
+/// codes of other schemes, whose numeric space may lie above
+/// [`MAC_ABORT_CODE_BASE`]).
 #[must_use]
 pub fn mac_check_failed_parties(err: &crate::Error) -> Option<Vec<usize>> {
     match err {
-        crate::Error::SchemeInternalError { code, .. } if *code >= MAC_ABORT_CODE_BASE => {
+        crate::Error::SchemeInternalError { code, .. }
+            if (MAC_ABORT_CODE_BASE..SCHEME_ERROR_BASE + 0x1_0000).contains(code) =>
+        {
             let offset = code - MAC_ABORT_CODE_BASE;
             if offset == 0 {
                 Some(Vec::new())
