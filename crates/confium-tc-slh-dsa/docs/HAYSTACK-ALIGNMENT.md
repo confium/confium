@@ -94,7 +94,9 @@ reconstruction.
 
 `confium_tc_slh_dsa::mpc_prf` implements computation-grade T-of-N
 threshold-PRF signing over Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
-for all six `SLH-DSA-SHAKE-*` parameter sets:
+for all six `SLH-DSA-SHAKE-*` parameter sets and over the shared
+Boolean-MPC `SHA-256` / `SHA-512` circuits for all six `SLH-DSA-SHA2-*`
+parameter sets (#740):
 
 - Zero-round `GF(2^8)` Lagrange conversion from Shamir shares to
   XOR-additive `(SK.seed, SK.prf)` shares (`shamir_to_xor_seed_shares`).
@@ -104,8 +106,11 @@ for all six `SLH-DSA-SHAKE-*` parameter sets:
   secret-shared inside MPC and open only their public leaf/chain digests.
 - Verified bit-for-bit against unmodified `slh-dsa` for full 17,088-byte
   `SLH-DSA-SHAKE-128f` signatures (non-prefix 2-of-3 subset).
+- Verified bit-for-bit against unmodified `slh-dsa` for `SLH-DSA-SHA2-*`
+  signatures too (SHA-2 HMAC `PRF_msg`, `PK.seed`-prefixed SHA-256
+  `PRF`/`F`, MGF1 `H_msg`; SHA-512 `H`/`T_l` in the clear).
 - Honest research caveats: trusted streaming Beaver preprocessor,
-  semi-honest online security (no SPDZ MACs yet), SHAKE sets only.
+  semi-honest online security (no SPDZ MACs yet).
 
 ## Sources
 

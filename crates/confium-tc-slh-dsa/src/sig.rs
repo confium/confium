@@ -171,7 +171,10 @@ fn signing_key_for<P: slh_dsa::ParameterSet>(
 }
 
 /// Derive the standard FIPS 205 `2n`-byte verification key (`PK.seed ‖ PK.root`)
-/// deterministically from `(SK.seed ‖ SK.prf)` and `PK.seed`.
+/// deterministically from `(SK.seed ‖ SK.prf)` and `PK.seed` (control-grade
+/// reference used by the dealer-less DKG tests; the distributed layers
+/// evaluate `PK.root` under MPC instead).
+#[cfg(test)]
 pub(crate) fn derive_verification_key(
     params: ParameterSet,
     seed: &[u8],

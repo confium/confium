@@ -55,63 +55,85 @@ schemes (all twelve FIPS 205 parameter sets).
 1. **Registered schemes (`Threshold-SLH-DSA-*`, `dealer`, `session`, `inprocess`)**:
    provide T-of-N *control* over signing (the combiner transiently
    reconstructs `(SK.seed ‖ SK.prf)` in memory and zeroizes it).
-2. **Computation-grade threshold-PRF signing (`mpc_prf`, issue #488)**:
-   implements PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
-   for all six `SLH-DSA-SHAKE-*` parameter sets so `PRF_msg`, FORS leaf
-   generation, and WOTS+ chains execute over secret-shared `(SK.seed,
-   SK.prf)` without ever reconstructing either seed or opening sibling
-   secret leaves (verified bit-for-bit against unmodified `slh-dsa` on
-   `SLH-DSA-SHAKE-128f`).
+2. **Computation-grade threshold-PRF signing (`mpc_prf`, issues #488,
+   #740)**: implements PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` /
+   `SHAKE256` for all six `SLH-DSA-SHAKE-*` parameter sets and the shared
+   Boolean-MPC `SHA-256` / `SHA-512` circuits
+   (`confium_tc_core::boolean_mpc::sha2`) with the FIPS 205 SHA2
+   HMAC-bound instantiations (`PRF_msg` via HMAC-SHA-256 / HMAC-SHA-512,
+   `H_msg` via MGF1, `PRF`/`F` via the `PK.seed`-prefixed SHA-256) for all
+   six `SLH-DSA-SHA2-*` sets, so `PRF_msg`, FORS leaf generation, and
+   WOTS+ chains execute over secret-shared `(SK.seed, SK.prf)` without
+   ever reconstructing either seed or opening sibling secret leaves
+   (verified bit-for-bit against unmodified `slh-dsa`).
 
 | Property | Control layer (`dealer`/`session`) | Computation layer (`mpc_prf`) |
 |---|---|---|
 | No coalition below T can sign | yes — T−1 shares reveal nothing | yes — T−1 shares reveal nothing |
-| Signatures are standard FIPS 205 (bit-identical) | yes | yes (all 6 SHAKE parameter sets) |
+| Signatures are standard FIPS 205 (bit-identical) | yes | yes (all 12 FIPS 205 parameter sets: SHAKE and SHA2) |
 | No party ever sees `SK.seed` or `SK.prf` during signing | **no** (combiner holds seed) | **yes** (semi-honest online Boolean MPC) |
 | Offline preprocessing / active security | trusted dealer | trusted streaming Beaver preprocessor; `mpc_prf` is semi-honest (no SPDZ MACs), the SPDZ top-XMSS-tree layer `mpc_spdz_prf` aborts on tamper; the SPDZ layers have a two-party OT-preprocessing path (#739) |
 
-### Actively secure top-XMSS-tree layer (`mpc_spdz_prf`, #664)
+### Actively secure top-XMSS-tree layer (`mpc_spdz_prf`, #664, #740)
 
 `mpc_spdz_prf` is the first distributed layer from
 `docs/DISTRIBUTED-FEASIBILITY.md`: one XMSS tree (the top hypertree layer
 whose root is `PK.root`) evaluated on the shared SPDZ/TinyOT
-`GF(2^64)` authenticated-lane layer (`confium_tc::boolean_mpc::spdz`) and
-the shared authenticated `Keccak-f[1600]` permutation
-(`confium_tc::boolean_mpc::spdz_keccak`), for the SHAKE parameter sets.
+`GF(2^64)` authenticated-lane layer (`confium_tc::boolean_mpc::spdz`),
+using the shared authenticated `Keccak-f[1600]` permutation
+(`confium_tc::boolean_mpc::spdz_keccak`) for the six `SLH-DSA-SHAKE-*`
+parameter sets and the shared authenticated SHA-256 / SHA-512 compression
+circuits (`confium_tc::boolean_mpc::sha2`) for the six `SLH-DSA-SHA2-*`
+sets.
 
-- **Authenticated sponge.** Secret bytes are shared as authenticated
-  lanes (`AuthLane`); every `Keccak-f[1600]` permutation ends with a
-  Fiat-Shamir batch MAC check and aborts with `Error::MacCheckFailed`
-  (soundness 2^-64) — active tampering is detected per permutation.
+- **Authenticated sponge / hash.** Secret bytes are shared as
+  authenticated lanes (`AuthLane`); every `Keccak-f[1600]` permutation and
+  every SHA-256 / SHA-512 compression ends with a Fiat-Shamir batch MAC
+  check and aborts with `Error::MacCheckFailed` (soundness 2^-64) —
+  active tampering is detected per permutation / compression.
 - **No secret opening.** `PRF(PK.seed, [SK.seed], ADRS)` yields
   authenticated shares of the WOTS+ secret; the `F` chain iterates on
-  those shares and opens only the public public signature/chain endpoint
-  after its MAC check. Sibling WOTS+ secrets never leave MPC.
+  those shares and opens only the public signature/chain endpoint after
+  its MAC check. Sibling WOTS+ secrets never leave MPC. The SHA-2 circuit
+  is a bit-sliced wire-arena circuit over the same authenticated lanes:
+  Kogge-Stone parallel-prefix adders and 3:2 carry-save adders for the
+  multi-operand sums, rotated/shifted/XORed state for the sigma functions,
+  and batched `and_auth_lanes` gate calls (one per carry-save stage and per
+  carry-lookahead level).
 - **Byte-identical output.** `mpc_spdz_prf::spdz_xmss_layer` produces the
   same WOTS+ signature, authentication path and XMSS root as the
-  semi-honest `mpc_prf::mpc_xmss_layer`; `mpc_prf::mpc_sign_shake_top_layer_spdz`
-  runs the full FIPS 205 signature with the top tree under SPDZ (lower
-  layers semi-honest); `mpc_spdz_prf::spdz_sign_shake` runs the **entire**
+  semi-honest `mpc_prf::mpc_xmss_layer`, for SHAKE and SHA2 parameter
+  sets; `mpc_prf::mpc_sign_shake_top_layer_spdz` /
+  `mpc_prf::mpc_sign_sha2_top_layer_spdz` run the full FIPS 205 signature
+  with the top tree under SPDZ (lower layers semi-honest);
+  `mpc_spdz_prf::spdz_sign_shake` / `spdz_sign_sha2` run the **entire**
   signing computation (PRF_msg, all FORS trees, all hypertree layers)
-  under SPDZ. Both verify with the unmodified `slh-dsa` verifier.
+  under SPDZ. All verify with the unmodified `slh-dsa` verifier.
 - **Cost.** 600 authenticated lane triples and one batch MAC check per
-  Keccak permutation: a `SLH-DSA-SHAKE-128f` top XMSS tree is ~4.1k
+  Keccak permutation; a SHA-256 compression is ≈4.1k authenticated lane
+  triples (≈5.2k for SHA-512, used only by SHA2 `PRF_msg` HMAC-SHA-512 at
+  categories 3/5). A `SLH-DSA-SHAKE-128f` top XMSS tree is ~4.1k
   permutations (≈2.4M triples), a full 128f signature ~92k permutations
-  (≈55M triples; `SpdzContext` reclaims consumed triple storage so memory
-  stays bounded).
-- **Networked session driver (`xmss_session`, #664).** The top XMSS tree
-  runs permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC` sessions
-  over the framework round engine (`Session::round_step`, 26 rounds per
-  hidden permutation, 27 when opening output lanes): all sessions share
-  one global MAC key `alpha`, output state shares chain into the next
-  session, and only public WOTS+ signature elements / chain endpoints
-  open through the scheme's MAC-checked output-lane path. Active
-  tampering aborts; for `n >= 3` the corrupt party is identified
-  (`Error::MacCheckFailed { parties }`) from the scheme's per-party
-  MAC-check contribution code. One permutation session also runs over
-  `confium-net-noise` (`confium-it/tests/spdz_keccak_noise_e2e.rs`); the
-  tree driver itself currently drives all `n` framework `Session`s
-  in-process.
+  (≈55M triples); a `SLH-DSA-SHA2-128f` top XMSS tree is ~4.2k SHA-256
+  compressions (≈17M triples), a full SHA2-128f signature ~92k
+  compressions (≈380M triples). `SpdzContext` reclaims consumed triple
+  storage so memory stays bounded.
+- **Networked session driver (`xmss_session`, #664).** For the six
+  `SLH-DSA-SHAKE-*` sets the top XMSS tree runs
+  permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC` sessions over
+  the framework round engine (`Session::round_step`, 26 rounds per hidden
+  permutation, 27 when opening output lanes): all sessions share one
+  global MAC key `alpha`, output state shares chain into the next session,
+  and only public WOTS+ signature elements / chain endpoints open through
+  the scheme's MAC-checked output-lane path. Active tampering aborts; for
+  `n >= 3` the corrupt party is identified (`Error::MacCheckFailed {
+  parties }`) from the scheme's per-party MAC-check contribution code. One
+  permutation session also runs over `confium-net-noise`
+  (`confium-it/tests/spdz_keccak_noise_e2e.rs`); the tree driver itself
+  currently drives all `n` framework `Session`s in-process. The
+  `SPDZ-KECCAK-MPC` session scheme is Keccak-round specific; the SHA2
+  sets are covered by the in-process SPDZ SHA-2 layers above and reject
+  the session layer with `Error::RosterConfig`.
 - **Two-party OT preprocessing (#739).** For a two-party roster, both the
   in-process SPDZ layer (`mpc_spdz_prf`) and the networked session driver
   (`xmss_session`) have an OT-preprocessing path with **no trusted
@@ -133,7 +155,9 @@ the shared authenticated `Keccak-f[1600]` permutation
   path. The existing OS-RNG `SpdzContext::generate` /
   `trusted_preprocessing` / `trusted_triples` entry points remain the
   `n > 2` path (multi-party OT preprocessing is #738) and the fault-
-  injection test fixtures.
+  injection test fixtures. The #739 OT two-party variants cover the six
+  `SLH-DSA-SHAKE-*` sets (the SHA2 sets use the OS-RNG trusted
+  preprocessor path above).
   Caveats: this is an **in-process simulation** of the two-party OT protocol
   (both parties' OT views are computed in one process, as everywhere in
   `boolean_mpc::ot`; the IKNP messages are not yet carried over a network
@@ -155,10 +179,9 @@ the shared authenticated `Keccak-f[1600]` permutation
   share for `n >= 3` (`Error::MacCheckFailed { parties }`, degree-1
   Shamir/RS MAC sharing) and aborts with an empty party list otherwise;
   multi-party OT preprocessing (#738), a networked transport for the OT
-  rounds, SHA2 parameter sets, and distributed keygen remain open; the
-  distributed layers' constant-time
+  rounds, a networked framework session scheme for the SHA2 sets, and
+  distributed keygen remain open; the distributed layers' constant-time
   posture is in the next section.
-
 ### The one-time-leak consideration
 
 During every threshold signing ceremony the **full reconstructed seed**
@@ -181,16 +204,18 @@ the same trust point the ML-KEM control-grade construction
   structure (the hypertree signs the FORS root across `d` layers and
   `h'` trees) making that protocol substantially heavier than its
   lattice counterpart. The `mpc_prf` layer above implements this
-  computation for the six `SLH-DSA-SHAKE-*` sets as a research
-  prototype; the SPDZ-authenticated top-XMSS-tree layer (`mpc_spdz_prf`,
-  #664) adds active security for one XMSS tree, and `xmss_session` runs
-  that top tree over the framework session layer as chained
-  `SPDZ-KECCAK-MPC` sessions. SHA2 parameter sets, multi-party OT-based
-  distributed preprocessing (#738), active security for the remaining
-  layers, distributed
-  keygen, and performance remain open (two-party OT preprocessing for the
-  SPDZ layers landed in #739). The construction required for a first
-  network-distributed layer and a measured cost estimate are in
+  computation for all twelve FIPS 205 parameter sets (SHAKE and SHA2) as a
+  research prototype; the SPDZ-authenticated top-XMSS-tree layer
+  (`mpc_spdz_prf`, #664/#740) adds active security for one XMSS tree for
+  all twelve sets, `xmss_session` runs the SHAKE top tree over the
+  framework session layer as chained `SPDZ-KECCAK-MPC` sessions, and the
+  dealer-less DKG derives `PK.root` under the SPDZ top-XMSS-tree layer for
+  all twelve sets (`dkg_dealerless::mpc_pk_root_from_joint`). Multi-party
+  OT-based distributed preprocessing (#738), active security for the
+  remaining layers, networked SHA2 sessions, and performance remain open
+  (two-party OT preprocessing for the SPDZ layers landed in #739). The
+  construction required for a first network-distributed layer and a
+  measured cost estimate are in
   [`docs/DISTRIBUTED-FEASIBILITY.md`](docs/DISTRIBUTED-FEASIBILITY.md).
 
 ## Cost claim: signing cost is the standard single-holder cost
@@ -265,9 +290,9 @@ construction is required before any production use.
 ### The distributed MPC layers (`mpc_prf`, `mpc_spdz_prf`, `xmss_session`)
 
 Constant-time audit (2026-12-31, #744) of the Boolean-MPC / SPDZ layers and
-the shared `confium-tc-core::boolean_mpc::{spdz, spdz_keccak}` path they
-use: the layers have the same shape as the audited full-MPC ML-DSA / ML-KEM
-layers (#667).
+the shared `confium-tc-core::boolean_mpc::{spdz, spdz_keccak, sha2}` path
+they use: the layers have the same shape as the audited full-MPC ML-DSA /
+ML-KEM layers (#667).
 
 - Every share is a uniformly random XOR/additive share of 64-bit lanes
   (`GF(2^64)` authenticated lanes in the SPDZ layers), so a party's local
@@ -288,9 +313,14 @@ layers (#667).
   and branch-free `gf::mul`. Openings are limited to the protocol's public
   outputs (WOTS+ signature elements, chain endpoints, opened output lanes
   after the MAC check, opened bits of the Beaver `d`/`e` in the `chi`
-  round). The shared `spdz` MAC-check and line-check code operates on the
-  opened/broadcast `sigma` contributions; the `keccak_f1600` gate loop uses
-  an explicit `match` (semantics-preserving, #726).
+  round / SHA-2 circuit gate batch). The shared `spdz` MAC-check and
+  line-check code operates on the opened/broadcast `sigma` contributions;
+  the `keccak_f1600` gate loop uses an explicit `match` (semantics-
+  preserving, #726). The SHA-2 circuit (`boolean_mpc::sha2`) is fixed
+  straight-line wire code: loop bounds and wire indices depend only on the
+  public parameter set / compression structure, and gates are queued and
+  flushed in fixed dependency-level batches (no secret-dependent control
+  flow or indexing).
 
 Caveats: (a) the layers are research prototypes with trusted (OS-RNG)
 preprocessing and an in-process framework session driver — network/IO
@@ -369,6 +399,16 @@ availability).
   every remaining parameter set has the same round trip behind
   `#[ignore]` in `tests/parameter_sets.rs` (see the parameter-set
   coverage section above).
+- **Distributed SHA2 signing (#740).** `mpc_prf::mpc_sign_sha2`
+  (semi-honest Boolean MPC with the SHA-256 / SHA-512 circuits) and
+  `mpc_spdz_prf::spdz_sign_sha2` (SPDZ-authenticated) produce standard
+  FIPS 205 signatures for the six `SLH-DSA-SHA2-*` parameter sets that
+  verify with the unmodified `slh-dsa` verifier and are bit-identical to
+  deterministic single-holder signing; the clear-text FIPS 205 SHA2 hash
+  primitives and the MPC PRF/F/PRF_msg primitives are unit-tested for all
+  six SHA2 sets, and active tampering in a SHA-2 compression aborts with
+  `Error::MacCheckFailed`. The heavy full-signature tests are `#[ignore]`d
+  (run with `--release --ignored`).
 - Standard-verifier acceptance with the unmodified `slh-dsa`
   `VerifyingKey`; fewer than T shares cannot sign; tampered shares,
   duplicated share indices, mixed ceremonies, wrong parameter sets, and

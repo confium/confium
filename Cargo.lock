@@ -2702,9 +2702,11 @@ version = "0.10.40"
 dependencies = [
  "confium-tc",
  "getrandom 0.4.4",
+ "hmac",
  "inventory",
  "rand_core 0.6.4",
  "serde",
+ "sha2 0.11.3",
  "shake",
  "slh-dsa",
  "subtle",

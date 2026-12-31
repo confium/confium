@@ -20,9 +20,11 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 confium-tc = { workspace = true }
 getrandom = { workspace = true }
+hmac = { workspace = true }
 inventory = { workspace = true }
 rand_core = { workspace = true }
 serde = { workspace = true }
+sha2 = { workspace = true }
 shake = { workspace = true }
 slh-dsa = { workspace = true, features = ["zeroize"] }
 subtle = { workspace = true }

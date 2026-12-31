@@ -1,16 +1,20 @@
 //! Computation-grade PRAWNS/Aker-style threshold-PRF SLH-DSA signing over
-//! Boolean-MPC `Keccak-f[1600]` / `SHAKE256` (FIPS 205, issue #488).
+//! Boolean-MPC `Keccak-f[1600]` / `SHAKE256` and `SHA-256` / `SHA-512`
+//! circuits (FIPS 205, issues #488 and #740).
 //!
 //! Aligns with the stateless hash-based threshold literature — **Aker**
 //! (ePrint 2026/2899) and **PRAWNS** (ePrint 2026/2142) — by evaluating every
-//! secret-dependent FIPS 205 SHAKE primitive inside Boolean MPC over
+//! secret-dependent FIPS 205 hash primitive inside Boolean MPC over
 //! XOR-additive shares derived in zero rounds (via `GF(2^8)` Lagrange
 //! interpolation) from any `T`-of-`N` Shamir sharing of `(SK.seed ‖ SK.prf)`:
 //!
-//! - [`mpc_prf_msg`]: `SHAKE256([SK.prf] || opt_rand || M, n)` -> opens ONLY
-//!   the public `n`-byte message randomizer `R` (`SK.prf` is never reconstructed).
-//! - [`mpc_prf_sk`]: `SHAKE256(PK.seed || ADRS || [SK.seed], n)` -> returns
-//!   secret-shared `[sk_val]` (`SK.seed` is never reconstructed).
+//! - [`mpc_prf_msg`]: `PRF_msg([SK.prf], opt_rand, M)` (`SHAKE256` for the
+//!   SHAKE sets; HMAC-SHA-256 / HMAC-SHA-512 for the SHA2 sets) -> opens
+//!   ONLY the public `n`-byte message randomizer `R` (`SK.prf` is never
+//!   reconstructed).
+//! - [`mpc_prf_sk`]: `PRF(PK.seed, ADRS, [SK.seed])` (`SHAKE256` or the
+//!   FIPS 205 SHA2 SHA-256 `PK.seed`-prefixed hash) -> returns secret-shared
+//!   `[sk_val]` (`SK.seed` is never reconstructed).
 //! - [`mpc_f_chain_and_open`]: iterates `F(PK.seed, ADRS, [val])` `steps` times inside
 //!   Boolean MPC so non-signed FORS leaves (`steps = 1`) and WOTS+ chain
 //!   endpoints (`steps = 15` for sibling XMSS leaves, `steps = m_i` for signed
@@ -18,9 +22,10 @@
 //!   secret values are ever revealed.
 //! - [`mpc_sign_shake`] / [`mpc_sign_shake_internal`]: full end-to-end
 //!   computation-grade FIPS 205 signing for all six `SLH-DSA-SHAKE-*`
-//!   parameter sets, producing byte-standard signatures verified by the
-//!   unmodified `slh-dsa` crate (and byte-identical to deterministic
-//!   single-holder signing when `opt_rand = PK.seed`).
+//!   parameter sets; [`mpc_sign_sha2`] / [`mpc_sign_sha2_internal`] the same
+//!   for all six `SLH-DSA-SHA2-*` sets — producing byte-standard signatures
+//!   verified by the unmodified `slh-dsa` crate (and byte-identical to
+//!   deterministic single-holder signing when `opt_rand = PK.seed`).
 //!
 //! # Research caveats
 //!
@@ -28,13 +33,22 @@
 //! CSPRNG preprocessor (`SHAKE256` seeded from OS `getrandom`) and online
 //! execution is semi-honest (no SPDZ MACs yet). Not constant-time.
 
+#[cfg(test)]
+use hmac::{Hmac, KeyInit as _, Mac};
+use sha2::{Digest, Sha256, Sha512};
 use shake::digest::{ExtendableOutput as _, Update as _, XofReader as _};
 use zeroize::Zeroize;
+
+use confium_tc::boolean_mpc::BooleanMpcError;
+use confium_tc::boolean_mpc::sha2::{
+    SHA256_IV, SHA512_IV, Sha2Backend, Sha2Segment, Sha2Workspace, sha256_hash, sha256_midstate,
+    sha512_hash,
+};
 
 use crate::dealer::PartyShare;
 use crate::error::{Error, Result};
 use crate::gf;
-use crate::params::ParameterSet;
+use crate::params::{HashSuite, ParameterSet};
 use crate::shamir;
 
 /// Keccak-f[1600] round constants (FIPS 202 §3.2.5).
@@ -82,6 +96,13 @@ pub struct StreamingBeaverSource {
     a_sh: Vec<[u64; 25]>,
     b_sh: Vec<[u64; 25]>,
     c_sh: Vec<[u64; 25]>,
+    /// Scratch `[party][gate]` buffers reused by the SHA-2 circuit AND
+    /// batches (`Sha2Backend::and_lanes_into`).
+    lane_a: Vec<Vec<u64>>,
+    lane_b: Vec<Vec<u64>>,
+    lane_c: Vec<Vec<u64>>,
+    lane_d: Vec<u64>,
+    lane_e: Vec<u64>,
 }
 
 impl Drop for StreamingBeaverSource {
@@ -99,6 +120,17 @@ impl Drop for StreamingBeaverSource {
         for s in &mut self.c_sh {
             s.zeroize();
         }
+        for row in &mut self.lane_a {
+            row.zeroize();
+        }
+        for row in &mut self.lane_b {
+            row.zeroize();
+        }
+        for row in &mut self.lane_c {
+            row.zeroize();
+        }
+        self.lane_d.zeroize();
+        self.lane_e.zeroize();
     }
 }
 
@@ -130,6 +162,11 @@ impl StreamingBeaverSource {
             a_sh: vec![[0u64; 25]; n_parties],
             b_sh: vec![[0u64; 25]; n_parties],
             c_sh: vec![[0u64; 25]; n_parties],
+            lane_a: Vec::new(),
+            lane_b: Vec::new(),
+            lane_c: Vec::new(),
+            lane_d: Vec::new(),
+            lane_e: Vec::new(),
         })
     }
 
@@ -239,6 +276,113 @@ impl StreamingBeaverSource {
                 }
             }
             states[0][0] ^= rc;
+        }
+        Ok(())
+    }
+}
+
+/// `StreamingBeaverSource` as the semi-honest lane backend of the shared
+/// `confium_tc::boolean_mpc::sha2` SHA-256 / SHA-512 compression circuits:
+/// the same streaming OS-seeded off-line Beaver triple source that drives the
+/// Keccak chi rounds supplies the 64-lane compound AND gates.
+impl Sha2Backend for StreamingBeaverSource {
+    type Lane = u64;
+
+    fn party_count(&self) -> usize {
+        self.n_parties
+    }
+
+    fn alpha_share(&self, _party: usize) -> u64 {
+        0
+    }
+
+    fn and_lanes_into(
+        &mut self,
+        xs: &[Vec<u64>],
+        ys: &[Vec<u64>],
+        zs: &mut [Vec<u64>],
+    ) -> std::result::Result<(), BooleanMpcError> {
+        let n = self.n_parties;
+        if xs.len() != n || ys.len() != n || zs.len() != n {
+            return Err(BooleanMpcError::PartyCountMismatch {
+                expected: n,
+                got: xs.len().max(ys.len()).max(zs.len()),
+            });
+        }
+        let width = xs[0].len();
+        if xs.iter().any(|r| r.len() != width)
+            || ys.iter().any(|r| r.len() != width)
+            || zs.iter().any(|r| r.len() < width)
+        {
+            return Err(BooleanMpcError::PartyCountMismatch {
+                expected: width,
+                got: xs.iter().map(Vec::len).max().unwrap_or(0),
+            });
+        }
+        if self.lane_a.len() != n {
+            self.lane_a = vec![Vec::new(); n];
+            self.lane_b = vec![Vec::new(); n];
+            self.lane_c = vec![Vec::new(); n];
+        }
+        for (a, (b, c)) in self
+            .lane_a
+            .iter_mut()
+            .zip(self.lane_b.iter_mut().zip(self.lane_c.iter_mut()))
+        {
+            a.resize(width, 0);
+            b.resize(width, 0);
+            c.resize(width, 0);
+        }
+        self.lane_d.resize(width, 0);
+        self.lane_e.resize(width, 0);
+        self.lane_d[..width].fill(0);
+        self.lane_e[..width].fill(0);
+
+        // Stream `width` fresh 64-lane Beaver triples: 3n - 1 words each.
+        for i in 0..width {
+            let mut a_sum = 0u64;
+            let mut b_sum = 0u64;
+            let mut c_sum = 0u64;
+            for p in 0..n {
+                let av = self.next_u64();
+                let bv = self.next_u64();
+                a_sum ^= av;
+                b_sum ^= bv;
+                self.lane_a[p][i] = av;
+                self.lane_b[p][i] = bv;
+                if p + 1 < n {
+                    let cv = self.next_u64();
+                    c_sum ^= cv;
+                    self.lane_c[p][i] = cv;
+                }
+            }
+            self.lane_c[n - 1][i] = (a_sum & b_sum) ^ c_sum;
+        }
+        for (xs_row, (ys_row, (a_row, b_row))) in xs
+            .iter()
+            .zip(ys.iter().zip(self.lane_a.iter().zip(self.lane_b.iter())))
+        {
+            for (i, (d, e)) in self
+                .lane_d
+                .iter_mut()
+                .zip(self.lane_e.iter_mut())
+                .enumerate()
+                .take(width)
+            {
+                *d ^= xs_row[i] ^ a_row[i];
+                *e ^= ys_row[i] ^ b_row[i];
+            }
+        }
+        for (p, row) in zs.iter_mut().enumerate() {
+            for (i, slot) in row.iter_mut().enumerate().take(width) {
+                let mut z = (self.lane_d[i] & self.lane_b[p][i])
+                    ^ (self.lane_a[p][i] & self.lane_e[i])
+                    ^ self.lane_c[p][i];
+                if p == 0 {
+                    z ^= self.lane_d[i] & self.lane_e[i];
+                }
+                *slot = z;
+            }
         }
         Ok(())
     }
@@ -357,6 +501,413 @@ pub(crate) fn xor_open(shares: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
+// ---------------------------------------------------------------------------
+// FIPS 205 SHA2 hash primitives (public clear-text reference and helpers)
+// ---------------------------------------------------------------------------
+
+/// FIPS 205 §11.2.1 `ADRS^c`: the compressed 22-byte address
+/// (`ADRS[3] ‖ ADRS[8..16] ‖ ADRS[19] ‖ ADRS[20..32]` — layer, tree, type,
+/// key pair / chain / hash address fields).
+pub(crate) fn adrs_compressed(adrs: &[u8; 32]) -> [u8; 22] {
+    let mut out = [0u8; 22];
+    out[0] = adrs[3];
+    out[1..9].copy_from_slice(&adrs[8..16]);
+    out[9] = adrs[19];
+    out[10..22].copy_from_slice(&adrs[20..32]);
+    out
+}
+
+/// FIPS 205 §11.2.1 SHA-256 `PK.seed` prefix block: `PK.seed ‖ 0^(64−n)`.
+pub(crate) fn sha256_pk_seed_block(pk_seed: &[u8]) -> [u8; 64] {
+    let mut block = [0u8; 64];
+    block[..pk_seed.len()].copy_from_slice(pk_seed);
+    block
+}
+
+/// FIPS 205 §11.2.1 SHA-512 `PK.seed` prefix block: `PK.seed ‖ 0^(128−n)`.
+pub(crate) fn sha512_pk_seed_block(pk_seed: &[u8]) -> [u8; 128] {
+    let mut block = [0u8; 128];
+    block[..pk_seed.len()].copy_from_slice(pk_seed);
+    block
+}
+
+/// FIPS 205 SHA2 `PRF` / `F` in the clear:
+/// `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ data))`.
+pub(crate) fn sha2_f_public(pk_seed: &[u8], adrs: &[u8; 32], data: &[u8]) -> Vec<u8> {
+    let n = pk_seed.len();
+    let mut h = Sha256::new();
+    Digest::update(&mut h, sha256_pk_seed_block(pk_seed));
+    Digest::update(&mut h, adrs_compressed(adrs));
+    Digest::update(&mut h, data);
+    h.finalize()[..n].to_vec()
+}
+
+/// FIPS 205 SHA2 `H` / `T_l` in the clear:
+/// `Trunc_n(Hash(PK.seed ‖ 0^(block−n) ‖ ADRS^c ‖ parts))` with SHA-256 at
+/// category 1 (`Sha2L1`) and SHA-512 at categories 3/5 (`Sha2L35`).
+fn sha2_h_public(suite: HashSuite, pk_seed: &[u8], adrs: &[u8; 32], parts: &[&[u8]]) -> Vec<u8> {
+    let n = pk_seed.len();
+    let adrs_c = adrs_compressed(adrs);
+    if suite == HashSuite::Sha2L35 {
+        let mut h = Sha512::new();
+        Digest::update(&mut h, sha512_pk_seed_block(pk_seed));
+        Digest::update(&mut h, adrs_c);
+        for p in parts {
+            Digest::update(&mut h, p);
+        }
+        h.finalize()[..n].to_vec()
+    } else {
+        let mut h = Sha256::new();
+        Digest::update(&mut h, sha256_pk_seed_block(pk_seed));
+        Digest::update(&mut h, adrs_c);
+        for p in parts {
+            Digest::update(&mut h, p);
+        }
+        h.finalize()[..n].to_vec()
+    }
+}
+
+/// MGF1 with SHA-256 (FIPS 205 §11.2.1 `H_msg` mask generation function).
+fn mgf1_sha256(seed: &[u8], out_len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(out_len + 32);
+    let mut counter = 0u32;
+    while out.len() < out_len {
+        let mut h = Sha256::new();
+        Digest::update(&mut h, seed);
+        Digest::update(&mut h, counter.to_be_bytes());
+        out.extend_from_slice(&h.finalize());
+        counter += 1;
+    }
+    out.truncate(out_len);
+    out
+}
+
+/// MGF1 with SHA-512.
+fn mgf1_sha512(seed: &[u8], out_len: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(out_len + 64);
+    let mut counter = 0u32;
+    while out.len() < out_len {
+        let mut h = Sha512::new();
+        Digest::update(&mut h, seed);
+        Digest::update(&mut h, counter.to_be_bytes());
+        out.extend_from_slice(&h.finalize());
+        counter += 1;
+    }
+    out.truncate(out_len);
+    out
+}
+
+/// FIPS 205 SHA2 category-1 `H_msg`:
+/// `MGF1-SHA-256(R ‖ PK.seed ‖ SHA-256(R ‖ PK.seed ‖ PK.root ‖ M), m)`.
+fn sha2_h_msg_256(
+    randomizer: &[u8],
+    pk_seed: &[u8],
+    pk_root: &[u8],
+    msg: &[u8],
+    out_len: usize,
+) -> Vec<u8> {
+    let mut h = Sha256::new();
+    Digest::update(&mut h, randomizer);
+    Digest::update(&mut h, pk_seed);
+    Digest::update(&mut h, pk_root);
+    Digest::update(&mut h, msg);
+    let digest = h.finalize();
+    let mut seed = Vec::with_capacity(randomizer.len() + pk_seed.len() + digest.len());
+    seed.extend_from_slice(randomizer);
+    seed.extend_from_slice(pk_seed);
+    seed.extend_from_slice(&digest);
+    mgf1_sha256(&seed, out_len)
+}
+
+/// FIPS 205 SHA2 categories 3/5 `H_msg`:
+/// `MGF1-SHA-512(R ‖ PK.seed ‖ SHA-512(R ‖ PK.seed ‖ PK.root ‖ M), m)`.
+fn sha2_h_msg_512(
+    randomizer: &[u8],
+    pk_seed: &[u8],
+    pk_root: &[u8],
+    msg: &[u8],
+    out_len: usize,
+) -> Vec<u8> {
+    let mut h = Sha512::new();
+    Digest::update(&mut h, randomizer);
+    Digest::update(&mut h, pk_seed);
+    Digest::update(&mut h, pk_root);
+    Digest::update(&mut h, msg);
+    let digest = h.finalize();
+    let mut seed = Vec::with_capacity(randomizer.len() + pk_seed.len() + digest.len());
+    seed.extend_from_slice(randomizer);
+    seed.extend_from_slice(pk_seed);
+    seed.extend_from_slice(&digest);
+    mgf1_sha512(&seed, out_len)
+}
+
+/// HMAC-SHA-256 of `parts` keyed by `key`, truncated to `out_len` bytes
+/// (clear-text reference used by the FIPS 205 SHA2 tests).
+#[cfg(test)]
+fn hmac_sha256(key: &[u8], parts: &[&[u8]], out_len: usize) -> Vec<u8> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key length");
+    for p in parts {
+        Mac::update(&mut mac, p);
+    }
+    mac.finalize().into_bytes()[..out_len].to_vec()
+}
+
+/// HMAC-SHA-512 of `parts` keyed by `key`, truncated to `out_len` bytes
+/// (clear-text reference used by the FIPS 205 SHA2 tests).
+#[cfg(test)]
+fn hmac_sha512(key: &[u8], parts: &[&[u8]], out_len: usize) -> Vec<u8> {
+    let mut mac = Hmac::<Sha512>::new_from_slice(key).expect("HMAC accepts any key length");
+    for p in parts {
+        Mac::update(&mut mac, p);
+    }
+    mac.finalize().into_bytes()[..out_len].to_vec()
+}
+
+/// Per-party XOR byte shares of one HMAC key block: `(K padded to
+/// `block_size`) XOR pad`. The public `pad` constant lives in party 0's
+/// share.
+pub(crate) fn hmac_pad_shares(key_shares: &[Vec<u8>], pad: u8, block_size: usize) -> Vec<Vec<u8>> {
+    let key_len = key_shares.first().map_or(0, Vec::len);
+    key_shares
+        .iter()
+        .enumerate()
+        .map(|(p, key)| {
+            (0..block_size)
+                .map(|i| {
+                    let k = if i < key_len { key[i] } else { 0 };
+                    k ^ if p == 0 { pad } else { 0 }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// FIPS 205 `F(PK.seed, ADRS, M)` on public data, dispatched on the hash
+/// suite (`SHAKE256` or the SHA2 `PK.seed`-prefixed SHA-256).
+pub(crate) fn pub_f(suite: HashSuite, pk_seed: &[u8], adrs: &[u8; 32], m: &[u8]) -> Vec<u8> {
+    match suite {
+        HashSuite::Shake => shake256_pub(&[pk_seed, adrs, m], pk_seed.len()),
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => sha2_f_public(pk_seed, adrs, m),
+    }
+}
+
+/// FIPS 205 `H` / `T_l(PK.seed, ADRS, parts)` on public data (the `parts`
+/// are concatenated: two `n`-byte children for `H`, the `l` `n`-byte chunks
+/// for `T_l`).
+pub(crate) fn pub_h(suite: HashSuite, pk_seed: &[u8], adrs: &[u8; 32], parts: &[&[u8]]) -> Vec<u8> {
+    match suite {
+        HashSuite::Shake => {
+            let mut joined = Vec::new();
+            for p in parts {
+                joined.extend_from_slice(p);
+            }
+            shake256_pub(&[pk_seed, adrs, &joined], pk_seed.len())
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => sha2_h_public(suite, pk_seed, adrs, parts),
+    }
+}
+
+/// FIPS 205 `H_msg(R, PK.seed, PK.root, M)` on public data, returning
+/// `out_len = m` bytes.
+pub(crate) fn pub_h_msg(
+    suite: HashSuite,
+    randomizer: &[u8],
+    pk_seed: &[u8],
+    pk_root: &[u8],
+    msg: &[u8],
+    out_len: usize,
+) -> Vec<u8> {
+    match suite {
+        HashSuite::Shake => shake256_pub(&[randomizer, pk_seed, pk_root, msg], out_len),
+        HashSuite::Sha2L1 => sha2_h_msg_256(randomizer, pk_seed, pk_root, msg, out_len),
+        HashSuite::Sha2L35 => sha2_h_msg_512(randomizer, pk_seed, pk_root, msg, out_len),
+    }
+}
+
+/// FIPS 205 `PRF_msg(SK.prf, opt_rand, M)` on public data (clear-text
+/// reference used by the FIPS 205 SHA2 tests).
+#[cfg(test)]
+pub(crate) fn pub_prf_msg(suite: HashSuite, sk_prf: &[u8], opt_rand: &[u8], msg: &[u8]) -> Vec<u8> {
+    let n = sk_prf.len();
+    match suite {
+        HashSuite::Shake => shake256_pub(&[sk_prf, opt_rand, msg], n),
+        HashSuite::Sha2L1 => hmac_sha256(sk_prf, &[opt_rand, msg], n),
+        HashSuite::Sha2L35 => hmac_sha512(sk_prf, &[opt_rand, msg], n),
+    }
+}
+
+/// Semi-honest message segment for the Boolean-MPC SHA-2 hashers: public
+/// bytes or per-party XOR byte shares.
+enum SemiSeg<'a> {
+    /// Public message bytes.
+    Public(&'a [u8]),
+    /// Per-party XOR byte shares of a secret segment (`shares[party][byte]`).
+    Shared(&'a [Vec<u8>]),
+}
+
+/// Convert semi-honest segments into the party-major byte-lane shares
+/// (`[party][byte]`, byte in the low 8 bits) the tc-core SHA-2 hashers take.
+fn semi_segments_to_lanes(parties: usize, segments: &[SemiSeg<'_>]) -> Result<Vec<Vec<Vec<u64>>>> {
+    let mut lanes = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let rows: Vec<Vec<u64>> = match seg {
+            SemiSeg::Public(bytes) => (0..parties)
+                .map(|p| {
+                    bytes
+                        .iter()
+                        .map(|&b| if p == 0 { u64::from(b) } else { 0 })
+                        .collect()
+                })
+                .collect(),
+            SemiSeg::Shared(shares) => {
+                if shares.len() != parties {
+                    return Err(Error::RosterConfig("party count mismatch"));
+                }
+                let len = shares.first().map_or(0, Vec::len);
+                if shares.iter().any(|s| s.len() != len) {
+                    return Err(Error::MalformedShare("secret share length mismatch"));
+                }
+                shares
+                    .iter()
+                    .map(|s| s.iter().map(|&b| u64::from(b)).collect())
+                    .collect()
+            }
+        };
+        lanes.push(rows);
+    }
+    Ok(lanes)
+}
+
+/// Evaluate `SHA-256(prefix_block ‖ segments)` in Boolean MPC over
+/// XOR-shared bytes, returning per-party byte shares of the first `out_len`
+/// digest bytes.
+fn mpc_sha256_segments(
+    beaver: &mut StreamingBeaverSource,
+    initial_state: [u32; 8],
+    prefix_len: usize,
+    segments: &[SemiSeg<'_>],
+    out_len: usize,
+) -> Result<Vec<Vec<u8>>> {
+    let parties = beaver.party_count();
+    let lanes = semi_segments_to_lanes(parties, segments)?;
+    let tc_segs: Vec<Sha2Segment<'_, u64>> = lanes
+        .iter()
+        .map(|rows| Sha2Segment::Shared(rows.as_slice()))
+        .collect();
+    let mut ws = Sha2Workspace::<u64>::new();
+    let out = sha256_hash(
+        &mut ws,
+        beaver,
+        initial_state,
+        prefix_len,
+        &tc_segs,
+        out_len,
+    )?;
+    Ok(out
+        .iter()
+        .map(|row| row.iter().map(|&v| (v & 0xff) as u8).collect())
+        .collect())
+}
+
+/// Evaluate `SHA-512(prefix_block ‖ segments)` in Boolean MPC over
+/// XOR-shared bytes, returning per-party byte shares of the first `out_len`
+/// digest bytes.
+fn mpc_sha512_segments(
+    beaver: &mut StreamingBeaverSource,
+    initial_state: [u64; 8],
+    prefix_len: usize,
+    segments: &[SemiSeg<'_>],
+    out_len: usize,
+) -> Result<Vec<Vec<u8>>> {
+    let parties = beaver.party_count();
+    let lanes = semi_segments_to_lanes(parties, segments)?;
+    let tc_segs: Vec<Sha2Segment<'_, u64>> = lanes
+        .iter()
+        .map(|rows| Sha2Segment::Shared(rows.as_slice()))
+        .collect();
+    let mut ws = Sha2Workspace::<u64>::new();
+    let out = sha512_hash(
+        &mut ws,
+        beaver,
+        initial_state,
+        prefix_len,
+        &tc_segs,
+        out_len,
+    )?;
+    Ok(out
+        .iter()
+        .map(|row| row.iter().map(|&v| (v & 0xff) as u8).collect())
+        .collect())
+}
+
+/// FIPS 205 SHA2 `PRF` / `F` in Boolean MPC:
+/// `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))` over per-party
+/// XOR secret byte shares.
+fn mpc_sha2_prefixed(
+    pk_seed: &[u8],
+    adrs: &[u8; 32],
+    secret_shares: &[Vec<u8>],
+    beaver: &mut StreamingBeaverSource,
+) -> Result<Vec<Vec<u8>>> {
+    let mid = sha256_midstate(&sha256_pk_seed_block(pk_seed));
+    let adrs_c = adrs_compressed(adrs);
+    mpc_sha256_segments(
+        beaver,
+        mid,
+        64,
+        &[SemiSeg::Public(&adrs_c), SemiSeg::Shared(secret_shares)],
+        pk_seed.len(),
+    )
+}
+
+/// FIPS 205 SHA2 `PRF_msg`: HMAC-SHA-256 (`Sha2L1`) or HMAC-SHA-512
+/// (`Sha2L35`) over the public `data_parts` keyed by XOR-shared `SK.prf`,
+/// evaluated in Boolean MPC and truncated to `key.len()` bytes.
+fn mpc_sha2_hmac(
+    suite: HashSuite,
+    key_shares: &[Vec<u8>],
+    data_parts: &[&[u8]],
+    beaver: &mut StreamingBeaverSource,
+) -> Result<Vec<Vec<u8>>> {
+    let key_len = key_shares.first().map_or(0, Vec::len);
+    if key_shares.iter().any(|k| k.len() != key_len) {
+        return Err(Error::MalformedShare("HMAC key share length mismatch"));
+    }
+    let (block_size, use_512) = match suite {
+        HashSuite::Sha2L1 => (64usize, false),
+        HashSuite::Sha2L35 => (128usize, true),
+        HashSuite::Shake => {
+            return Err(Error::RosterConfig("HMAC requires a SHA-2 hash suite"));
+        }
+    };
+    if key_len > block_size {
+        return Err(Error::RosterConfig("HMAC key exceeds the hash block size"));
+    }
+    let ipad = hmac_pad_shares(key_shares, 0x36, block_size);
+    let opad = hmac_pad_shares(key_shares, 0x5c, block_size);
+    let inner = if use_512 {
+        let mut segs: Vec<SemiSeg<'_>> = Vec::with_capacity(1 + data_parts.len());
+        segs.push(SemiSeg::Shared(&ipad));
+        for p in data_parts {
+            segs.push(SemiSeg::Public(p));
+        }
+        mpc_sha512_segments(beaver, SHA512_IV, 0, &segs, 64)?
+    } else {
+        let mut segs: Vec<SemiSeg<'_>> = Vec::with_capacity(1 + data_parts.len());
+        segs.push(SemiSeg::Shared(&ipad));
+        for p in data_parts {
+            segs.push(SemiSeg::Public(p));
+        }
+        mpc_sha256_segments(beaver, SHA256_IV, 0, &segs, 32)?
+    };
+    let outer_segs = [SemiSeg::Shared(&opad), SemiSeg::Shared(&inner)];
+    if use_512 {
+        mpc_sha512_segments(beaver, SHA512_IV, 0, &outer_segs, key_len)
+    } else {
+        mpc_sha256_segments(beaver, SHA256_IV, 0, &outer_segs, key_len)
+    }
+}
+
 /// XOR-additive per-party seed shares derived from `T`-of-`N` Shamir shares
 /// via zero-round `GF(2^8)` Lagrange interpolation (zeroized on drop).
 pub struct XorSeedShares {
@@ -441,41 +992,70 @@ pub fn shamir_to_xor_seed_shares(shares: &[&PartyShare]) -> Result<XorSeedShares
 /// FIPS 205 `PRF_msg([SK.prf], opt_rand, M)` evaluated in Boolean MPC over
 /// XOR-shared `SK.prf`, returning the public `n`-byte message randomizer `R`.
 ///
+/// `suite` selects the FIPS 205 instantiation: `SHAKE256([SK.prf] ‖
+/// opt_rand ‖ M)` for the SHAKE sets, HMAC-SHA-256 (`Sha2L1`) or
+/// HMAC-SHA-512 (`Sha2L35`) over `opt_rand ‖ M` keyed by `[SK.prf]` for the
+/// SHA2 sets.
+///
 /// No party ever observes `SK.prf`.
 ///
 /// # Errors
 ///
-/// Propagates errors from the Boolean-MPC sponge.
+/// Propagates errors from the Boolean-MPC layer, or
+/// [`Error::MalformedShare`] on a `SK.prf` share length mismatch.
 pub fn mpc_prf_msg(
+    suite: HashSuite,
     sk_prf_shares: &[Vec<u8>],
     opt_rand: &[u8],
     msg: &[u8],
     beaver: &mut StreamingBeaverSource,
 ) -> Result<Vec<u8>> {
     let n = opt_rand.len();
-    let mut suffix = Vec::with_capacity(n + msg.len());
-    suffix.extend_from_slice(opt_rand);
-    suffix.extend_from_slice(msg);
-    let r_shares = mpc_shake256_segments(&[], sk_prf_shares, &suffix, n, beaver)?;
+    if sk_prf_shares.iter().any(|s| s.len() != n) {
+        return Err(Error::MalformedShare("SK.prf share length mismatch"));
+    }
+    let r_shares = match suite {
+        HashSuite::Shake => {
+            let mut suffix = Vec::with_capacity(n + msg.len());
+            suffix.extend_from_slice(opt_rand);
+            suffix.extend_from_slice(msg);
+            mpc_shake256_segments(&[], sk_prf_shares, &suffix, n, beaver)?
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+            mpc_sha2_hmac(suite, sk_prf_shares, &[opt_rand, msg], beaver)?
+        }
+    };
     Ok(xor_open(&r_shares))
 }
 
 /// FIPS 205 `PRF(PK.seed, [SK.seed], ADRS)` evaluated in Boolean MPC over
 /// XOR-shared `SK.seed`, returning secret-shared `[sk_val]` (`n` bytes per party).
 ///
+/// `suite` selects `SHAKE256(PK.seed ‖ ADRS ‖ [SK.seed])` (SHAKE sets) or
+/// the FIPS 205 SHA2 `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ [SK.seed]))`
+/// (SHA2 sets).
+///
 /// # Errors
 ///
-/// Propagates errors from the Boolean-MPC sponge.
+/// Propagates errors from the Boolean-MPC layer.
 pub fn mpc_prf_sk(
+    suite: HashSuite,
     pk_seed: &[u8],
     adrs: &[u8; 32],
     sk_seed_shares: &[Vec<u8>],
     beaver: &mut StreamingBeaverSource,
 ) -> Result<Vec<Vec<u8>>> {
-    let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
-    prefix.extend_from_slice(pk_seed);
-    prefix.extend_from_slice(adrs);
-    mpc_shake256_segments(&prefix, sk_seed_shares, &[], pk_seed.len(), beaver)
+    match suite {
+        HashSuite::Shake => {
+            let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+            prefix.extend_from_slice(pk_seed);
+            prefix.extend_from_slice(adrs);
+            mpc_shake256_segments(&prefix, sk_seed_shares, &[], pk_seed.len(), beaver)
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+            mpc_sha2_prefixed(pk_seed, adrs, sk_seed_shares, beaver)
+        }
+    }
 }
 
 /// Evaluate `steps` consecutive applications of FIPS 205 `F(PK.seed, ADRS, [val])`
@@ -485,11 +1065,13 @@ pub fn mpc_prf_sk(
 /// For `steps == 0`, opens the input directly (used only when WOTS+ digit `m_i == 0`
 /// where FIPS 205 signatures publish `sk_i` verbatim). For `steps >= 1` (FORS
 /// sibling leaves and WOTS+ chains), the underlying `sk` is NEVER opened.
+/// `suite` selects the FIPS 205 `F` instantiation (SHAKE256 or SHA2).
 ///
 /// # Errors
 ///
-/// Propagates errors from the Boolean-MPC sponge.
+/// Propagates errors from the Boolean-MPC layer.
 pub fn mpc_f_chain_and_open(
+    suite: HashSuite,
     pk_seed: &[u8],
     adrs_template: &[u8; 32],
     start: u32,
@@ -498,12 +1080,19 @@ pub fn mpc_f_chain_and_open(
     beaver: &mut StreamingBeaverSource,
 ) -> Result<Vec<u8>> {
     let mut adrs = *adrs_template;
-    let mut prefix = vec![0u8; pk_seed.len() + 32];
-    prefix[..pk_seed.len()].copy_from_slice(pk_seed);
     for j in start..(start + steps) {
         adrs[28..32].copy_from_slice(&j.to_be_bytes());
-        prefix[pk_seed.len()..].copy_from_slice(&adrs);
-        let next = mpc_shake256_segments(&prefix, &val_shares, &[], pk_seed.len(), beaver)?;
+        let next = match suite {
+            HashSuite::Shake => {
+                let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+                prefix.extend_from_slice(pk_seed);
+                prefix.extend_from_slice(&adrs);
+                mpc_shake256_segments(&prefix, &val_shares, &[], pk_seed.len(), beaver)?
+            }
+            HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+                mpc_sha2_prefixed(pk_seed, &adrs, &val_shares, beaver)?
+            }
+        };
         for s in &mut val_shares {
             s.zeroize();
         }
@@ -521,8 +1110,9 @@ pub fn mpc_f_chain_and_open(
 ///
 /// # Errors
 ///
-/// Propagates errors from the Boolean-MPC sponge.
+/// Propagates errors from the Boolean-MPC layer.
 pub fn mpc_fors_leaf_and_open(
+    suite: HashSuite,
     pk_seed: &[u8],
     idx_tree: u64,
     idx_leaf: u32,
@@ -531,12 +1121,19 @@ pub fn mpc_fors_leaf_and_open(
     beaver: &mut StreamingBeaverSource,
 ) -> Result<Vec<u8>> {
     let prf_adrs = adrs_fors_prf(idx_tree, idx_leaf, tree_index);
-    let mut sk_shares = mpc_prf_sk(pk_seed, &prf_adrs, sk_seed_shares, beaver)?;
+    let mut sk_shares = mpc_prf_sk(suite, pk_seed, &prf_adrs, sk_seed_shares, beaver)?;
     let leaf_adrs = adrs_fors_tree(idx_tree, idx_leaf, 0, tree_index);
-    let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
-    prefix.extend_from_slice(pk_seed);
-    prefix.extend_from_slice(&leaf_adrs);
-    let leaf_shares = mpc_shake256_segments(&prefix, &sk_shares, &[], pk_seed.len(), beaver)?;
+    let leaf_shares = match suite {
+        HashSuite::Shake => {
+            let mut prefix = Vec::with_capacity(pk_seed.len() + 32);
+            prefix.extend_from_slice(pk_seed);
+            prefix.extend_from_slice(&leaf_adrs);
+            mpc_shake256_segments(&prefix, &sk_shares, &[], pk_seed.len(), beaver)?
+        }
+        HashSuite::Sha2L1 | HashSuite::Sha2L35 => {
+            mpc_sha2_prefixed(pk_seed, &leaf_adrs, &sk_shares, beaver)?
+        }
+    };
     for s in &mut sk_shares {
         s.zeroize();
     }
@@ -544,11 +1141,13 @@ pub fn mpc_fors_leaf_and_open(
 }
 
 // ---------------------------------------------------------------------------
-// FIPS 205 SHAKE parameters, ADRS builders, and public tree helpers
+// FIPS 205 parameters, ADRS builders, and public tree helpers
 // ---------------------------------------------------------------------------
 
+/// FIPS 205 dimensions and hash suite of a parameter set. Both hash families
+/// share the dimensions of the same security level and signature variant.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct ShakeDims {
+pub(crate) struct SlhDims {
     pub(crate) n: usize,
     pub(crate) h: usize,
     pub(crate) d: usize,
@@ -558,12 +1157,14 @@ pub(crate) struct ShakeDims {
     pub(crate) m: usize,
     pub(crate) md: usize,
     pub(crate) wots_len: usize,
+    pub(crate) suite: HashSuite,
 }
 
-impl ShakeDims {
+impl SlhDims {
     pub(crate) fn of(set: ParameterSet) -> Result<Self> {
+        let suite = set.hash_suite();
         let dims = match set {
-            ParameterSet::Shake128s => Self {
+            ParameterSet::Shake128s | ParameterSet::Sha2_128s => Self {
                 n: 16,
                 h: 63,
                 d: 7,
@@ -573,8 +1174,9 @@ impl ShakeDims {
                 m: 30,
                 md: (12 * 14usize).div_ceil(8),
                 wots_len: 35,
+                suite,
             },
-            ParameterSet::Shake128f => Self {
+            ParameterSet::Shake128f | ParameterSet::Sha2_128f => Self {
                 n: 16,
                 h: 66,
                 d: 22,
@@ -584,8 +1186,9 @@ impl ShakeDims {
                 m: 34,
                 md: 25,
                 wots_len: 35,
+                suite,
             },
-            ParameterSet::Shake192s => Self {
+            ParameterSet::Shake192s | ParameterSet::Sha2_192s => Self {
                 n: 24,
                 h: 63,
                 d: 7,
@@ -595,8 +1198,9 @@ impl ShakeDims {
                 m: 39,
                 md: (14 * 17usize).div_ceil(8),
                 wots_len: 51,
+                suite,
             },
-            ParameterSet::Shake192f => Self {
+            ParameterSet::Shake192f | ParameterSet::Sha2_192f => Self {
                 n: 24,
                 h: 66,
                 d: 22,
@@ -606,8 +1210,9 @@ impl ShakeDims {
                 m: 42,
                 md: 33,
                 wots_len: 51,
+                suite,
             },
-            ParameterSet::Shake256s => Self {
+            ParameterSet::Shake256s | ParameterSet::Sha2_256s => Self {
                 n: 32,
                 h: 64,
                 d: 8,
@@ -617,8 +1222,9 @@ impl ShakeDims {
                 m: 47,
                 md: (14 * 22usize).div_ceil(8),
                 wots_len: 67,
+                suite,
             },
-            ParameterSet::Shake256f => Self {
+            ParameterSet::Shake256f | ParameterSet::Sha2_256f => Self {
                 n: 32,
                 h: 68,
                 d: 17,
@@ -628,12 +1234,8 @@ impl ShakeDims {
                 m: 49,
                 md: (35 * 9usize).div_ceil(8),
                 wots_len: 67,
+                suite,
             },
-            _ => {
-                return Err(Error::RosterConfig(
-                    "mpc_prf supports the six SLH-DSA-SHAKE-* parameter sets",
-                ));
-            }
         };
         Ok(dims)
     }
@@ -723,7 +1325,7 @@ pub(crate) fn shake256_pub(parts: &[&[u8]], out_len: usize) -> Vec<u8> {
 }
 
 /// Decode `(idx_tree, idx_leaf)` from the `m`-byte `H_msg` digest for `dims`.
-pub(crate) fn h_msg_indices(dims: ShakeDims, digest: &[u8]) -> (u64, u32) {
+pub(crate) fn h_msg_indices(dims: SlhDims, digest: &[u8]) -> (u64, u32) {
     let idx_tree_size = (dims.h - dims.h_prime).div_ceil(8);
     let idx_leaf_size = dims.h_prime.div_ceil(8);
     let mut tree_buf = [0u8; 8];
@@ -771,6 +1373,7 @@ pub(crate) fn wots_digits(msg: &[u8]) -> Vec<u32> {
 }
 
 pub(crate) fn pub_f_chain(
+    suite: HashSuite,
     pk_seed: &[u8],
     adrs_template: &[u8; 32],
     start: u32,
@@ -781,13 +1384,13 @@ pub(crate) fn pub_f_chain(
     let mut cur = x.to_vec();
     for j in start..(start + steps) {
         adrs[28..32].copy_from_slice(&j.to_be_bytes());
-        cur = shake256_pub(&[pk_seed, &adrs, &cur], pk_seed.len());
+        cur = pub_f(suite, pk_seed, &adrs, &cur);
     }
     cur
 }
 
 pub(crate) struct MpcTreeCtx<'a> {
-    pub(crate) dims: ShakeDims,
+    pub(crate) dims: SlhDims,
     pub(crate) pk_seed: &'a [u8],
     pub(crate) sk_seed_shares: &'a [Vec<u8>],
 }
@@ -820,18 +1423,19 @@ pub(crate) fn mpc_fors_tree(
         if local == selected_local {
             // Selected FORS secret leaf is part of the public signature; hash F publicly.
             let prf_adrs = adrs_fors_prf(idx_tree, idx_leaf, global_idx);
-            let mut sk_sh = mpc_prf_sk(pk_seed, &prf_adrs, ctx.sk_seed_shares, beaver)?;
+            let mut sk_sh = mpc_prf_sk(dims.suite, pk_seed, &prf_adrs, ctx.sk_seed_shares, beaver)?;
             let sk = xor_open(&sk_sh);
             for s in &mut sk_sh {
                 s.zeroize();
             }
             let leaf_adrs = adrs_fors_tree(idx_tree, idx_leaf, 0, global_idx);
-            let leaf_hash = shake256_pub(&[pk_seed, &leaf_adrs, &sk], dims.n);
+            let leaf_hash = pub_f(dims.suite, pk_seed, &leaf_adrs, &sk);
             selected_sk = sk;
             level.push(leaf_hash);
         } else {
             // Sibling leaf: evaluate F([sk]) inside Boolean MPC — sibling `sk` is NEVER opened.
             let leaf_hash = mpc_fors_leaf_and_open(
+                dims.suite,
                 pk_seed,
                 idx_tree,
                 idx_leaf,
@@ -852,7 +1456,7 @@ pub(crate) fn mpc_fors_tree(
         for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let global_node = (tree_idx << (dims.a - height - 1)) + pair_idx as u32;
             let adrs = adrs_fors_tree(idx_tree, idx_leaf, h_u32, global_node);
-            next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
+            next.push(pub_h(dims.suite, pk_seed, &adrs, &[&pair[0], &pair[1]]));
         }
         level = next;
         cur_local >>= 1;
@@ -887,12 +1491,13 @@ pub(crate) fn mpc_xmss_layer(
         if leaf == idx_leaf {
             for (c, &d) in digits.iter().enumerate() {
                 let prf_adrs = adrs_wots_prf(layer, idx_tree, leaf, c as u32);
-                let sk_sh = mpc_prf_sk(pk_seed, &prf_adrs, ctx.sk_seed_shares, beaver)?;
+                let sk_sh = mpc_prf_sk(dims.suite, pk_seed, &prf_adrs, ctx.sk_seed_shares, beaver)?;
                 let hash_adrs = adrs_wots_hash(layer, idx_tree, leaf, c as u32, 0);
                 // Open ONLY the public WOTS+ signature element F^d(sk).
-                let sig_elem = mpc_f_chain_and_open(pk_seed, &hash_adrs, 0, d, sk_sh, beaver)?;
+                let sig_elem =
+                    mpc_f_chain_and_open(dims.suite, pk_seed, &hash_adrs, 0, d, sk_sh, beaver)?;
                 // Finish remaining (15 - d) steps publicly to obtain the WOTS+ public key element.
-                let pk_elem = pub_f_chain(pk_seed, &hash_adrs, d, 15 - d, &sig_elem);
+                let pk_elem = pub_f_chain(dims.suite, pk_seed, &hash_adrs, d, 15 - d, &sig_elem);
                 wots_sig.extend_from_slice(&sig_elem);
                 pk_inputs.extend_from_slice(&pk_elem);
             }
@@ -900,14 +1505,15 @@ pub(crate) fn mpc_xmss_layer(
             // Sibling WOTS+ leaf: iterate all 15 F steps inside Boolean MPC — zero sk leaked.
             for c in 0..dims.wots_len {
                 let prf_adrs = adrs_wots_prf(layer, idx_tree, leaf, c as u32);
-                let sk_sh = mpc_prf_sk(pk_seed, &prf_adrs, ctx.sk_seed_shares, beaver)?;
+                let sk_sh = mpc_prf_sk(dims.suite, pk_seed, &prf_adrs, ctx.sk_seed_shares, beaver)?;
                 let hash_adrs = adrs_wots_hash(layer, idx_tree, leaf, c as u32, 0);
-                let pk_elem = mpc_f_chain_and_open(pk_seed, &hash_adrs, 0, 15, sk_sh, beaver)?;
+                let pk_elem =
+                    mpc_f_chain_and_open(dims.suite, pk_seed, &hash_adrs, 0, 15, sk_sh, beaver)?;
                 pk_inputs.extend_from_slice(&pk_elem);
             }
         }
         let pk_adrs = adrs_wots_pk(layer, idx_tree, leaf);
-        level.push(shake256_pub(&[pk_seed, &pk_adrs, &pk_inputs], dims.n));
+        level.push(pub_h(dims.suite, pk_seed, &pk_adrs, &[&pk_inputs]));
     }
 
     let mut sig_out = wots_sig;
@@ -918,13 +1524,36 @@ pub(crate) fn mpc_xmss_layer(
         let h_u32 = (height + 1) as u32;
         for (pair_idx, pair) in level.as_chunks::<2>().0.iter().enumerate() {
             let adrs = adrs_hash_tree(layer, idx_tree, h_u32, pair_idx as u32);
-            next.push(shake256_pub(&[pk_seed, &adrs, &pair[0], &pair[1]], dims.n));
+            next.push(pub_h(dims.suite, pk_seed, &adrs, &[&pair[0], &pair[1]]));
         }
         level = next;
         cur >>= 1;
     }
 
     Ok((sig_out, level.pop().expect("XMSS root")))
+}
+
+/// Hash-family selector for the signing entry points: the `*_shake*`
+/// functions accept only the six `SLH-DSA-SHAKE-*` sets, the `*_sha2*`
+/// functions only the six `SLH-DSA-SHA2-*` sets.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FamilyFilter {
+    Shake,
+    Sha2,
+    Any,
+}
+
+pub(crate) fn check_family(dims: &SlhDims, want: FamilyFilter) -> Result<()> {
+    match (dims.suite.is_sha2(), want) {
+        (_, FamilyFilter::Any) | (false, FamilyFilter::Shake) | (true, FamilyFilter::Sha2) => {
+            Ok(())
+        }
+        _ => Err(Error::RosterConfig(match want {
+            FamilyFilter::Shake => "mpc_sign_shake supports the six SLH-DSA-SHAKE-* parameter sets",
+            FamilyFilter::Sha2 => "mpc_sign_sha2 supports the six SLH-DSA-SHA2-* parameter sets",
+            FamilyFilter::Any => "unsupported parameter set",
+        })),
+    }
 }
 
 /// Computation-grade internal FIPS 205 `slh_sign_internal` over `T`-of-`N`
@@ -943,7 +1572,44 @@ pub fn mpc_sign_shake_internal(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    Ok(mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SemiHonest)?.0)
+    Ok(mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::SemiHonest,
+        FamilyFilter::Shake,
+    )?
+    .0)
+}
+
+/// Computation-grade internal FIPS 205 `slh_sign_internal` over `T`-of-`N`
+/// Shamir shares for any of the six `SLH-DSA-SHA2-*` parameter sets (#740).
+///
+/// The SHA-256 / SHA-512 hash circuits run in Boolean MPC on the shared
+/// `confium_tc::boolean_mpc::sha2` lane layer: `PRF_msg` (HMAC-SHA-256 /
+/// HMAC-SHA-512), `PRF` and every `F` chain step execute over XOR-shared
+/// `(SK.seed, SK.prf)` without reconstructing either seed or opening sibling
+/// secret leaves; the public `H_msg` (MGF1), `H` and `T_l` hashes run in the
+/// clear on the opened inputs. When `opt_rand` is `None`, uses deterministic
+/// `opt_rand = PK.seed` (matching `slh-dsa` bit-for-bit).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`], [`Error::BelowThreshold`],
+/// [`Error::ShareListMismatch`], or [`Error::Randomness`].
+pub fn mpc_sign_sha2_internal(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    Ok(mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::SemiHonest,
+        FamilyFilter::Sha2,
+    )?
+    .0)
 }
 
 /// Engine for the top (last) XMSS hypertree layer of a signing run.
@@ -977,13 +1643,47 @@ fn mpc_sign_shake_internal_top_spdz(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    Ok(mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::InProcessSpdz)?.0)
+    Ok(mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::InProcessSpdz,
+        FamilyFilter::Shake,
+    )?
+    .0)
+}
+
+/// Same as [`mpc_sign_sha2_internal`], but the top XMSS tree runs on the
+/// in-process SPDZ-authenticated SHA-2 circuit layer (#740).
+///
+/// # Errors
+///
+/// Same as [`mpc_sign_sha2_internal`], plus
+/// [`Error::MacCheckFailed`] if active tampering is detected in the
+/// authenticated top layer.
+fn mpc_sign_sha2_internal_top_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    Ok(mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::InProcessSpdz,
+        FamilyFilter::Sha2,
+    )?
+    .0)
 }
 
 /// Same as [`mpc_sign_shake_internal_top_spdz`], but the top XMSS tree runs
 /// permutation-by-permutation as `SPDZ-KECCAK-MPC` sessions over the
 /// framework round engine ([`crate::xmss_session`]). Returns the signature
 /// and the authenticated triples consumed by the session-evaluated layer.
+///
+/// The `SPDZ-KECCAK-MPC` session scheme is Keccak-round specific, so this
+/// entry point covers the six `SLH-DSA-SHAKE-*` sets only (the SHA2 sets
+/// use [`mpc_sign_sha2_internal_top_spdz`]).
 ///
 /// # Errors
 ///
@@ -995,7 +1695,13 @@ pub(crate) fn mpc_sign_shake_internal_top_session_spdz(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<(Vec<u8>, usize)> {
-    mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SessionSpdz)
+    mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::SessionSpdz,
+        FamilyFilter::Shake,
+    )
 }
 
 /// Same as [`mpc_sign_shake_internal_top_session_spdz`], but the top XMSS
@@ -1006,18 +1712,26 @@ pub(crate) fn mpc_sign_shake_internal_top_session_spdz_ot_two_party(
     msg: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<(Vec<u8>, usize)> {
-    mpc_sign_shake_internal_impl(shares, msg, opt_rand, TopLayerEngine::SessionSpdzOtTwoParty)
+    mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::SessionSpdzOtTwoParty,
+        FamilyFilter::Shake,
+    )
 }
 
-fn mpc_sign_shake_internal_impl(
+fn mpc_sign_internal_impl(
     shares: &[&PartyShare],
     msg: &[u8],
     opt_rand: Option<&[u8]>,
     top_layer: TopLayerEngine,
+    family: FamilyFilter,
 ) -> Result<(Vec<u8>, usize)> {
     let xor_shares = shamir_to_xor_seed_shares(shares)?;
     let params = xor_shares.params;
-    let dims = ShakeDims::of(params)?;
+    let dims = SlhDims::of(params)?;
+    check_family(&dims, family)?;
     let pk_seed = &xor_shares.verification_key[..dims.n];
     let pk_root = &xor_shares.verification_key[dims.n..2 * dims.n];
     let opt = opt_rand.unwrap_or(pk_seed);
@@ -1028,10 +1742,10 @@ fn mpc_sign_shake_internal_impl(
     let mut beaver = StreamingBeaverSource::new(xor_shares.sk_seed.len())?;
 
     // Step 1: R = PRF_msg([SK.prf], opt_rand, msg) in Boolean MPC.
-    let randomizer = mpc_prf_msg(&xor_shares.sk_prf, opt, msg, &mut beaver)?;
+    let randomizer = mpc_prf_msg(dims.suite, &xor_shares.sk_prf, opt, msg, &mut beaver)?;
 
     // Step 2: Public digest H_msg(R, PK.seed, PK.root, msg) -> (md, idx_tree, idx_leaf).
-    let digest = shake256_pub(&[&randomizer, pk_seed, pk_root, msg], dims.m);
+    let digest = pub_h_msg(dims.suite, &randomizer, pk_seed, pk_root, msg, dims.m);
     let md = &digest[..dims.md];
     let (mut idx_tree, mut idx_leaf) = h_msg_indices(dims, &digest);
 
@@ -1063,7 +1777,7 @@ fn mpc_sign_shake_internal_impl(
         fors_roots.extend_from_slice(&res.root);
     }
     let fors_pk_adrs = adrs_fors_roots(idx_tree, idx_leaf);
-    let mut cur_msg = shake256_pub(&[pk_seed, &fors_pk_adrs, &fors_roots], dims.n);
+    let mut cur_msg = pub_h(dims.suite, pk_seed, &fors_pk_adrs, &[&fors_roots]);
 
     // Step 4: Hypertree signing (layers 0..d) in Boolean MPC.
     let leaf_mask = (1u64 << dims.h_prime) - 1;
@@ -1084,6 +1798,7 @@ fn mpc_sign_shake_internal_impl(
                         xor_shares.sk_seed.len(),
                         0,
                     )?;
+                    let mut ws = confium_tc::boolean_mpc::sha2::Sha2Workspace::new();
                     crate::mpc_spdz_prf::spdz_xmss_layer_with_ctx(
                         &tree_ctx,
                         layer as u32,
@@ -1091,6 +1806,7 @@ fn mpc_sign_shake_internal_impl(
                         idx_leaf,
                         &cur_msg,
                         &mut spdz_ctx,
+                        &mut ws,
                     )?
                 }
                 TopLayerEngine::SessionSpdz | TopLayerEngine::SessionSpdzOtTwoParty => {
@@ -1131,6 +1847,18 @@ fn mpc_sign_shake_internal_impl(
     Ok((sig, session_triples))
 }
 
+/// FIPS 205 §10.2 external-signature framing: `[0x00, ctx.len(), ctx, msg]`.
+pub(crate) fn frame_fips205(ctx: &[u8], msg: &[u8]) -> Result<Vec<u8>> {
+    let ctx_len = u8::try_from(ctx.len())
+        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
+    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
+    framed.push(0x00);
+    framed.push(ctx_len);
+    framed.extend_from_slice(ctx);
+    framed.extend_from_slice(msg);
+    Ok(framed)
+}
+
 /// Computation-grade pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` over
 /// `T`-of-`N` Shamir shares for any `SLH-DSA-SHAKE-*` parameter set.
 ///
@@ -1149,14 +1877,27 @@ pub fn mpc_sign_shake(
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    let ctx_len = u8::try_from(ctx.len())
-        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
-    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
-    framed.push(0x00);
-    framed.push(ctx_len);
-    framed.extend_from_slice(ctx);
-    framed.extend_from_slice(msg);
-    mpc_sign_shake_internal(shares, &framed, opt_rand)
+    mpc_sign_shake_internal(shares, &frame_fips205(ctx, msg)?, opt_rand)
+}
+
+/// Computation-grade pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` over
+/// `T`-of-`N` Shamir shares for any `SLH-DSA-SHA2-*` parameter set (#740).
+///
+/// Prepends `[0x00, ctx.len(), ctx]` per FIPS 205 §10.2 and delegates to
+/// [`mpc_sign_sha2_internal`]. Emits byte-standard signatures verified by
+/// the unmodified `slh-dsa` verifier.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or propagates errors
+/// from [`mpc_sign_sha2_internal`].
+pub fn mpc_sign_sha2(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    mpc_sign_sha2_internal(shares, &frame_fips205(ctx, msg)?, opt_rand)
 }
 
 /// Full computation-grade SLH-DSA-SHAKE-* signing with the top XMSS tree
@@ -1180,14 +1921,31 @@ pub fn mpc_sign_shake_top_layer_spdz(
     ctx: &[u8],
     opt_rand: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
-    let ctx_len = u8::try_from(ctx.len())
-        .map_err(|_| Error::RosterConfig("FIPS 205 context must be <= 255 bytes"))?;
-    let mut framed = Vec::with_capacity(2 + ctx.len() + msg.len());
-    framed.push(0x00);
-    framed.push(ctx_len);
-    framed.extend_from_slice(ctx);
-    framed.extend_from_slice(msg);
-    mpc_sign_shake_internal_top_spdz(shares, &framed, opt_rand)
+    mpc_sign_shake_internal_top_spdz(shares, &frame_fips205(ctx, msg)?, opt_rand)
+}
+
+/// Full computation-grade SLH-DSA-SHA2-* signing with the top XMSS tree
+/// evaluated under SPDZ-authenticated Boolean MPC (#740).
+///
+/// The lower hypertree layers and FORS run on the semi-honest in-process
+/// simulator; the last (top) XMSS layer whose root is `PK.root` runs on the
+/// SPDZ/TinyOT `GF(2^64)` authenticated SHA-2 circuit layer with a batch MAC
+/// check per SHA-2 compression and aborts with [`Error::MacCheckFailed`] on
+/// active tampering. The signature is byte-identical to deterministic
+/// FIPS 205 signing and verifies with the unmodified `slh-dsa` verifier.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255`, propagates
+/// [`mpc_sign_sha2_internal`] errors, plus [`Error::MacCheckFailed`] on
+/// detected active corruption.
+pub fn mpc_sign_sha2_top_layer_spdz(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<Vec<u8>> {
+    mpc_sign_sha2_internal_top_spdz(shares, &frame_fips205(ctx, msg)?, opt_rand)
 }
 
 #[cfg(test)]
@@ -1198,15 +1956,8 @@ mod tests {
     use crate::sig;
 
     #[test]
-    fn mpc_prf_msg_and_prf_sk_match_plaintext_all_six_shake_sets() {
-        for params in [
-            ParameterSet::Shake128s,
-            ParameterSet::Shake128f,
-            ParameterSet::Shake192s,
-            ParameterSet::Shake192f,
-            ParameterSet::Shake256s,
-            ParameterSet::Shake256f,
-        ] {
+    fn mpc_prf_msg_and_prf_sk_match_plaintext_all_twelve_sets() {
+        for params in ParameterSet::ALL {
             let kp = sig::keygen(params).expect("keygen");
             let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
             let parsed: Vec<PartyShare> = dealt
@@ -1216,6 +1967,7 @@ mod tests {
                 .collect();
             let subset = [&parsed[0], &parsed[2]];
             let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+            let suite = params.hash_suite();
 
             let n = params.n();
             let sk_seed = &kp.seed[..n];
@@ -1224,18 +1976,156 @@ mod tests {
             let msg = b"prawns-aker mpc prf vector";
 
             let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
-            let got_r = mpc_prf_msg(&xor.sk_prf, pk_seed, msg, &mut beaver).expect("mpc_prf_msg");
-            let want_r = shake256_pub(&[sk_prf, pk_seed, msg], n);
+            let got_r =
+                mpc_prf_msg(suite, &xor.sk_prf, pk_seed, msg, &mut beaver).expect("mpc_prf_msg");
+            let want_r = pub_prf_msg(suite, sk_prf, pk_seed, msg);
             assert_eq!(got_r, want_r, "{params:?} PRF_msg mismatch");
 
             let adrs = adrs_wots_prf(3, 42, 7, 11);
-            let got_sk_sh = mpc_prf_sk(pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("prf_sk");
+            let got_sk_sh =
+                mpc_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("prf_sk");
             let hash_adrs = adrs_wots_hash(3, 42, 7, 11, 0);
-            let got_chain = mpc_f_chain_and_open(pk_seed, &hash_adrs, 0, 5, got_sk_sh, &mut beaver)
-                .expect("f_chain");
-            let plain_sk = shake256_pub(&[pk_seed, &adrs, sk_seed], n);
-            let want_chain = pub_f_chain(pk_seed, &hash_adrs, 0, 5, &plain_sk);
+            let got_chain =
+                mpc_f_chain_and_open(suite, pk_seed, &hash_adrs, 0, 5, got_sk_sh, &mut beaver)
+                    .expect("f_chain");
+            let plain_sk = pub_f(suite, pk_seed, &adrs, sk_seed);
+            let want_chain = pub_f_chain(suite, pk_seed, &hash_adrs, 0, 5, &plain_sk);
             assert_eq!(got_chain, want_chain, "{params:?} MPC WOTS+ chain mismatch");
+        }
+    }
+
+    /// The clear-text FIPS 205 SHA2 hash primitives match an independent
+    /// reference built directly from the `sha2` / `hmac` crates for every
+    /// SHA2 parameter set (§11.2.1): compressed ADRS, `PK.seed` prefix
+    /// padding, `H_msg` MGF1 and HMAC-based `PRF_msg`.
+    #[test]
+    fn fips205_sha2_public_hash_primitives_match_reference() {
+        use hmac::{Hmac, KeyInit as _, Mac};
+
+        let mgf1 = |seed: &[u8], out_len: usize, sha512: bool| -> Vec<u8> {
+            let mut out = Vec::new();
+            let mut counter = 0u32;
+            while out.len() < out_len {
+                let block: Vec<u8> = if sha512 {
+                    let mut h = Sha512::new();
+                    Digest::update(&mut h, seed);
+                    Digest::update(&mut h, counter.to_be_bytes());
+                    h.finalize().to_vec()
+                } else {
+                    let mut h = Sha256::new();
+                    Digest::update(&mut h, seed);
+                    Digest::update(&mut h, counter.to_be_bytes());
+                    h.finalize().to_vec()
+                };
+                out.extend_from_slice(&block);
+                counter += 1;
+            }
+            out.truncate(out_len);
+            out
+        };
+        let sha = |parts: &[&[u8]], sha512: bool| -> Vec<u8> {
+            if sha512 {
+                let mut h = Sha512::new();
+                for p in parts {
+                    Digest::update(&mut h, p);
+                }
+                h.finalize().to_vec()
+            } else {
+                let mut h = Sha256::new();
+                for p in parts {
+                    Digest::update(&mut h, p);
+                }
+                h.finalize().to_vec()
+            }
+        };
+        let adrs_c = |a: &[u8; 32]| -> Vec<u8> {
+            let mut c = Vec::with_capacity(22);
+            c.push(a[3]);
+            c.extend_from_slice(&a[8..16]);
+            c.push(a[19]);
+            c.extend_from_slice(&a[20..32]);
+            c
+        };
+
+        for params in [
+            ParameterSet::Sha2_128s,
+            ParameterSet::Sha2_128f,
+            ParameterSet::Sha2_192s,
+            ParameterSet::Sha2_192f,
+            ParameterSet::Sha2_256s,
+            ParameterSet::Sha2_256f,
+        ] {
+            let suite = params.hash_suite();
+            let n = params.n();
+            let m = match params {
+                ParameterSet::Sha2_128s => 30,
+                ParameterSet::Sha2_128f => 34,
+                ParameterSet::Sha2_192s => 39,
+                ParameterSet::Sha2_192f => 42,
+                ParameterSet::Sha2_256s => 47,
+                ParameterSet::Sha2_256f => 49,
+                _ => unreachable!(),
+            };
+            let l1 = suite == HashSuite::Sha2L1;
+            let pk_seed: Vec<u8> = (0..n)
+                .map(|i| (i as u8).wrapping_mul(7).wrapping_add(1))
+                .collect();
+            let pk_root: Vec<u8> = (0..n)
+                .map(|i| (i as u8).wrapping_mul(11).wrapping_add(5))
+                .collect();
+            let sk_seed: Vec<u8> = (0..n).map(|i| (i as u8).wrapping_mul(13)).collect();
+            let sk_prf: Vec<u8> = (0..n).map(|i| (i as u8).wrapping_mul(17)).collect();
+            let msg = b"fips205 sha2 reference vector";
+            let adrs = adrs_wots_prf(2, 7, 3, 11);
+            let ac = adrs_c(&adrs);
+
+            // F / PRF: Trunc_n(SHA-256(PK.seed || 0^(64-n) || ADRS^c || M)).
+            let mut pre = pk_seed.clone();
+            pre.resize(64, 0);
+            let want_f = sha(&[&pre, &ac, &sk_seed], false);
+            assert_eq!(
+                pub_f(suite, &pk_seed, &adrs, &sk_seed),
+                want_f[..n].to_vec(),
+                "{params:?} F"
+            );
+            // H: SHA-256 (L1) or SHA-512 (L3/L5) with the PK.seed block padding.
+            let block = if l1 { 64 } else { 128 };
+            let mut pre_h = pk_seed.clone();
+            pre_h.resize(block, 0);
+            let want_h = sha(&[&pre_h, &ac, &sk_seed, &pk_root], !l1);
+            assert_eq!(
+                pub_h(suite, &pk_seed, &adrs, &[&sk_seed, &pk_root]),
+                want_h[..n].to_vec(),
+                "{params:?} H"
+            );
+            // H_msg: MGF1-SHA-256/512(R || PK.seed || Hash(R || PK.seed || PK.root || M)).
+            let r: Vec<u8> = (0..n).map(|i| (i as u8).wrapping_mul(3)).collect();
+            let digest = sha(&[&r, &pk_seed, &pk_root, msg], !l1);
+            let mut seed = r.clone();
+            seed.extend_from_slice(&pk_seed);
+            seed.extend_from_slice(&digest);
+            assert_eq!(
+                pub_h_msg(suite, &r, &pk_seed, &pk_root, msg, m),
+                mgf1(&seed, m, !l1),
+                "{params:?} H_msg"
+            );
+            // PRF_msg: HMAC-SHA-256 (L1) / HMAC-SHA-512 (L3/L5) truncated to n.
+            let want_r = if l1 {
+                let mut mac = Hmac::<Sha256>::new_from_slice(&sk_prf).expect("hmac");
+                Mac::update(&mut mac, &r);
+                Mac::update(&mut mac, msg);
+                mac.finalize().into_bytes()[..n].to_vec()
+            } else {
+                let mut mac = Hmac::<Sha512>::new_from_slice(&sk_prf).expect("hmac");
+                Mac::update(&mut mac, &r);
+                Mac::update(&mut mac, msg);
+                mac.finalize().into_bytes()[..n].to_vec()
+            };
+            assert_eq!(
+                pub_prf_msg(suite, &sk_prf, &r, msg),
+                want_r,
+                "{params:?} PRF_msg"
+            );
         }
     }
 
@@ -1265,5 +2155,113 @@ mod tests {
             mpc_sig, plain_sig,
             "MPC-PRF SLH-DSA signature must be bit-for-bit identical to FIPS 205 deterministic signing"
         );
+    }
+
+    /// Full FIPS 205 SHA2 signature over 2-of-3 Shamir shares in the
+    /// semi-honest Boolean-MPC layer: verifies under the unmodified
+    /// `slh-dsa` verifier and is bit-identical to deterministic
+    /// single-holder signing. Heavy (~92k SHA-256 compressions for 128f):
+    /// run with `cargo test -p confium-tc-slh-dsa --release -- --ignored`.
+    #[test]
+    #[ignore = "heavy: full SHA2 MPC signing (~92k SHA-256 compressions for 128f); run with --release --ignored"]
+    fn full_mpc_sign_sha2_128f_matches_single_holder_bit_for_bit() {
+        let params = ParameterSet::Sha2_128f;
+        let kp = sig::keygen(params).expect("keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
+        let parsed: Vec<PartyShare> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"computation-grade FIPS 205 SLH-DSA-SHA2-128f via Boolean MPC";
+
+        let mpc_sig = mpc_sign_sha2(&subset, msg, &[], None).expect("mpc_sign_sha2");
+        assert_eq!(mpc_sig.len(), params.signature_size());
+        drv::verify(params, &kp.verification_key, msg, &mpc_sig).expect("std FIPS 205 verify");
+        let plain_sig =
+            sig::sign(params, &kp.seed, &kp.verification_key, msg).expect("single-holder sign");
+        assert_eq!(
+            mpc_sig, plain_sig,
+            "MPC-PRF SLH-DSA-SHA2 signature must be bit-for-bit identical to FIPS 205 deterministic signing"
+        );
+    }
+
+    /// Full FIPS 205 SHA2-128s signature (heavy: ~2.1M SHA-256 compressions):
+    /// run with `cargo test -p confium-tc-slh-dsa --release -- --ignored
+    /// full_mpc_sign_sha2_128s`.
+    #[test]
+    #[ignore = "heavy: full SHA2-128s MPC signing (~2.1M SHA-256 compressions); run with --release --ignored"]
+    fn full_mpc_sign_sha2_128s_matches_single_holder_bit_for_bit() {
+        let params = ParameterSet::Sha2_128s;
+        let kp = sig::keygen(params).expect("keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
+        let parsed: Vec<PartyShare> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"computation-grade FIPS 205 SLH-DSA-SHA2-128s via Boolean MPC";
+
+        let mpc_sig = mpc_sign_sha2(&subset, msg, &[], None).expect("mpc_sign_sha2");
+        assert_eq!(mpc_sig.len(), params.signature_size());
+        drv::verify(params, &kp.verification_key, msg, &mpc_sig).expect("std FIPS 205 verify");
+        let plain_sig =
+            sig::sign(params, &kp.seed, &kp.verification_key, msg).expect("single-holder sign");
+        assert_eq!(mpc_sig, plain_sig);
+    }
+
+    /// Full FIPS 205 SHA2-192f signature (SHA-256 + SHA-512 + HMAC-SHA-512;
+    /// heavy: ~165k compressions): run with `cargo test -p confium-tc-slh-dsa
+    /// --release -- --ignored full_mpc_sign_sha2_192f`.
+    #[test]
+    #[ignore = "heavy: full SHA2-192f MPC signing (~165k compressions); run with --release --ignored"]
+    fn full_mpc_sign_sha2_192f_matches_single_holder_bit_for_bit() {
+        let params = ParameterSet::Sha2_192f;
+        let kp = sig::keygen(params).expect("keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
+        let parsed: Vec<PartyShare> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"computation-grade FIPS 205 SLH-DSA-SHA2-192f via Boolean MPC";
+
+        let mpc_sig = mpc_sign_sha2(&subset, msg, &[], None).expect("mpc_sign_sha2");
+        assert_eq!(mpc_sig.len(), params.signature_size());
+        drv::verify(params, &kp.verification_key, msg, &mpc_sig).expect("std FIPS 205 verify");
+        let plain_sig =
+            sig::sign(params, &kp.seed, &kp.verification_key, msg).expect("single-holder sign");
+        assert_eq!(mpc_sig, plain_sig);
+    }
+
+    /// SHA2-256f (n = 32: SHA-256 `PRF`/`F` over the `PK.seed` prefix,
+    /// HMAC-SHA-512 `PRF_msg`): single-holder equivalence of the
+    /// Boolean-MPC primitives over 2-of-3 dealer shares. The full 256f
+    /// signature (~328k compressions) is not run in the default suite.
+    #[test]
+    fn sha2_256f_mpc_prf_primitives_match_single_holder_hashes() {
+        let params = ParameterSet::Sha2_256f;
+        let suite = params.hash_suite();
+        let kp = sig::keygen(params).expect("keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 2, 3).expect("deal");
+        let parsed: Vec<PartyShare> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let n = params.n();
+        let pk_seed = &xor.verification_key[..n];
+        let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+        let adrs = adrs_wots_prf(1, 2, 3, 4);
+        let sk_sh = mpc_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut beaver).expect("prf_sk");
+        let opened = xor_open(&sk_sh);
+        assert_eq!(opened, pub_f(suite, pk_seed, &adrs, &kp.seed[..n]));
+        let r = mpc_prf_msg(suite, &xor.sk_prf, pk_seed, b"m", &mut beaver).expect("prf_msg");
+        assert_eq!(r, pub_prf_msg(suite, &kp.seed[n..], pk_seed, b"m"));
     }
 }

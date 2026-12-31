@@ -475,6 +475,7 @@ fn nist_mpts_threshold_pqc_evaluation_matrix() {
         let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
         let t0 = Instant::now();
         let r = mpc_prf_msg(
+            set.hash_suite(),
             &xor.sk_prf,
             &xor.verification_key[..set.n()],
             b"MPTC SLH-DSA",
@@ -633,6 +634,66 @@ fn nist_mpts_slh_dsa_top_xmss_session_row() {
         trust_grade: "active malicious security (SPDZ GF(2^64) per-permutation sessions, identifiable abort; trusted preprocessing)",
         online_rounds,
         artifact_bytes: out.signature.len(),
+        elapsed_ms,
+    });
+}
+
+/// SLH-DSA-SHA2-128f FIPS 205 SHA2 `PRF_msg` (HMAC-SHA-256) in Boolean MPC
+/// on the shared SHA-256 circuit (#740): the SHA-2 counterpart of the
+/// SHAKE-128f MPC-`PRF_msg` row, the MPTS cost anchor for a SHA2 set. The
+/// keyed message goes through four SHA-256 compressions (ipad block, data
+/// block, opad block, inner-digest block) on the semi-honest XOR lane
+/// layer; the output is checked against a plain HMAC-SHA-256 computed from
+/// the seed.
+#[test]
+#[ignore = "cost measurement row — run with --ignored --nocapture"]
+fn nist_mpts_slh_dsa_sha2_128f_mpc_prf_row() {
+    use sha2::{Digest as _, Sha256};
+
+    let set = SlhSet::Sha2_128f;
+    let kp = slh_drv::keygen(set).expect("slh keygen");
+    let dealt = dealer_share(&kp.seed, &kp.verification_key, set, 2, 3).expect("deal");
+    let parsed: Vec<_> = dealt
+        .shares
+        .iter()
+        .map(|b| parse_share(b).expect("parse"))
+        .collect();
+    let xor = shamir_to_xor_seed_shares(&[&parsed[0], &parsed[2]]).expect("xor");
+    let n = set.n();
+    let pk_seed = &xor.verification_key[..n];
+    let sk_prf = &kp.seed[n..2 * n];
+    let msg = b"MPTC SLH-DSA SHA2";
+    let mut beaver = StreamingBeaverSource::new(2).expect("beaver");
+    let t0 = Instant::now();
+    let r = mpc_prf_msg(set.hash_suite(), &xor.sk_prf, pk_seed, msg, &mut beaver).expect("prf");
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(r.len(), n);
+
+    // Plain HMAC-SHA-256(SK.prf, opt_rand ‖ msg) truncated to n — FIPS 205 §11.2.1.
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..n {
+        ipad[i] ^= sk_prf[i];
+        opad[i] ^= sk_prf[i];
+    }
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(pk_seed);
+    inner.update(msg);
+    let inner = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner);
+    let mut want = outer.finalize().to_vec();
+    want.truncate(n);
+    assert_eq!(r, want, "MPC SHA2 PRF_msg must equal HMAC-SHA-256");
+
+    print_row(&EvalRow {
+        scheme: "SLH-DSA-SHA2-128f MPC-PRF_msg (2-of-3)",
+        standard: "FIPS 205",
+        trust_grade: "computation (SHA-256 Boolean-MPC circuit; semi-honest XOR lane layer)",
+        online_rounds: 4,
+        artifact_bytes: r.len(),
         elapsed_ms,
     });
 }

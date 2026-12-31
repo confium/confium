@@ -20,15 +20,15 @@ single-holder signing cost plus one self-verification (FIPS 205 signing
 is inherently serial — FORS + hypertree; measured 1.5–2x a plain sign,
 never cheaper). The crate also carries a computation-grade `mpc_prf`
 threshold-PRF layer (PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` /
-`SHAKE256`) for the six `SLH-DSA-SHAKE-*` parameter sets, where no
-party reconstructs `(SK.seed, SK.prf)`, plus the SPDZ-authenticated
-`mpc_spdz_prf` layer (active security with abort on tamper): one XMSS
-tree and the full signing computation (FORS + hypertree + `PRF_msg`)
-under authenticated lanes, and the `xmss_session` driver that runs the
-top XMSS tree permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC`
-sessions over the framework round engine; those layers are a research
-prototype (in-process driver, trusted preprocessing, SHAKE sets only,
-not constant-time). See
+`SHAKE256` and `SHA-256` / `SHA-512` circuits) for all twelve FIPS 205
+parameter sets, where no party reconstructs `(SK.seed, SK.prf)`, plus the
+SPDZ-authenticated `mpc_spdz_prf` layer (active security with abort on
+tamper): one XMSS tree and the full signing computation (FORS + hypertree
++ `PRF_msg`) under authenticated lanes for SHAKE and SHA2 sets, and the
+`xmss_session` driver that runs the SHAKE top XMSS tree
+permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC` sessions over
+the framework round engine; those layers are a research prototype
+(in-process driver, trusted preprocessing, not constant-time). See
 [SECURITY.md](SECURITY.md) for the authoritative scope statement, the
 one-time-leak analysis, and the measured cost note; the remaining
 network-distributed construction is analysed in

@@ -40,28 +40,32 @@
 //!   sign, never cheaper.
 //! - **Computation-grade threshold-PRF layer ([`mpc_prf`])**:
 //!   PRAWNS/Aker-style Boolean-MPC `Keccak-f[1600]` / `SHAKE256` for
-//!   all six `SLH-DSA-SHAKE-*` parameter sets evaluates `PRF_msg`, the
-//!   FORS leaf generation, and WOTS+ chain evaluation over
-//!   secret-shared `(SK.seed, SK.prf)` — no party reconstructs either
-//!   seed and sibling secret leaves never open. It is a research
-//!   prototype: semi-honest online Boolean MPC with a trusted streaming
-//!   Beaver preprocessor (no SPDZ MACs), in-process (no network
-//!   transport), SHAKE parameter sets only (no SHA2), and not
-//!   constant-time.
-//! - **SPDZ-authenticated signing layers ([`mpc_spdz_prf`], #664)**: one
-//!   XMSS tree, one FORS tree, `PRF_msg` and the complete FIPS 205 signing
-//!   computation evaluated on the shared SPDZ/TinyOT `GF(2^64)`
-//!   authenticated lanes with a batch MAC check per Keccak permutation
-//!   (abort on tamper); byte-identical to the semi-honest layer. Still
+//!   all six `SLH-DSA-SHAKE-*` parameter sets and the shared Boolean-MPC
+//!   `SHA-256` / `SHA-512` circuits
+//!   (`confium_tc::boolean_mpc::sha2`) for all six `SLH-DSA-SHA2-*` sets
+//!   evaluate `PRF_msg`, the FORS leaf generation, and WOTS+ chain
+//!   evaluation over secret-shared `(SK.seed, SK.prf)` — no party
+//!   reconstructs either seed and sibling secret leaves never open. It is
+//!   a research prototype: semi-honest online Boolean MPC with a trusted
+//!   streaming Beaver preprocessor (no SPDZ MACs), in-process (no network
+//!   transport), and not constant-time.
+//! - **SPDZ-authenticated signing layers ([`mpc_spdz_prf`], #664, #740)**:
+//!   one XMSS tree, one FORS tree, `PRF_msg` and the complete FIPS 205
+//!   signing computation evaluated on the shared SPDZ/TinyOT `GF(2^64)`
+//!   authenticated lanes with a batch MAC check per Keccak permutation or
+//!   SHA-2 compression (abort on tamper), for all twelve FIPS 205
+//!   parameter sets; byte-identical to the semi-honest layer. Still
 //!   in-process with trusted preprocessing.
 //! - **Networked top-XMSS-tree sessions ([`xmss_session`], #664)**: the top
-//!   hypertree layer evaluated permutation-by-permutation as `n`-party
-//!   `SPDZ-KECCAK-MPC` sessions over the framework round engine
-//!   (`Session::round_step`), chaining session output state shares under
-//!   one global MAC key `alpha`, opening public WOTS+ signature elements
-//!   and chain endpoints only through the scheme's MAC-checked output-lane
-//!   path (identifiable abort for `n >= 3`); byte-identical to the
-//!   in-process SPDZ layer.
+//!   hypertree layer of the six `SLH-DSA-SHAKE-*` sets evaluated
+//!   permutation-by-permutation as `n`-party `SPDZ-KECCAK-MPC` sessions
+//!   over the framework round engine (`Session::round_step`), chaining
+//!   session output state shares under one global MAC key `alpha`, opening
+//!   public WOTS+ signature elements and chain endpoints only through the
+//!   scheme's MAC-checked output-lane path (identifiable abort for
+//!   `n >= 3`); byte-identical to the in-process SPDZ layer. The session
+//!   scheme is Keccak-round specific; the SHA2 sets use the in-process
+//!   SPDZ SHA-2 layers ([`mpc_spdz_prf`]).
 //!
 //! [`crate::SECURITY`] is the authoritative statement of both layers'
 //! boundaries, trust assumptions, and measured costs.
@@ -83,15 +87,16 @@
 //! - [`session`], [`dkg`] — the framework-registry signing and
 //!   dealer-ceremony sessions.
 //! - [`mpc_prf`] — the computation-grade threshold-PRF layer
-//!   (PRAWNS/Aker-aligned Boolean-MPC `Keccak-f[1600]` / `SHAKE256`
-//!   signing for the six `SLH-DSA-SHAKE-*` parameter sets).
+//!   (PRAWNS/Aker-aligned Boolean-MPC `Keccak-f[1600]` / `SHAKE256` and
+//!   `SHA-256` / `SHA-512` signing for all twelve FIPS 205 parameter
+//!   sets).
 //! - [`mpc_spdz_prf`] — the SPDZ/TinyOT `GF(2^64)` authenticated signing
 //!   layers (XMSS tree, FORS tree, `PRF_msg`, full signing; active
-//!   security with abort; #664).
+//!   security with abort; SHAKE and SHA2; #664, #740).
 //! - [`xmss_session`] — the networked `SPDZ-KECCAK-MPC` session driver for
-//!   the top XMSS tree: one framework `Session` per Keccak permutation,
-//!   opened output lanes for WOTS+ signature elements, identifiable MAC
-//!   abort (#664).
+//!   the top XMSS tree of the SHAKE sets: one framework `Session` per
+//!   Keccak permutation, opened output lanes for WOTS+ signature elements,
+//!   identifiable MAC abort (#664).
 //! - [`scheme`] — the twenty-four `TcScheme` registrations (one signing
 //!   scheme and one dealer ceremony per set).
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),
@@ -158,7 +163,7 @@ pub mod xmss_session;
 
 pub use crate::dealer::{DealerOutput, PartyShare, SHARE_MAGIC, SHARE_VERSION};
 pub use crate::error::{Error, Result, SLH_DSA_ERROR_BASE};
-pub use crate::params::ParameterSet;
+pub use crate::params::{HashSuite, ParameterSet};
 // The 128-level size constants are deprecated but stay re-exported so
 // existing paths (`confium_tc_slh_dsa::SEED_SIZE`, ...) keep resolving
 // with a deprecation warning pointing at the per-set methods.

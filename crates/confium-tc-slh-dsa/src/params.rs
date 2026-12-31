@@ -74,6 +74,56 @@ pub const SEED_SIZE: usize = 32;
 )]
 pub const VERIFICATION_KEY_SIZE: usize = 32;
 
+/// Hash suite of a FIPS 205 parameter set.
+///
+/// The six `SLH-DSA-SHAKE-*` sets use SHAKE256 for every hash primitive. The
+/// SHA2 family is defined in FIPS 205 §11.2 with **two** SHA-2 instances:
+///
+/// - [`HashSuite::Sha2L1`] (security category 1, the `SLH-DSA-SHA2-128*`
+///   sets): SHA-256 for every hash primitive and HMAC-SHA-256 for
+///   `PRF_msg`;
+/// - [`HashSuite::Sha2L35`] (categories 3 and 5, the `SLH-DSA-SHA2-192*`
+///   and `SLH-DSA-SHA2-256*` sets): SHA-256 for `PRF` and `F`, SHA-512 for
+///   `H`, `T_l` and `H_msg`, and HMAC-SHA-512 for `PRF_msg`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HashSuite {
+    /// SHAKE256 for every FIPS 205 hash primitive.
+    Shake,
+    /// SHA-2 at security category 1: SHA-256 (HMAC-SHA-256 for `PRF_msg`).
+    Sha2L1,
+    /// SHA-2 at security categories 3/5: SHA-256 `PRF`/`F`, SHA-512
+    /// `H`/`T_l`/`H_msg` (HMAC-SHA-512 for `PRF_msg`).
+    Sha2L35,
+}
+
+impl HashSuite {
+    /// True for the two SHA-2 suites.
+    #[must_use]
+    pub const fn is_sha2(self) -> bool {
+        !matches!(self, HashSuite::Shake)
+    }
+}
+
+impl ParameterSet {
+    /// Hash suite used by this parameter set (FIPS 205 §11.1/§11.2).
+    #[must_use]
+    pub const fn hash_suite(self) -> HashSuite {
+        match self {
+            ParameterSet::Shake128s
+            | ParameterSet::Shake128f
+            | ParameterSet::Shake192s
+            | ParameterSet::Shake192f
+            | ParameterSet::Shake256s
+            | ParameterSet::Shake256f => HashSuite::Shake,
+            ParameterSet::Sha2_128s | ParameterSet::Sha2_128f => HashSuite::Sha2L1,
+            ParameterSet::Sha2_192s
+            | ParameterSet::Sha2_192f
+            | ParameterSet::Sha2_256s
+            | ParameterSet::Sha2_256f => HashSuite::Sha2L35,
+        }
+    }
+}
+
 impl ParameterSet {
     /// All parameter sets covered by this prototype, in FIPS 205
     /// designation order (SHAKE family, then SHA2 family; each by
@@ -328,6 +378,19 @@ mod tests {
         }
         assert_eq!(ParameterSet::Shake128s.designation(), "128s");
         assert_eq!(ParameterSet::Sha2_256f.designation(), "256f");
+    }
+
+    #[test]
+    fn hash_suites_cover_all_twelve_sets() {
+        for set in ParameterSet::ALL {
+            let suite = set.hash_suite();
+            assert_eq!(suite.is_sha2(), set.family() == "sha2", "{set:?}");
+        }
+        assert_eq!(ParameterSet::Sha2_128s.hash_suite(), HashSuite::Sha2L1);
+        assert_eq!(ParameterSet::Sha2_128f.hash_suite(), HashSuite::Sha2L1);
+        assert_eq!(ParameterSet::Sha2_192s.hash_suite(), HashSuite::Sha2L35);
+        assert_eq!(ParameterSet::Sha2_256f.hash_suite(), HashSuite::Sha2L35);
+        assert_eq!(ParameterSet::Shake128f.hash_suite(), HashSuite::Shake);
     }
 
     #[test]
