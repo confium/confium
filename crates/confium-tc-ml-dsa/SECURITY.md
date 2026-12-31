@@ -280,8 +280,11 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   session scheme, MAC checks and corrupt-party attribution are identical.
   Caveats: this is still an **in-process simulation** of the two-party OT
   protocol (both parties' OT views are computed in one process, exactly
-  like the rest of `boolean_mpc::ot`; no network transport carries the
-  IKNP messages in this path yet), the OT layer has no external audit, and
+  like the rest of `boolean_mpc::ot`; the per-party transport-driven
+  protocol in `boolean_mpc::ot_transport`, #766, exposes the IKNP/base-OT
+  round messages and owned-input openings over any `OtRoundChannel` and is
+  exercised over `confium-net-noise` in `confium-it`, but this driver still
+  consumes the in-process source), the OT layer has no external audit, and
   the OT preprocessing cost is offline-heavy (an ML-DSA-44 attempt draws
   ≈ 28k 64-lane triples ≈ 21.5M IKNP OTs plus ≈ 109k daBits ≈ 0.5M OTs;
   see `docs/FULL-MPC-RESEARCH.md` §7 for measured timings).
@@ -314,12 +317,15 @@ of `s1`, `s2`, `t0` are never combined in the clear:
   sharing for `n >= 3` yet), and the n-party OT cost is offline-heavy
   (≈ 33k triples and ≈ 109k daBits per ML-DSA-44 attempt, ≈ 50M IKNP OTs
   over all ordered party pairs; the heavy e2e test is `#[ignore]`).
-- **What a deployed protocol still needs.** A networked transport for
-  the OT rounds (including the n-party pairwise OT messages and the
-  additive-phase dispute transcript), full-MPC DKG integration, an
-  OT-based `n >= 3` owned-input authentication path (replacing the
-  OS-RNG-slope key rows), constant-time hardening and external review;
-  the staged plan is in `docs/FULL-MPC-RESEARCH.md` §7.
+- **What a deployed protocol still needs.** Transporting the OT rounds
+  in the streaming drivers: the two-party per-party transport protocol
+  (`boolean_mpc::ot_transport`, #766 — exercised over `confium-net-noise`)
+  still needs wiring into the streaming consumers, and the n-party pairwise
+  OT messages and the additive-phase dispute transcript have no transport
+  yet; full-MPC DKG integration, an OT-based `n >= 3` owned-input
+  authentication path (replacing the OS-RNG-slope key rows), constant-time
+  hardening and external review; the staged plan is in
+  `docs/FULL-MPC-RESEARCH.md` §7.
 - **Status.** Research prototype for #628; active security for the Boolean
   and `Z_q` layers (`sign_authenticated`), the networked framework
   session scheme (`mpc::network::sign_networked`, `Full-MPC-ML-DSA-*`) for

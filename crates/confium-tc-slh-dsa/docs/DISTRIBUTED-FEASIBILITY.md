@@ -123,9 +123,11 @@ layer described below for the SHAKE parameter sets:
   OT-preprocessed session path remains SHAKE-only; SHA2 session driver runs
   on the trusted-preprocessor path.
 
-Still open: n > 2 authenticated preprocessing (#738), a networked
-transport for the OT rounds, running the chained tree sessions over real
-network transports per session (the schemes themselves are exercised over
+Still open: n > 2 authenticated preprocessing (#738), the streaming
+SLH-DSA/ML-DSA consumers still evaluate both parties' OT views in one
+process (the OT round transport itself is exposed at the preprocessing
+layer, #766), running the chained tree sessions over real network
+transports per session (the schemes themselves are exercised over
 `confium-net-noise` for Keccak), the SHA2 sets on the two-party OT
 preprocessing path, and distributed keygen.
 **Two-party OT preprocessing (#739) — wired.** The shared
@@ -148,27 +150,76 @@ public one-time-padded difference, and public sponge words use each
 party's own `alpha` share. The OS-RNG `SpdzContext::generate` /
 `trusted_preprocessing` / `trusted_triples` entry points remain the
 `n > 2` path and the tamper-injection fixtures.
+**Transport-driven OT preprocessing (#766) — wired.** The two-party OT
+exchange is exposed as a per-party protocol in
+`confium_tc_core::boolean_mpc::ot_transport`: `TwoPartyOtParty` holds only
+its own Boolean and `Z_q` MAC key shares (`Δ_p`) and runs `triples`,
+`dabits`, `authenticate_owned_lanes` and `authenticate_owned_zq` in
+lockstep with its peer over an `OtRoundChannel`, exchanging serializable
+`TwoPartyOtMessage` rounds — the four IKNP/base-OT rounds (`IkmpMsg1`..
+`IkmpMsg4`, carrying the Chou–Orlandi base-OT payloads) plus the public
+value-share opening (`OpenLaneMask` / `OpenLaneDifference`,
+`OpenZqMask` / `OpenZqDifference`) of OT-authenticated inputs, encoded
+with a compact length-prefixed binary codec (`encode_two_party_ot_round` /
+`decode_two_party_ot_round`). `confium-it/tests/ot_preprocessing_noise_e2e.rs`
+drives two parties over a loopback `noise://` connection
+(`confium-net-noise`): the default test exchanges triples, daBits and both
+owners' Boolean/`Z_q` inputs and checks the MAC invariants plus the
+in-process `SpdzContext` / `ZqContext` consumers; the ignored heavy test
+generates one permutation's 600 triples and 25 state lanes over Noise and
+runs a `SPDZ-KECCAK-MPC` session over the same connection. The streaming
+SLH-DSA/ML-DSA consumers (`SpdzContext::from_two_party_ot*`,
+`SessionSponge::new_two_party_ot`, `TwoPartyOtPreprocessor`) still
+evaluate both parties' views in one process; the transport protocol is the
+per-party seam they can be driven over. Streaming triple refills of at
+least 512 64-lane triples are split into independent chunks of at least
+256 triples generated concurrently
+(`lane_triples_two_party_parallel_with_key`).
+
 **Cost.** 600 authenticated 64-lane triples per Keccak permutation is
-≈ 38.4k bit-ANDs ≈ 460k IKNP OTs per permutation: a `SLH-DSA-SHAKE-128f`
-top XMSS tree (≈ 4.2k permutations) needs ≈ 2.5M triples ≈ 1.6B OTs and a
-full 128f signature (≈ 92k permutations) ≈ 55M triples ≈ 35B OTs, so full
-OT-preprocessed signatures are offline-heavy `#[ignore]` tests
-(`spdz_sign_shake_full_ot_two_party_matches_single_holder`,
+≈ 38.4k bit-ANDs = 460,800 IKNP OTs per permutation (768 OTs per 64-lane
+triple: 128 bidirectional-COT OTs for its 128 authenticated bits plus 512
+authenticated-AND OTs — 2 value + 6 MAC OTs per bit-lane): a
+`SLH-DSA-SHAKE-128f` top XMSS tree (≈ 4.2k permutations) needs ≈ 2.5M
+triples ≈ 1.9B OTs and a full 128f signature (≈ 92k permutations) ≈ 55M
+triples ≈ 42B OTs, so full OT-preprocessed signatures remain offline-heavy
+`#[ignore]` tests (`spdz_sign_shake_full_ot_two_party_matches_single_holder`,
 `mpc_sign_shake_top_layer_session_spdz_ot_two_party_verifies`). The OT
 wiring is covered at bounded scale over the same per-permutation circuits
 by the `#[ignore]` heavy tests
 `spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext` and
 `session_sponge_two_party_ot_prf_and_f_chain_match_plaintext` in the
-`confium-tc-slh-dsa` unit tests. Measured: those two tests passed in
-**82.60 s** and **263.15 s** on a shared 10-core host at load average
-≈ 230–350 (dev test profile, opt-level 3 for `confium-tc-core` /
-`confium-tc`), covering 2 and 3 OT-preprocessed Keccak permutations
-(≈ 0.9M / ≈ 1.4M IKNP OTs). The full-signature `#[ignore]` tests
+`confium-tc-slh-dsa` unit tests, and at the preprocessing layer over
+`confium-net-noise` by `confium-it/tests/ot_preprocessing_noise_e2e.rs`.
+Streaming triple refills of at least 512 64-lane triples split into
+independent chunks generated concurrently by up to 8 workers of ≥ 256
+triples (`lane_triples_two_party_parallel_with_key`; wired into
+`SpdzContext::from_two_party_ot_with_key` and
+`SessionSponge::new_two_party_ot`). Measured on the shared 10-core host
+(dev test profile, opt-level 3 for the OT/crypto crates, load average
+≈ 300–440): `spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext` passed
+in **219.15 s** (2 OT-preprocessed Keccak permutations; 1200 consumed
+triples = 921,600 circuit OTs, 2048 generated triples = 1,572,864 IKNP
+OTs in two 1024-triple parallel refills, plus 1,024 owned-input COT OTs)
+and `session_sponge_two_party_ot_prf_and_f_chain_match_plaintext` passed
+in **204.25 s** (3 permutations; 1800 consumed triples = 1,382,400
+circuit OTs, one 2048-triple parallel refill = 1,572,864 IKNP OTs, plus
+2,048 owned-input COT OTs) — an effective ≈ 7.2k–7.7k generated OTs/s
+under that load. The full-signature `#[ignore]` tests
 (`spdz_sign_shake_full_ot_two_party_matches_single_holder`,
-`mpc_sign_shake_top_layer_session_spdz_ot_two_party_verifies`) were not
-run: at that throughput the 128f full signature (≈ 55M triples ≈ 35B
-OTs) and the top XMSS tree (≈ 2.5M triples ≈ 1.6B OTs) are offline-heavy
-beyond a practical test run.
+`mpc_sign_shake_top_layer_session_spdz_ot_two_party_verifies`) were **not
+run**: at that throughput the 128f full signature (≈ 55M triples ≈ 42B
+OTs) and the top XMSS tree (≈ 2.5M triples ≈ 1.9B OTs) remain
+offline-heavy beyond a practical wall-time budget on this hardware
+(option (b) of #766 — the bounded full-path indicators above are the
+closest run indicators, and no unrun full signature is claimed). The
+`confium-it` loopback Noise e2e tests passed on the same host under the
+same load: `two_party_ot_preprocessing_over_noise_transport` in
+**322.94 s** (2 triples, 24 daBits, both owners' Boolean/`Z_q` inputs over
+loopback `noise://`) and the ignored heavy
+`spdz_keccak_session_with_noise_transported_ot_triples` in **503.79 s**
+(600 OT triples + 25 owned state lanes generated over Noise, then one
+`SPDZ-KECCAK-MPC` session over the same connection).
 
 **SHA2 parameter sets (#740) — wired.** The shared Boolean-MPC SHA-256 /
 SHA-512 circuits (`confium_tc_core::boolean_mpc::sha2`) and the FIPS 205
@@ -224,8 +275,11 @@ in #740.
    Noise_XX-encrypted channels. This removes the single trusted
    preprocessor. The two-party OT path (#739) does this for the SPDZ
    layers' two-party roster (`SpdzContext::from_two_party_ot`,
-   `SessionSponge::new_two_party_ot`); the semi-honest
-   `StreamingBeaverSource`, n > 2 rosters and OT-round transport remain.
+   `SessionSponge::new_two_party_ot`), and the OT rounds are exposed as a
+   per-party protocol for any `OtRoundChannel` and exercised over
+   `confium-net-noise` (#766); the semi-honest `StreamingBeaverSource`,
+   n > 2 rosters and wiring the transported OT protocol into the streaming
+   SLH-DSA/ML-DSA consumers remain.
 2. **Active security.** Upgrade XOR-additive shares to SPDZ-authenticated
    shares with `GF(2^64)` MACs and a Fiat-Shamir batch check, mirroring
    `confium_tc_ml_kem::mpc_spdz` (already shipped for ML-KEM). That gives
@@ -285,7 +339,10 @@ batched AND-gate openings per Keccak round.
   (trusted preprocessor); the two-party OT path (#739,
   `SessionSponge::new_two_party_ot` / `SpdzContext::from_two_party_ot`)
   generates them from OT in bounded batches on demand. Multi-party OT
-  preprocessing (#738) and a transport for the OT rounds remain open.
+  preprocessing (#738) remains open; the OT rounds are exposed as a
+  per-party protocol for any `OtRoundChannel` and exercised over
+  `confium-net-noise` (#766), while the `SessionSponge`/`SpdzContext`
+  consumers still run both parties in-process.
 - **Online:** one AND-sharing round per Keccak round (or gate-batch
   dependency level of the SHA-2 circuit); each AND gate opens one bit;
   batch MAC check per permutation / compression; abort with identifiable

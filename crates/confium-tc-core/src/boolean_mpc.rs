@@ -8,7 +8,8 @@
 //! ([`sha2`]) and the OT preprocessing stack ([`ot`]: Chou–Orlandi
 //! base OT, IKNP OT extension, COT/ROT and two-party triple/daBit generation;
 //! [`ot_n`]: n-party authenticated triple/daBit generation over the same
-//! pairwise OT stack) used by every Boolean-MPC layer in the workspace — the
+//! pairwise OT stack; [`ot_transport`]: per-party transport-driven two-party
+//! OT rounds) used by every Boolean-MPC layer in the workspace — the
 //! ML-KEM MPC-over-FO
 //! circuits (`confium-tc-ml-kem`), the full-MPC ML-DSA circuits
 //! (`confium-tc-ml-dsa`) and the SLH-DSA MPC-PRF layers
@@ -28,7 +29,10 @@
 //! [`spdz::SpdzContext::from_two_party_ot`] and
 //! [`spdz::SpdzContext::from_preprocessed_two_party`] derive MAC key shares,
 //! triples, daBits and owned-input authentication from base OT + IKNP
-//! extension + COT, with bounded on-demand batch refills. For `n > 2`,
+//! extension + COT, with bounded on-demand batch refills. [`ot_transport`]
+//! exposes the same two-party protocol as a per-party state machine for
+//! round messages carried over any transport (the `confium-net-noise` e2e
+//! lives in `confium-it`). For `n > 2`,
 //! [`ot_n::preprocess_n_party`] generates n-party authenticated triples and
 //! daBits over the same pairwise OT stack (with a pre-reshare consistency
 //! check and identifiable additive-phase abort), consumed through
@@ -91,6 +95,7 @@ pub enum BooleanMpcError {
 pub mod ot;
 pub mod ot_error;
 pub mod ot_n;
+pub mod ot_transport;
 pub mod sha2;
 pub mod spdz;
 pub mod spdz_keccak;

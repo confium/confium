@@ -1395,6 +1395,7 @@ mod tests {
     #[test]
     #[ignore = "heavy: two OT-preprocessed Keccak permutations (~920k IKNP OTs); run with -- --ignored"]
     fn spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext() {
+        let started = std::time::Instant::now();
         let (seed, parsed, _) = test_shares(ParameterSet::Shake128f);
         let subset = [&parsed[0], &parsed[2]];
         let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
@@ -1415,6 +1416,11 @@ mod tests {
             crate::mpc_prf::pub_f_chain(HashSuite::Shake, pk_seed, &hash_adrs, 0, 1, &plain_sk);
         assert_eq!(out, expected, "OT-preprocessed chain endpoint");
         assert_eq!(ctx.triples_consumed(), 2 * TRIPLES_PER_PERMUTATION);
+        eprintln!(
+            "spdz_prf_sk_and_f_chain_ot_two_party: 2 OT-preprocessed permutations \
+             (1200 consumed triples, 2048 generated) in {:.2} s",
+            started.elapsed().as_secs_f64()
+        );
 
         // Only two-party rosters are accepted on the OT path.
         let params = ParameterSet::Shake128f;

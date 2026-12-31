@@ -399,10 +399,15 @@ Not implemented (deliberately out of scope for the research prototype):
    SHA3; triple chunks generated across up to 8 worker threads), producing
    a standard FIPS 204 signature accepted by the unmodified `ml_dsa`
    verifier.
-   Remaining: a network transport for the OT rounds (including the n-party
-   pairwise OT messages and the additive-phase dispute transcript), and
-   OT-based owned-input authentication for `n >= 3` (the key rows still
-   draw random slopes from the OS RNG under the distributed `Z_q` key).
+   Remaining: a network transport for the OT rounds in the streaming
+   drivers — the two-party protocol is exposed per party in
+   `boolean_mpc::ot_transport` (`TwoPartyOtParty` / `TwoPartyOtMessage`
+   over any `OtRoundChannel`) and exercised over `confium-net-noise`
+   (#766), with wiring it into the in-process consumers still open, while
+   the n-party pairwise OT messages and the additive-phase dispute
+   transcript have no transport yet — and OT-based owned-input
+   authentication for `n >= 3` (the key rows still draw random slopes from
+   the OS RNG under the distributed `Z_q` key).
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
    full-MPC signing path runs without a trusted dealer. The DKG hardening

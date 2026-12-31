@@ -126,12 +126,13 @@
 //!   direct delivery, and the resharing eval messages must be carried over
 //!   authenticated private channels in a deployment. Only the IKNP round
 //!   messages and the resharing messages are exposed as serializable wire
-//!   objects; the additive-phase dispute is resolved directly from the
-//!   simulator's views, whereas a deployment carries the pairwise transcript
-//!   opening (sender masks, receiver received messages, and commitments to
-//!   the declared value shares) over its dispute channel. A networked
-//!   session driver (e.g. for the ML-DSA session scheme) can route the OT
-//!   and resharing messages, but is not wired here yet.
+//!   objects; the two-party protocol has a per-party transport driver in
+//!   [`super::ot_transport`]. The additive-phase dispute is resolved directly
+//!   from the simulator's views, whereas a deployment carries the pairwise
+//!   transcript opening (sender masks, receiver received messages, and
+//!   commitments to the declared value shares) over its dispute channel. A
+//!   networked session driver (e.g. for the ML-DSA session scheme) can route
+//!   the OT and resharing messages, but is not wired here yet.
 //! - The degree-1 Shamir MAC layout is inherited from `spdz`/`zq_spdz`: it
 //!   gives single-corrupt-share identification for `n >= 3`, but the global
 //!   key is recoverable from any two shares, so — as for the trusted
