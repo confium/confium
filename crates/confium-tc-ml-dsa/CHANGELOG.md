@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Wire n-party OT preprocessing into networked full-MPC ML-DSA by @[object]
+
+### Added
+
 - Wire streaming two-party OT preprocessing into networked ML-DSA and SLH-DSA SPDZ paths by @[object]
 
 ### Added
