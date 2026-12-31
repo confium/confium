@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.38 by @[object]
+
+### Added
+
+- Interop-only ML-DSA-87 + ECDSA-brainpoolP512r1 pair by @[object]
+
+### Other
+
 - Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
 
 ### Added
