@@ -1849,8 +1849,9 @@ type ParallelTripleResults = std::sync::Mutex<Vec<Option<Result<TripleRows>>>>;
 ///
 /// All material produced by one source shares the same two MAC keys, so
 /// triples, daBits and owned-input rows can be combined freely. The
-/// n > 2 path is out of scope here (multi-party OT preprocessing is #738):
-/// the source is two-party only.
+/// n > 2 path lives in [`super::ot_n`] (`preprocess_n_party`), which builds
+/// the n-party bundle from the same pairwise OT stack: the streaming source
+/// here is two-party only.
 pub struct TwoPartyOtPreprocessor {
     key: AuthDaBitKey,
     modulus: u32,

@@ -28,9 +28,13 @@
 //! [`spdz::SpdzContext::from_two_party_ot`] and
 //! [`spdz::SpdzContext::from_preprocessed_two_party`] derive MAC key shares,
 //! triples, daBits and owned-input authentication from base OT + IKNP
-//! extension + COT, with bounded on-demand batch refills. Multi-party
-//! (n > 2) OT preprocessing is #738; the OS-RNG generator remains the
-//! trusted mode for n > 2 tests.
+//! extension + COT, with bounded on-demand batch refills. For `n > 2`,
+//! [`ot_n::preprocess_n_party`] generates n-party authenticated triples and
+//! daBits over the same pairwise OT stack (with a pre-reshare consistency
+//! check and identifiable additive-phase abort), consumed through
+//! [`spdz::SpdzContext::from_preprocessed`] /
+//! [`zq_spdz::ZqContext::from_preprocessed`]; the OS-RNG generator remains
+//! only as the explicit trusted-dealer test seam.
 
 use zeroize::Zeroize;
 

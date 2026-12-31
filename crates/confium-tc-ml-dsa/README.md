@@ -37,8 +37,10 @@ framework session engine as the registered `Full-MPC-ML-DSA-44/65/87`
 schemes (one session per signing attempt, one framework round per gate,
 opening or MAC-check batch; identifiable abort for three or more parties).
 `mpc::sign` / `mpc::sign_authenticated` are in-process simulators with
-OS-seeded preprocessing; the networked scheme takes trusted-dealer
-preprocessing blobs per attempt (`mpc::network::preprocess_attempt`) —
+OS-seeded preprocessing; the networked scheme takes OT-preprocessed
+blobs per attempt (`mpc::network::preprocess_attempt_ot`: two-party OT for
+`n == 2`, n-party OT for `n >= 3`; no trusted preprocessor for any party
+count) —
 see `docs/FULL-MPC-RESEARCH.md` for the protocol, cost model and staged
 plan, and `SECURITY.md` for the trust model.
 

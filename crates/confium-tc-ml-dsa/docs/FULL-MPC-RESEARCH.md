@@ -350,9 +350,12 @@ Not implemented (deliberately out of scope for the research prototype):
    identification, resharing dispute resolution). It is an in-process
    simulator: resharing evaluations assume pairwise authenticated private
    channels, the degree-1 Shamir MAC layout hides the key from one corrupt
-   party only, additive-phase deviations abort without attribution, and
-   soundness rests on the online batch MAC check (no separate sacrifice
-   check).
+   party only, the additive phase is checked before resharing (the additive
+   Boolean/`Z_q` MAC relations and AND value relation must hold) and a
+   deviating additive-phase party is identified from the pairwise-transcript
+   dispute evidence while a corrupted bundle consumed online still aborts
+   with `parties: []`, and soundness rests on the pre-reshare check plus the
+   online batch MAC check (no separate sacrifice check).
    **Two-party OT wiring (#739) — done.** `ot::TwoPartyOtPreprocessor` is a
    streaming two-party OT source under one Boolean `AuthKey` and one `Z_q`
    key pair: it generates 64-lane authenticated triples, both-domain daBits
@@ -365,22 +368,41 @@ Not implemented (deliberately out of scope for the research prototype):
    `alpha`. `mpc::network::preprocess_attempt_ot_two_party` builds the same
    `PartyBlob` attempt format from that source, and
    `mpc::network::sign_networked` selects it whenever the roster has exactly
-   two participants (the trusted-dealer `preprocess_attempt` stays the
-   `n > 2` path; the #738 n-party bundle is not yet wired into the driver). The IKNP `mask`/`decrypt` passes were moved to
+   two participants.
+   **n-party OT wiring (#765) — done.**
+   `mpc::network::preprocess_attempt_ot_n_party` (and the dispatching
+   `preprocess_attempt_ot` for any `n >= 2`) builds the same `PartyBlob`
+   format from `ot_n::preprocess_n_party`: the reshared triples map directly
+   to `AuthLaneBeaverShare` rows, the single-bit daBits are repacked into
+   the blob's plane/arithmetic batch layout, the owners' key-share rows are
+   authenticated under the bundle's `Z_q` key via
+   `ZqContext::from_preprocessed` + `authenticate_owned_many`, and the
+   per-party alpha shares are the bundle's degree-1 Shamir shares.
+   `sign_networked` now selects OT preprocessing for every party count; the
+   trusted-dealer `preprocess_attempt` remains an explicit test seam (and
+   the `tampered_blobs` fixture). Internally `ot_n` runs long pairwise
+   exchanges in independent IKNP chunks across worker threads and batches
+   OS-RNG reads for masks and resharing slopes, so transient buffers stay
+   bounded. The IKNP `mask`/`decrypt` passes were moved to
    transposed per-OT words and the ALSZ15 check hashes stream the column
    XORs, so full-attempt OT triple generation stays linear with bounded
    buffers. Costs: an ML-DSA-44 attempt draws ≈ 28k 64-lane triples
    (≈ 21.5M IKNP OTs) plus ≈ 109k daBits (≈ 0.5M OTs) plus ≈ 6k owned `Z_q`
-   key coefficients (≈ 0.7M OTs); the full two-party networked signing test
-   is `#[ignore]` heavy (`networked_two_party_signing_from_ot_preprocessing`).
-   Measured: that test passed in **583.93 s** on a shared 10-core host at
-   load average ≈ 230–350 (dev test profile, opt-level 3 for
+   key coefficients (≈ 0.7M OTs) for two parties, and ≈ 33k triples plus
+   ≈ 109k daBits (≈ 50M IKNP OTs over the six ordered party pairs) for three
+   parties; the full two-party and three-party networked signing tests are
+   `#[ignore]` heavy (`networked_two_party_signing_from_ot_preprocessing`,
+   `networked_three_party_signing_from_ot_preprocessing`).
+   Measured: the two-party test passed in **583.93 s** on a shared 10-core
+   host at load average ≈ 230–350 (dev test profile, opt-level 3 for
    `confium-tc-core` / `confium-tc` / `confium-tc-ml-dsa` / P-256 / SHAKE /
    SHA3; triple chunks generated across up to 8 worker threads), producing
    a standard FIPS 204 signature accepted by the unmodified `ml_dsa`
    verifier.
-   Remaining: wiring the n-party bundle (#738) into the networked driver,
-   and a network transport for the OT rounds.
+   Remaining: a network transport for the OT rounds (including the n-party
+   pairwise OT messages and the additive-phase dispute transcript), and
+   OT-based owned-input authentication for `n >= 3` (the key rows still
+   draw random slopes from the OS RNG under the distributed `Z_q` key).
 5. **DKG + audit** — the dealer-less VSS shares are wired into the
    `t1 = A·s1 + s2` derivation (`keys_from_dealerless_dkg`), so the
    full-MPC signing path runs without a trusted dealer. The DKG hardening
