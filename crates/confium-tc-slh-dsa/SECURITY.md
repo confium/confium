@@ -118,7 +118,8 @@ the shared authenticated `Keccak-f[1600]` permutation
   the Dealer shares; a failed MAC check identifies a single corrupt MAC
   share for `n >= 3` (`Error::MacCheckFailed { parties }`, degree-1
   Shamir/RS MAC sharing) and aborts with an empty party list otherwise;
-  SHA2 parameter sets are not covered; not constant-time.
+  SHA2 parameter sets are not covered; the distributed layers' constant-time
+  posture is in the next section.
 
 ### The one-time-leak consideration
 
@@ -220,6 +221,44 @@ signing core; that seed-reconstruction boundary is architectural
 (control-grade) rather than a timing branch. Do not expose the
 threshold paths to a local timing adversary; a distributed signing
 construction is required before any production use.
+
+### The distributed MPC layers (`mpc_prf`, `mpc_spdz_prf`, `xmss_session`)
+
+Constant-time audit (2026-12-31, #744) of the Boolean-MPC / SPDZ layers and
+the shared `confium-tc-core::boolean_mpc::{spdz, spdz_keccak}` path they
+use: the layers have the same shape as the audited full-MPC ML-DSA / ML-KEM
+layers (#667).
+
+- Every share is a uniformly random XOR/additive share of 64-bit lanes
+  (`GF(2^64)` authenticated lanes in the SPDZ layers), so a party's local
+  view of any intermediate is independent of the secret. The gate algebra
+  (`gf2_64_mul`, `AuthLane::xor`, `xor_public`, `public_lane_share`) is
+  fixed-iteration and mask-based: `gf2_64_mul` runs a fixed 64-step masked
+  loop, `gf2_64_mul_point` loops over the public party point `x_p = p + 1`,
+  and public constants are folded with `wrapping_sub` masks.
+- Control flow depends only on public data: the parameter set (dimension
+  loops `wots_len`, `leaf_count`, `d`, `h'`, `a`, `k`), the round structure
+  (`SESSION_ROUNDS` / `OPEN_SESSION_ROUNDS`, `KECCAK_TRIPLES`),
+  `idx_leaf` / `idx_tree` / `layer`, the WOTS+ / FORS indices derived from
+  the public message digest, and the party index. `selected_local` (the FORS
+  leaf index) and `idx_leaf` are public digest-derived indices; the selected
+  FORS leaf `sk` is part of the public signature and is opened by design.
+- No secret value indexes memory: tables are indexed by public loop
+  counters; `shamir_to_xor_seed_shares` uses public Lagrange coefficients
+  and branch-free `gf::mul`. Openings are limited to the protocol's public
+  outputs (WOTS+ signature elements, chain endpoints, opened output lanes
+  after the MAC check, opened bits of the Beaver `d`/`e` in the `chi`
+  round). The shared `spdz` MAC-check and line-check code operates on the
+  opened/broadcast `sigma` contributions; the `keccak_f1600` gate loop uses
+  an explicit `match` (semantics-preserving, #726).
+
+Caveats: (a) the layers are research prototypes with trusted (OS-RNG)
+preprocessing and an in-process framework session driver — network/IO
+timing and allocator behavior are outside this structural audit, as for the
+ML-DSA and ML-KEM MPC layers; (b) `mpc_prf` consumes `StreamingBeaverSource`
+(OS-seeded SHAKE256, `shake` crate timing); (c) no dudect timing harness
+runs on these layers yet — do not describe them as audited constant-time
+until the external security review (#517).
 
 ## Trust model and assumptions
 
