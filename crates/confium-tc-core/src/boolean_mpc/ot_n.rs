@@ -1375,7 +1375,7 @@ mod tests {
 
         // Triples: value shares XOR to a, b, c = a & b; every MAC share lies
         // on the degree-1 line with constant term alpha * bit.
-        for w in 0..triple_words {
+        for (w, _) in pp.party_triples[0].iter().take(triple_words).enumerate() {
             let triples: Vec<&AuthLaneBeaverShare> =
                 (0..n).map(|p| &pp.party_triples[p][w]).collect();
             let a_val = triples.iter().fold(0u64, |acc, t| acc ^ t.a.val);
@@ -1409,7 +1409,7 @@ mod tests {
         // keys as the triples.
         let mut saw_zero = false;
         let mut saw_one = false;
-        for j in 0..dabit_count {
+        for (j, _) in pp.party_dabits[0].iter().take(dabit_count).enumerate() {
             let dabits: Vec<&AuthDaBitShare> = (0..n).map(|p| &pp.party_dabits[p][j]).collect();
             let bit = dabits.iter().fold(false, |acc, d| acc ^ d.boolean.bit);
             if bit {
