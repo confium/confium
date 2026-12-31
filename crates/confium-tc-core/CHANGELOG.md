@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Wire n-party OT preprocessing into networked full-MPC ML-DSA by @[object]
+- SPDZ-SHA2-MPC networked session scheme for SHA2 sets ([#767](https://github.com/confium/confium/pull/767)) by @[object]
+
+### Added
+
 - Distributed SLH-DSA-SHA2 parameter sets ([#740](https://github.com/confium/confium/pull/740)) by @[object]
 
 ### Added
