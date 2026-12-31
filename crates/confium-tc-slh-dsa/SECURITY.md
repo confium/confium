@@ -445,6 +445,19 @@ availability).
   plaintext hashing for two and three parties and all three `n` sizes
   (16/24/32); the full `SLH-DSA-SHA2-128f` top XMSS layer and top-layer
   session signing tests are `#[ignore]`d heavy tests.
+- **Measured SHA2 runs (2027-01-01, #767).** On a shared 10-core host at
+  load average 250–480 (dev test profile, opt-level 3 for the hot crates)
+  the `spdz_sha2` scheme unit tests passed in 22.49 s (9 tests) and the
+  `xmss_session` tests in 47.77 s (7 passed, 5 ignored). Heavy `#[ignore]`
+  tests that passed: `full_mpc_sign_sha2_128f_matches_single_holder_bit_for_bit`
+  (1626.81 s), `spdz_pk_root_sha2_matches_the_verification_key_root`
+  (753.96 s), `spdz_sha2_xmss_layer_matches_semi_honest_layer` (766.44 s)
+  and `joint_entropy_dkg_sha2_128f_then_threshold_sign_and_verify`
+  (693.63 s). The remaining semi-honest full-signing heavy tests
+  (`SHA2-256f`, `SHA2-128s`, `SHA2-192s`, `SHA2-256s`), the SPDZ full
+  signing test and the SHA2 session-layer top-tree heavy tests were not
+  completed under that host's CPU starvation; the exact list and timings
+  are recorded in `docs/DISTRIBUTED-FEASIBILITY.md`.
 - Standard-verifier acceptance with the unmodified `slh-dsa`
   `VerifyingKey`; fewer than T shares cannot sign; tampered shares,
   duplicated share indices, mixed ceremonies, wrong parameter sets, and
