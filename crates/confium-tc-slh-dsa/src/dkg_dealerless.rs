@@ -13,7 +13,7 @@
 //! deriving FIPS 205 `PK.root` requires evaluating the top XMSS hash tree
 //! over `SK.seed`. [`seal_joint_shares_into_blobs`] derives `PK.root` under
 //! the in-process SPDZ top-XMSS-tree layer ([`mpc_pk_root_from_joint`]) for
-//! all twelve FIPS 205 parameter sets — SHAKE256 / Keccak-f[1600] for the six
+//! all twelve FIPS 205 parameter sets — SHAKE256 / `Keccak-f[1600]` for the six
 //! `SLH-DSA-SHAKE-*` sets and the SHA-256 / SHA-512 circuits for the six
 //! `SLH-DSA-SHA2-*` sets (#740) — so no party reconstructs
 //! `(SK.seed ‖ SK.prf)`. The sealed output is standard `CMSLH` share blobs
@@ -426,7 +426,7 @@ fn validated_joint_shares(shares: &[JointSlhShare]) -> Result<Vec<&JointSlhShare
 /// jointly-generated DKG shares with `PK.root` evaluated under the in-process
 /// SPDZ top-XMSS-tree layer — no party reconstructs `(SK.seed ‖ SK.prf)`.
 ///
-/// Covered for all twelve FIPS 205 parameter sets: Keccak-f[1600] / SHAKE256
+/// Covered for all twelve FIPS 205 parameter sets: `Keccak-f[1600]` / SHAKE256
 /// for the six `SLH-DSA-SHAKE-*` sets and the SHA-256 / SHA-512 circuits for
 /// the six `SLH-DSA-SHA2-*` sets (#740).
 ///
