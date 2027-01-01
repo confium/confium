@@ -1,10 +1,10 @@
 //! Azure Key Vault backend.
 //!
 //! Talks to Key Vault via
-//! [`azure_security_keyvault::KeyvaultClient`]. Auth goes through the
-//! standard `azure_identity` chain (env vars, managed identity, shared
-//! token cache); the credentials are surfaced to the client at
-//! construction time.
+//! [`azure_security_keyvault_keys::KeyClient`]. Auth goes through
+//! `azure_identity`'s `ClientSecretCredential` built from the
+//! `tenant_id` / `client_id` / `client_secret` options; the credential
+//! is surfaced to the client at construction time.
 //!
 //! # Wire name
 //!
@@ -21,7 +21,8 @@
 //!
 //! # KMS API status
 //!
-//! Construction is wired; the [`StoreInstance`] methods return
+//! Construction and [`StoreInstance::sign`] are wired to the real Key
+//! Vault API (`Sign`); the remaining [`StoreInstance`] methods return
 //! [`NotImplemented`](confium_store::error::Error::NotImplemented)
 //! pending the `cfmp_sign_with_handle` plugin contract (issue #533).
 //! Key Vault, like the other two cloud providers, returns opaque key
@@ -58,10 +59,10 @@ impl StoreBackend for AzureKeyVaultBackend {
 
     fn open(&self, opts: &Options) -> Result<Box<dyn StoreInstance>> {
         // Capture the resolved configuration now. The actual
-        // `KeyvaultClient::new(...)` call needs a token credential that
-        // is built from these inputs; the SDK's auth is async-capable
-        // and the trait is not, so we defer client construction to the
-        // first call that needs it.
+        // `KeyClient::new(...)` call needs a token credential that is
+        // built from these inputs; the token credential construction is
+        // fallible and the trait is not, so we defer client construction
+        // to the first call that needs it.
         Ok(Box::new(AzureKeyVaultInstance {
             config: AzureKeyVaultConfig {
                 vault_url: opts.get(OPT_VAULT_URL).cloned(),
@@ -95,24 +96,23 @@ struct AzureKeyVaultConfig {
 
 /// One open Key Vault connection.
 ///
-/// The [`azure_security_keyvault::KeyvaultClient`] is built lazily on
+/// The [`azure_security_keyvault_keys::KeyClient`] is built lazily on
 /// first use. The token credential construction in `azure_identity` is
-/// async-capable; this stub defers it so the synchronous trait stays
+/// fallible; this stub defers it so the synchronous trait stays
 /// honoured.
 ///
 /// Read by the lazy client construction on first use.
 pub struct AzureKeyVaultInstance {
     config: AzureKeyVaultConfig,
     rt: tokio::runtime::Runtime,
-    client: std::sync::OnceLock<azure_security_keyvault::KeyvaultClient>,
+    client: std::sync::OnceLock<azure_security_keyvault_keys::KeyClient>,
 }
 
 impl AzureKeyVaultInstance {
     /// Build the Key Vault client on first use: a client-secret
-    /// credential (tenant_id + client_id + client_secret options,
-    /// or the AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET
-    /// env vars via the config layer) against the vault_url option.
-    fn ensure_client(&self) -> Result<&azure_security_keyvault::KeyvaultClient> {
+    /// credential (tenant_id + client_id + client_secret options)
+    /// against the vault_url option.
+    fn ensure_client(&self) -> Result<&azure_security_keyvault_keys::KeyClient> {
         if let Some(client) = self.client.get() {
             return Ok(client);
         }
@@ -126,25 +126,39 @@ impl AzureKeyVaultInstance {
         let client_secret = required(&self.config.client_secret, "client_secret")?;
         let vault_url = required(&self.config.vault_url, "vault_url")?;
 
-        let authority =
-            azure_core::Url::parse("https://login.microsoftonline.com").map_err(|e| {
+        let cred = azure_identity::ClientSecretCredential::new(
+            &tenant_id,
+            client_id,
+            azure_core::credentials::Secret::new(client_secret),
+            None,
+        )
+        .map_err(|e| Error::Wrapped {
+            message: format!("azure-keyvault credential: {e}"),
+        })?;
+        let built =
+            azure_security_keyvault_keys::KeyClient::new(&vault_url, cred, None).map_err(|e| {
                 Error::Wrapped {
-                    message: format!("azure-keyvault authority host: {e}"),
+                    message: format!("azure-keyvault client: {e}"),
                 }
             })?;
-        let cred = azure_identity::ClientSecretCredential::new(
-            azure_core::new_http_client(),
-            authority,
-            tenant_id,
-            client_id,
-            client_secret,
-        );
-        let built =
-            azure_security_keyvault::KeyvaultClient::new(&vault_url, std::sync::Arc::new(cred))
-                .map_err(|e| Error::Wrapped {
-                    message: format!("azure-keyvault client: {e}"),
-                })?;
         Ok(self.client.get_or_init(|| built))
+    }
+
+    /// Split a Key Vault key identifier into its name and optional
+    /// version. Accepts a bare key name (the historical input) or a full
+    /// key identifier URL such as
+    /// `https://<vault>/keys/<name>/<version>` (as returned by
+    /// `get_key`).
+    fn split_key_id(key_id: &str) -> Result<(String, Option<String>)> {
+        if key_id.starts_with("http://") || key_id.starts_with("https://") {
+            let id: azure_security_keyvault_keys::ResourceId =
+                key_id.parse().map_err(|e| Error::Wrapped {
+                    message: format!("azure-keyvault sign: invalid key id '{key_id}': {e}"),
+                })?;
+            Ok((id.name, id.version))
+        } else {
+            Ok((key_id.to_string(), None))
+        }
     }
 }
 
@@ -201,7 +215,8 @@ impl StoreInstance for AzureKeyVaultInstance {
         _app: &str,
         _compartment: Compartment,
     ) -> Result<Vec<(*mut c_void, String)>> {
-        // `KeyvaultClient::get_keys(...)` is the eventual backing call.
+        // `KeyClient::list_key_properties(...)` is the eventual backing
+        // call.
         Err(Error::NotImplemented {
             what: "azure-keyvault enumerate",
         })
@@ -214,14 +229,17 @@ impl StoreInstance for AzureKeyVaultInstance {
         algorithm: &str,
         message: &[u8],
     ) -> Result<Vec<u8>> {
-        use azure_security_keyvault::prelude::SignatureAlgorithm;
+        use azure_security_keyvault_keys::models::{
+            KeyClientSignOptions, SignParameters, SignatureAlgorithm,
+        };
         use sha2::{Digest as _, Sha256};
 
         let client = self.ensure_client()?;
         let alg = match algorithm {
-            "ES256" | "ES256K" | "PS256" | "RS256" => {
-                SignatureAlgorithm::Custom(algorithm.to_string())
-            }
+            "ES256" => SignatureAlgorithm::Es256,
+            "ES256K" => SignatureAlgorithm::Es256K,
+            "PS256" => SignatureAlgorithm::Ps256,
+            "RS256" => SignatureAlgorithm::Rs256,
             _ => {
                 return Err(Error::Wrapped {
                     message: format!(
@@ -231,31 +249,42 @@ impl StoreInstance for AzureKeyVaultInstance {
                 });
             }
         };
+        let (key_name, key_version) = Self::split_key_id(key_id)?;
         // Key Vault signs digests; the contract hands us the message,
-        // so hash it client-side. (ES384/RS384/PS384 and the 512
-        // families extend this match when needed.)
+        // so hash it client-side. The SDK encodes the digest as
+        // base64url on the wire. (ES384/RS384/PS384 and the 512 families
+        // extend this match when needed.)
         let digest: Vec<u8> = Sha256::digest(message).to_vec();
-        use base64::Engine as _;
-        let digest_b64 = base64::engine::general_purpose::STANDARD.encode(digest);
-
+        let parameters = SignParameters {
+            algorithm: Some(alg),
+            value: Some(digest),
+        };
+        let request = parameters.try_into().map_err(|e| Error::Wrapped {
+            message: format!("azure-keyvault sign: request encoding: {e}"),
+        })?;
+        let options = KeyClientSignOptions {
+            key_version,
+            ..Default::default()
+        };
         let result = self
             .rt
-            .block_on(
-                client
-                    .key_client()
-                    .sign(key_id, alg, digest_b64)
-                    .into_future(),
-            )
+            .block_on(client.sign(&key_name, request, Some(options)))
+            .map_err(|e| Error::Wrapped {
+                message: format!("azure-keyvault sign: {e}"),
+            })?
+            .into_model()
             .map_err(|e| Error::Wrapped {
                 message: format!("azure-keyvault sign: {e}"),
             })?;
-        Ok(result.signature)
+        result.result.ok_or_else(|| Error::Wrapped {
+            message: "azure-keyvault sign: response did not include a signature".to_string(),
+        })
     }
 }
 
-// SAFETY: `azure_security_keyvault::KeyvaultClient` wraps a `Pipeline`
-// (a vec of policies sharing an Arc'd HTTP transport) and is `Send +
-// Sync`. The config is plain owned strings.
+// SAFETY: `azure_security_keyvault_keys::KeyClient` wraps a `Pipeline`
+// over an `Arc`'d, `Send + Sync` HTTP transport and is `Send + Sync`.
+// The config is plain owned strings.
 unsafe impl Send for AzureKeyVaultInstance {}
 unsafe impl Sync for AzureKeyVaultInstance {}
 
@@ -340,6 +369,24 @@ mod tests {
             }
             other => panic!("expected Wrapped, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn split_key_id_accepts_bare_names_and_key_identifiers() {
+        let (name, version) = AzureKeyVaultInstance::split_key_id("my-key").expect("bare name");
+        assert_eq!(name, "my-key");
+        assert_eq!(version, None);
+
+        let (name, version) = AzureKeyVaultInstance::split_key_id(
+            "https://vault.vault.azure.net/keys/my-key/version1",
+        )
+        .expect("key identifier");
+        assert_eq!(name, "my-key");
+        assert_eq!(version.as_deref(), Some("version1"));
+
+        assert!(
+            AzureKeyVaultInstance::split_key_id("https://vault.vault.azure.net/secrets/x").is_err()
+        );
     }
 
     #[test]
