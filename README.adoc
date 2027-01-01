@@ -21,6 +21,9 @@ like Mozilla Thunderbird (35M+ users via RNP/OpenPGP).
 
 Funded by Mozilla MOSS and NLNet. Maintained by Ribose. BSD-2-Clause.
 
+**Status:** generally available (v0.10.44, 2027-01-01) — see the
+https://www.confium.org/blog/2027-01-01-confium-general-availability/[2027 general availability announcement].
+
 == Demonstrate it
 
 [source,sh]
