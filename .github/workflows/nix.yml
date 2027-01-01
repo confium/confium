@@ -6,6 +6,8 @@ on:
       - flake.nix
       - flake.lock
       - rust-toolchain.toml
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/nix.yml
   push:
     branches: [main]
@@ -13,7 +15,10 @@ on:
       - flake.nix
       - flake.lock
       - rust-toolchain.toml
+      - Cargo.toml
+      - Cargo.lock
       - .github/workflows/nix.yml
+  workflow_dispatch:
 
 permissions:
   contents: read
