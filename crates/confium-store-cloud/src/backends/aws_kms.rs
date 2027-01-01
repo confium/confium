@@ -12,7 +12,7 @@
 //!
 //! # Options
 //!
-//! The Confium Store's [`Options`](confium_store::backend::Options) map
+//! The Confium Store's [`Options`] map
 //! is a flat `String → String`. The backend reads:
 //!
 //! | key          | meaning                                              |

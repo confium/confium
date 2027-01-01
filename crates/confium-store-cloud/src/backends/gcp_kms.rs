@@ -1,11 +1,13 @@
 //! Google Cloud Key Management Service backend.
 //!
-//! Talks to Cloud KMS via the [`google_cloud_kms::client::Client`]
-//! async client. Construction goes through
-//! [`google_cloud_kms::client::ClientConfig`] with auth resolved from
-//! `GOOGLE_APPLICATION_CREDENTIALS` /
-//! `GOOGLE_APPLICATION_CREDENTIALS_JSON` / the GCE metadata server —
-//! exactly the same chain every other google-cloud-rust crate uses.
+//! Talks to Cloud KMS via the
+//! [`google_cloud_kms_v1::client::KeyManagementService`] async client.
+//! Construction goes through `KeyManagementService::builder()`; explicit
+//! credentials come from the `credentials` / `credentials_json` options,
+//! and otherwise Application Default Credentials are resolved from
+//! `GOOGLE_APPLICATION_CREDENTIALS`, the gcloud ADC file, or the GCE
+//! metadata server — exactly the same chain every other
+//! google-cloud-rust crate uses.
 //!
 //! # Wire name
 //!
@@ -23,8 +25,9 @@
 //!
 //! # KMS API status
 //!
-//! Construction is wired; the [`StoreInstance`] methods return
-//! [`NotImplemented`](confium_store::error::Error::NotImplemented)
+//! Construction and [`StoreInstance::sign`] are wired to the real Cloud
+//! KMS API (`AsymmetricSign`); the remaining [`StoreInstance`] methods
+//! return [`NotImplemented`](confium_store::error::Error::NotImplemented)
 //! pending the `cfmp_sign_with_handle` plugin contract (issue #533).
 //! Cloud KMS, like AWS KMS, never exports raw key material; it returns
 //! opaque resource names (`projects/.../keyRings/.../cryptoKeys/...`)
@@ -63,10 +66,10 @@ impl StoreBackend for GcpKmsBackend {
     }
 
     fn open(&self, opts: &Options) -> Result<Box<dyn StoreInstance>> {
-        // Capture the resolved configuration now. The actual
-        // `ClientConfig::default().with_auth().await` call is async and
-        // the trait is synchronous, so we stash the inputs and defer
-        // client construction to the first call that needs it.
+        // Capture the resolved configuration now. Building the
+        // `KeyManagementService` client is async and the trait is
+        // synchronous, so we stash the inputs and defer client
+        // construction to the first call that needs it.
         Ok(Box::new(GcpKmsInstance {
             config: GcpKmsConfig {
                 credentials: opts.get(OPT_CREDENTIALS).cloned(),
@@ -100,67 +103,78 @@ struct GcpKmsConfig {
     key_ring: Option<String>,
 }
 
+/// Build [`google_cloud_auth::credentials::Credentials`] from an ADC JSON
+/// document. Mirrors the credential types the legacy `CredentialsFile`
+/// loader accepted: service account keys, authorized-user refresh
+/// tokens, impersonated service accounts, and external accounts.
+fn credentials_from_json(
+    json: &str,
+) -> std::result::Result<google_cloud_auth::credentials::Credentials, String> {
+    use google_cloud_auth::credentials as auth;
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let credential_type = value
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "missing `type` field".to_string())?;
+    let built = match credential_type {
+        "service_account" => auth::service_account::Builder::new(value).build(),
+        "authorized_user" => auth::user_account::Builder::new(value).build(),
+        "impersonated_service_account" => auth::impersonated::Builder::new(value).build(),
+        "external_account" => auth::external_account::Builder::new(value).build(),
+        "external_account_authorized_user" => {
+            auth::external_account_authorized_user::Builder::new(value).build()
+        }
+        other => return Err(format!("unsupported credential type '{other}'")),
+    };
+    built.map_err(|e| e.to_string())
+}
+
 /// One open Cloud KMS connection.
 ///
-/// The [`google_cloud_kms::client::Client`] is built lazily on first
-/// use — the SDK's auth chain is async and the trait is not. A
-/// per-instance tokio runtime drives the deferred load.
+/// The [`google_cloud_kms_v1::client::KeyManagementService`] is built
+/// lazily on first use — the SDK's auth chain is async and the trait is
+/// not. A per-instance tokio runtime drives the deferred load.
 ///
 pub struct GcpKmsInstance {
     config: GcpKmsConfig,
     rt: tokio::runtime::Runtime,
-    client: std::sync::OnceLock<google_cloud_kms::client::Client>,
+    client: std::sync::OnceLock<google_cloud_kms_v1::client::KeyManagementService>,
 }
 
 impl GcpKmsInstance {
     /// Build the Cloud KMS client on first use: an explicit
-    /// service-account file (`credentials`), or the default ADC chain
-    /// (GOOGLE_APPLICATION_CREDENTIALS / _JSON env vars, metadata
-    /// server). `OnceLock` lets read-side calls construct it too.
-    fn ensure_client(&self) -> Result<&google_cloud_kms::client::Client> {
+    /// service-account file (`credentials`), inline JSON
+    /// (`credentials_json`), or the default ADC chain
+    /// (`GOOGLE_APPLICATION_CREDENTIALS`, the gcloud ADC file, or the
+    /// metadata server). `OnceLock` lets read-side calls construct it
+    /// too.
+    fn ensure_client(&self) -> Result<&google_cloud_kms_v1::client::KeyManagementService> {
         if let Some(client) = self.client.get() {
             return Ok(client);
         }
-        let cfg = google_cloud_kms::client::ClientConfig::default();
-        let cfg = if let Some(path) = &self.config.credentials {
-            let cred = self
-                .rt
-                .block_on(
-                    google_cloud_auth::credentials::CredentialsFile::new_from_file(path.clone()),
-                )
-                .map_err(|e| Error::Wrapped {
-                    message: format!("gcp-kms credentials file: {e}"),
-                })?;
-            self.rt
-                .block_on(cfg.with_credentials(cred))
-                .map_err(|e| Error::Wrapped {
-                    message: format!("gcp-kms credentials: {e}"),
-                })?
-        } else if let Some(json) = &self.config.credentials_json {
-            let cred = self
-                .rt
-                .block_on(google_cloud_auth::credentials::CredentialsFile::new_from_str(json))
-                .map_err(|e| Error::Wrapped {
-                    message: format!("gcp-kms credentials json: {e}"),
-                })?;
-            self.rt
-                .block_on(cfg.with_credentials(cred))
-                .map_err(|e| Error::Wrapped {
-                    message: format!("gcp-kms credentials: {e}"),
-                })?
-        } else {
-            self.rt
-                .block_on(cfg.with_auth())
-                .map_err(|e| Error::Wrapped {
-                    message: format!("gcp-kms application default credentials: {e}"),
-                })?
-        };
-        let built = self
-            .rt
-            .block_on(google_cloud_kms::client::Client::new(cfg))
-            .map_err(|e| Error::Wrapped {
-                message: format!("gcp-kms client: {e}"),
+        let mut builder = google_cloud_kms_v1::client::KeyManagementService::builder();
+        if let Some(path) = &self.config.credentials {
+            let contents = std::fs::read_to_string(path).map_err(|e| Error::Wrapped {
+                message: format!("gcp-kms credentials file: {e}"),
             })?;
+            let cred = credentials_from_json(&contents).map_err(|e| Error::Wrapped {
+                message: format!("gcp-kms credentials file: {e}"),
+            })?;
+            builder = builder.with_credentials(cred);
+        } else if let Some(json) = &self.config.credentials_json {
+            let cred = credentials_from_json(json).map_err(|e| Error::Wrapped {
+                message: format!("gcp-kms credentials json: {e}"),
+            })?;
+            builder = builder.with_credentials(cred);
+        }
+        let built = self.rt.block_on(builder.build()).map_err(|e| {
+            let message = if e.is_default_credentials() {
+                format!("gcp-kms application default credentials: {e}")
+            } else {
+                format!("gcp-kms client: {e}")
+            };
+            Error::Wrapped { message }
+        })?;
         Ok(self.client.get_or_init(|| built))
     }
     /// Resolve the crypto key version resource name. Accepts a full
@@ -272,23 +286,25 @@ impl StoreInstance for GcpKmsInstance {
         }
         let name = self.crypto_key_version_path(key_id)?;
         let client = self.ensure_client()?;
-        let req = google_cloud_kms::grpc::kms::v1::AsymmetricSignRequest {
-            name,
-            data: message.to_vec(),
-            ..Default::default()
-        };
         let resp = self
             .rt
-            .block_on(client.asymmetric_sign(req, None))
+            .block_on(
+                client
+                    .asymmetric_sign()
+                    .set_name(name)
+                    .set_data(message.to_vec())
+                    .send(),
+            )
             .map_err(|e| Error::Wrapped {
                 message: format!("gcp-kms AsymmetricSign: {e}"),
             })?;
-        Ok(resp.signature)
+        Ok(resp.signature.to_vec())
     }
 }
 
-// SAFETY: `google_cloud_kms::client::Client` wraps an Arc'd gRPC
-// channel and is `Send + Sync`. The config is plain owned strings.
+// SAFETY: `google_cloud_kms_v1::client::KeyManagementService` holds an
+// `Arc`'d, `Send + Sync` stub and is `Send + Sync`. The config is plain
+// owned strings.
 unsafe impl Send for GcpKmsInstance {}
 unsafe impl Sync for GcpKmsInstance {}
 
@@ -312,13 +328,22 @@ mod tests {
             unsafe { std::env::remove_var(name) };
             Self(name, prev)
         }
+
+        fn set(name: &'static str, value: String) -> Self {
+            let prev = std::env::var(name).ok();
+            // SAFETY: every env-touching GCP test holds ENV_LOCK.
+            unsafe { std::env::set_var(name, value) };
+            Self(name, prev)
+        }
     }
 
     impl Drop for EnvVarGuard {
         fn drop(&mut self) {
-            if let Some(v) = &self.1 {
+            match &self.1 {
                 // SAFETY: as above.
-                unsafe { std::env::set_var(self.0, v) };
+                Some(v) => unsafe { std::env::set_var(self.0, v) },
+                // SAFETY: as above.
+                None => unsafe { std::env::remove_var(self.0) },
             }
         }
     }
@@ -332,20 +357,34 @@ mod tests {
         assert_eq!(GcpKmsBackend.name(), "gcp-kms");
     }
 
+    // Construction is lazy: `open` succeeds even when the configured
+    // credentials path does not exist; the error only surfaces when the
+    // first call builds the client.
     #[test]
     fn open_returns_instance_without_calling_gcp() {
-        let opts = Options::new();
+        let mut opts = Options::new();
+        opts.insert(
+            OPT_CREDENTIALS.to_string(),
+            "/nonexistent/gcp-credentials.json".to_string(),
+        );
         let mut instance = GcpKmsBackend.open(&opts).expect("open");
         assert!(instance.put_secret("m", "a", "k", sentinel(1)).is_err());
     }
 
-    // Client construction is real: with no credentials configured
-    // (and no ADC on the machine) the auth failure surfaces as a
-    // Wrapped error instead of the old NotImplemented stub.
+    // Client construction is real: the ADC chain resolves
+    // `GOOGLE_APPLICATION_CREDENTIALS` at build time. Pointing it at a
+    // missing file makes the auth failure surface as a Wrapped error
+    // instead of the old NotImplemented stub (and avoids the metadata
+    // server probe of a credential-less machine).
     #[test]
-    fn put_secret_without_credentials_surfaces_the_auth_error() {
+    fn put_secret_with_missing_adc_file_surfaces_the_auth_error() {
         let _env = ENV_LOCK.lock().unwrap();
-        let _g1 = EnvVarGuard::remove("GOOGLE_APPLICATION_CREDENTIALS");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("missing-adc.json");
+        let _g1 = EnvVarGuard::set(
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            missing.to_string_lossy().into_owned(),
+        );
         let _g2 = EnvVarGuard::remove("GOOGLE_APPLICATION_CREDENTIALS_JSON");
         let mut instance = GcpKmsBackend.open(&Options::new()).expect("open");
         let err = instance.put_secret("m", "a", "k", sentinel(1)).unwrap_err();

@@ -26,16 +26,18 @@ default = []
 # `behavior-version-latest` via the SDK's own features if they need them.
 aws-kms = ["dep:aws-config", "dep:aws-sdk-kms"]
 
-# Google Cloud Key Management Service. Pulls `google-cloud-kms`, the
-# high-level async KMS client. The `google-cloud-gax` transport comes
-# transitively.
-gcp-kms = ["dep:google-cloud-kms", "dep:google-cloud-auth"]
+# Google Cloud Key Management Service. Pulls `google-cloud-kms-v1`, the
+# generated async KMS client, plus `google-cloud-auth` (ADC and explicit
+# credential builders), `serde_json` (parse credentials JSON), and the
+# `google-cloud-gax` / `google-cloud-gax-internal` transport chain.
+gcp-kms = ["dep:google-cloud-kms-v1", "dep:google-cloud-auth", "dep:serde_json"]
 
-# Azure Key Vault. Pulls `azure_security_keyvault`; the shared
-# `azure_core` types it depends on come in transitively at the matching
-# 0.21.x version (the Azure SDK for Rust keeps the major version
-# aligned across its crates).
-azure-keyvault = ["dep:azure-security-keyvault", "dep:azure-identity", "dep:azure-core", "dep:sha2", "dep:base64"]
+# Azure Key Vault. Pulls `azure_security_keyvault_keys` (the Key Vault
+# keys client), `azure_identity` (credentials), and `azure_core` (the
+# shared `Secret` / HTTP types). The Azure SDK for Rust keeps the major
+# version aligned across its crates (1.x). `sha2` hashes the message
+# client-side because Key Vault signs digests.
+azure-keyvault = ["dep:azure-security-keyvault-keys", "dep:azure-identity", "dep:azure-core", "dep:sha2"]
 
 
 [package.metadata.docs.rs]
@@ -53,22 +55,25 @@ aws-config = { version = "1.10", default-features = false, features = ["behavior
 aws-sdk-kms = { version = "1.114", default-features = false, features = ["behavior-version-latest", "default-https-client"], optional = true }
 
 # --- Google Cloud KMS ----------------------------------------------------
-google-cloud-kms = { version = "0.6", default-features = false, features = ["auth"], optional = true }
-google-cloud-auth = { version = "1.16", default-features = false, optional = true }
+google-cloud-kms-v1 = { version = "1.18", optional = true }
+google-cloud-auth = { version = "1.20", default-features = false, optional = true }
+serde_json = { workspace = true, optional = true }
 
 # --- Azure Key Vault -----------------------------------------------------
-# Renamed to `azure_security_keyvault` on crates.io; the local alias
-# avoids Rust's snake_case lints tripping on the underscore-heavy
-# upstream crate name when consumers reference it from feature flags.
-azure-security-keyvault = { version = "0.21", default-features = false, optional = true, package = "azure_security_keyvault" }
-azure-identity = { version = "0.21", default-features = false, optional = true, package = "azure_identity" }
-azure-core = { version = "0.21", default-features = false, optional = true, package = "azure_core" }
+# Upstream crate names use underscores (`azure_security_keyvault_keys`,
+# `azure_identity`, `azure_core`); the local kebab-case aliases keep the
+# Cargo feature names readable. Default features keep the `azure_core`
+# HTTP transport (`reqwest` + `rustls` + `tokio`) enabled.
+azure-security-keyvault-keys = { version = "1.0", optional = true, package = "azure_security_keyvault_keys" }
+azure-identity = { version = "1.0", optional = true, package = "azure_identity" }
+azure-core = { version = "1.1", optional = true, package = "azure_core" }
 sha2 = { workspace = true, optional = true }
-base64 = { version = "0.23", optional = true }
 
 [dev-dependencies]
+# Used by the `aws_kms` test stub to base64-encode a canned signature.
+base64 = "0.23"
 tempfile = { workspace = true }
-wiremock = "0.6" 
+wiremock = "0.6"
 
 [package.metadata.cargo-machete]
 # `inventory` is consumed by a workspace macro (register_transport!,
