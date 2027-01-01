@@ -4,11 +4,10 @@ description: Use Confium as the threshold signing layer behind your existing PKC
 audience: ca-operator, security-engineer
 ---
 
-> **⚠️ Implementation status:** Some CLI commands referenced in this
-> recipe (e.g., `threshold refresh`, `share-export`, `transparency ots`)
-> are not yet implemented. The underlying crate APIs exist; the CLI
-> wrappers are in progress for a future release. Use the Rust API directly
-> or wait for the CLI command.
+> **⚠️ Implementation status:** The `confium-pkcs11-server` binary ships;
+> the client PKCS#11 shared-library shim described under *Install the client
+> module* is still a stub library. The crate APIs exist; the shim is in
+> progress for a future release.
 
 
 
@@ -120,7 +119,7 @@ openssl req -engine pkcs11 -keyform engine \
 
 - **Latency** — every PKCS#11 sign op now requires a threshold ceremony (~200ms-2s depending on scheme + network). Applications that sign thousands of ops per second will be slower.
 - **Key generation** — PKCS#11 `C_GenerateKeyPair` doesn't map cleanly to threshold DKG. Use `confium threshold dkg` separately, then register the resulting key as a token.
-- **Algorithm support** — Confium currently supports ECDSA-P256 and Ed25519 via PKCS#11. RSA support follows in a later release.
+- **Algorithm support** — the PKCS#11 v3.2 server dispatches `CKM_RSA_PKCS`, `CKM_ECDSA`, `CKM_ML_DSA`, `CKM_ML_KEM` and `CKM_SLH_DSA` to threshold quorums; see the [Capabilities](/docs/capabilities/) matrix.
 
 ## See also
 
