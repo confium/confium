@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Other
 
+- Release v0.10.45 by @[object]
+
+### Fixed
+
+- Migrate GCP and Azure SDKs to clear Dependabot alerts by @[object]
+
+### Other
+
 - Mark internal crates as internal and add the facade migration map ([#651](https://github.com/confium/confium/pull/651)) by @[object]
 
 ### Other
