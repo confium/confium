@@ -47,11 +47,14 @@
 //! `SPDZ-KECCAK-MPC` Noise e2e test). [`SessionSponge::new`] /
 //! [`SessionSponge::new_for_suite`] take their MAC key, triples and
 //! `SK.seed` input sharing from the trusted preprocessor;
-//! [`SessionSponge::new_two_party_ot`] (#739) is the two-party path with no
-//! trusted preprocessor for the SHAKE sets: key shares are a fresh OT key
-//! pair, each permutation's 600 triples are generated lazily from the
-//! two-party OT stack in bounded batches, and owned `SK.seed` inputs are
-//! authenticated through COT authenticated bits. The lower hypertree layers
+//! [`SessionSponge::new_two_party_ot`] /
+//! [`SessionSponge::new_two_party_ot_for_suite`] (#739, #767) is the
+//! two-party path with no trusted preprocessor for all twelve FIPS 205
+//! parameter sets: key shares are a fresh OT key pair, each permutation's
+//! 600 triples (4,200 per SHA-256 compression for the SHA2 sets) are
+//! generated lazily from the two-party OT stack in bounded batches, and
+//! owned `SK.seed` inputs are authenticated through COT authenticated bits.
+//! The lower hypertree layers
 //! and FORS of the full signing entry point remain on the semi-honest
 //! in-process simulator; the signature is byte-identical to deterministic
 //! FIPS 205 signing and verifies with the unmodified `slh-dsa` verifier.
@@ -301,11 +304,14 @@ impl OtTriplePool {
 /// the trusted dealer holding `alpha` and its degree-1 shares; every hash
 /// preprocesses fresh authenticated triples under the same `alpha`
 /// ([`trusted_triples`]). The two-party OT path
-/// ([`SessionSponge::new_two_party_ot`], #739, SHAKE sets) instead takes
-/// its key shares from the OT stack (`α = Δ0 ⊕ Δ1`), generates every
-/// permutation's triples lazily from OT under that key, and authenticates
-/// owned inputs (`SK.seed` shares) through COT authenticated bits — no
-/// trusted preprocessor and no global `alpha` in one place.
+/// ([`SessionSponge::new_two_party_ot`] /
+/// [`SessionSponge::new_two_party_ot_for_suite`], #739, #767, all twelve
+/// FIPS 205 sets) instead takes its key shares from the OT stack
+/// (`α = Δ0 ⊕ Δ1`), generates every hash's triples lazily from OT under
+/// that key (600 per permutation for SHAKE, 4,200 per SHA-256 compression
+/// for SHA2), and authenticates owned inputs (`SK.seed` shares) through
+/// COT authenticated bits — no trusted preprocessor and no global `alpha`
+/// in one place.
 pub struct SessionSponge {
     party_count: usize,
     /// Plaintext global MAC key of the trusted-preprocessor path (unused —
@@ -374,13 +380,30 @@ impl SessionSponge {
     /// Returns [`Error::Randomness`] or [`Error::MalformedShare`] if the OT
     /// stack fails.
     pub fn new_two_party_ot() -> Result<Self> {
+        Self::new_two_party_ot_for_suite(HashSuite::Shake)
+    }
+
+    /// Create a **two-party OT-backed** sponge for hash `suite` (#739,
+    /// #767, all twelve FIPS 205 sets): the Boolean MAC key shares are a
+    /// fresh two-party OT key pair (`α = Δ0 ⊕ Δ1`), the SHAKE sets generate
+    /// every Keccak permutation's 600 authenticated triples lazily from the
+    /// two-party OT stack in bounded batches and the SHA2 sets do the same
+    /// for every SHA-256 compression's 4,200 triples; owned `SK.seed` inputs
+    /// are authenticated through COT authenticated bits plus the owner's
+    /// one-time-padded difference. No trusted preprocessor is involved.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Randomness`] or [`Error::MalformedShare`] if the OT
+    /// stack fails.
+    pub fn new_two_party_ot_for_suite(suite: HashSuite) -> Result<Self> {
         let key = AuthKey::random().map_err(ot_error)?;
         Ok(Self {
             party_count: 2,
             alpha: 0,
             alpha_shares: key.alpha_shares().to_vec(),
             ot: Some(OtTriplePool::new(key)),
-            suite: HashSuite::Shake,
+            suite,
             hashes: 0,
             triples: 0,
         })
@@ -531,7 +554,8 @@ impl SessionSponge {
     }
 
     /// Run one SHA-256 compression across `n` `SPDZ-SHA2-MPC` sessions with
-    /// fresh triples under `alpha`; returns each party's decoded output
+    /// fresh triples under `alpha` (trusted path) or fresh OT-generated
+    /// triples (two-party OT path); returns each party's decoded output
     /// chaining-state share and opened digest words.
     fn run_compression(
         &mut self,
@@ -539,12 +563,10 @@ impl SessionSponge {
         blocks: &[[AuthLane; spdz_sha2::BLOCK_LANES]],
         open_words: usize,
     ) -> Result<Vec<([AuthLane; spdz_sha2::STATE_LANES], Vec<u64>)>> {
-        if self.ot.is_some() {
-            return Err(Error::RosterConfig(
-                "the two-party OT session sponge supports the six SLH-DSA-SHAKE-* parameter sets",
-            ));
-        }
-        let triples = trusted_triples(self.alpha, self.party_count, spdz_sha2::SHA256_TRIPLES)?;
+        let triples = match &mut self.ot {
+            Some(pool) => pool.take_triples(spdz_sha2::SHA256_TRIPLES)?,
+            None => trusted_triples(self.alpha, self.party_count, spdz_sha2::SHA256_TRIPLES)?,
+        };
         self.run_compression_with(states, blocks, open_words, &triples)
     }
 
@@ -1155,22 +1177,25 @@ pub fn mpc_xmss_layer_session_spdz(
     })
 }
 
-/// Two-party OT-preprocessed form of [`mpc_xmss_layer_session_spdz`] (#739):
-/// the same per-permutation `SPDZ-KECCAK-MPC` session layer, but driven by
-/// [`SessionSponge::new_two_party_ot`] — key shares, per-permutation triples
-/// and the `SK.seed` input authentication all come from the two-party OT
-/// stack in bounded batches on demand (no trusted preprocessor).
+/// Two-party OT-preprocessed form of [`mpc_xmss_layer_session_spdz`]
+/// (#739, #767): the same per-hash session layer, but driven by
+/// [`SessionSponge::new_two_party_ot_for_suite`] — key shares, per-hash
+/// triples and the `SK.seed` input authentication all come from the
+/// two-party OT stack in bounded batches on demand (no trusted
+/// preprocessor).
 ///
-/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use the
-/// trusted-preprocessor `SPDZ-SHA2-MPC` session path). Requires exactly two
-/// participants; n > 2 stays on the trusted-preprocessor path until
-/// multi-party OT preprocessing lands (#738).
+/// Covers all twelve FIPS 205 parameter sets: the six `SLH-DSA-SHAKE-*`
+/// sets run `SPDZ-KECCAK-MPC` sessions (600 triples per permutation), the
+/// six `SLH-DSA-SHA2-*` sets run `SPDZ-SHA2-MPC` sessions (4,200 triples
+/// per SHA-256 compression, so the OT preprocessing cost is ≈ 7× the SHAKE
+/// path per hash). Requires exactly two participants; n > 2 stays on the
+/// trusted-preprocessor path until multi-party OT preprocessing lands
+/// (#738).
 ///
 /// # Errors
 ///
-/// Returns [`Error::RosterConfig`] unless two participants are active (or for
-/// a SHA2 parameter set), and propagates share-list conversion,
-/// authenticated session and OT errors.
+/// Returns [`Error::RosterConfig`] unless two participants are active, and
+/// propagates share-list conversion, authenticated session and OT errors.
 pub fn mpc_xmss_layer_session_spdz_ot_two_party(
     shares: &[&PartyShare],
     layer: u32,
@@ -1185,11 +1210,6 @@ pub fn mpc_xmss_layer_session_spdz_ot_two_party(
         ));
     }
     let dims = SlhDims::of(xor_shares.params)?;
-    if dims.suite != HashSuite::Shake {
-        return Err(Error::RosterConfig(
-            "the two-party OT session sponge supports the six SLH-DSA-SHAKE-* parameter sets",
-        ));
-    }
     if msg_n.len() != dims.n {
         return Err(Error::RosterConfig("msg_n must be n bytes"));
     }
@@ -1199,7 +1219,7 @@ pub fn mpc_xmss_layer_session_spdz_ot_two_party(
         pk_seed,
         sk_seed_shares: &xor_shares.sk_seed,
     };
-    let mut sponge = SessionSponge::new_two_party_ot()?;
+    let mut sponge = SessionSponge::new_two_party_ot_for_suite(dims.suite)?;
     let (sig_and_auth, root) =
         session_xmss_layer(&tree, layer, idx_tree, idx_leaf, msg_n, &mut sponge)?;
     Ok(SpdzXmssLayerOutput {
@@ -1313,6 +1333,39 @@ pub fn mpc_sign_sha2_top_layer_session_spdz(
     let framed = frame_fips205_ctx(ctx, msg)?;
     let (signature, triples) =
         crate::mpc_prf::mpc_sign_sha2_internal_top_session_spdz(shares, &framed, opt_rand)?;
+    Ok(SpdzSignOutput { signature, triples })
+}
+
+/// Two-party OT-preprocessed form of
+/// [`mpc_sign_sha2_top_layer_session_spdz`] (#767): the top XMSS tree is
+/// evaluated compression-by-compression as `SPDZ-SHA2-MPC` sessions over
+/// the framework round engine with every session's preprocessing drawn
+/// lazily from the two-party OT stack
+/// ([`SessionSponge::new_two_party_ot_for_suite`], no trusted
+/// preprocessor). The lower hypertree layers and FORS stay on the
+/// semi-honest in-process simulator, and the signature is byte-identical to
+/// deterministic FIPS 205 signing.
+///
+/// Note the OT preprocessing cost: the top tree is ≈ 4.5k SHA-256
+/// compressions × 4,200 64-lane triples = ≈ 18.8M triples (≈ 14.5B IKNP
+/// OTs) — ≈ 7× the SHAKE top tree's ≈ 2.5M triples — so a full run is
+/// offline-heavy (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or the active roster
+/// is not exactly two parties, and propagates signing, session and OT errors.
+pub fn mpc_sign_sha2_top_layer_session_spdz_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    let framed = frame_fips205_ctx(ctx, msg)?;
+    let (signature, triples) =
+        crate::mpc_prf::mpc_sign_sha2_internal_top_session_spdz_ot_two_party(
+            shares, &framed, opt_rand,
+        )?;
     Ok(SpdzSignOutput { signature, triples })
 }
 
@@ -1539,6 +1592,22 @@ mod tests {
         assert_eq!(sha2_sponge.suite(), HashSuite::Sha2L1);
         assert_eq!(sha2_sponge.permutations(), 0);
         assert_eq!(sha2_sponge.compressions(), 0);
+        // Two-party OT sponges are always two-party and report the configured
+        // suite and hash counters before any OT preprocessing is generated.
+        for suite in [HashSuite::Shake, HashSuite::Sha2L1, HashSuite::Sha2L35] {
+            let ot = SessionSponge::new_two_party_ot_for_suite(suite).expect("ot sponge");
+            assert_eq!(ot.suite(), suite);
+            assert_eq!(ot.party_count(), 2);
+            assert_eq!(ot.hash_count(), 0);
+            assert_eq!(ot.triples_consumed(), 0);
+        }
+        let ot_shake = SessionSponge::new_two_party_ot().expect("ot shake sponge");
+        assert_eq!(ot_shake.suite(), HashSuite::Shake);
+        assert_eq!(ot_shake.permutations(), 0);
+        let ot_sha2 =
+            SessionSponge::new_two_party_ot_for_suite(HashSuite::Sha2L1).expect("ot sha2 sponge");
+        assert_eq!(ot_sha2.compressions(), 0);
+        assert_eq!(ot_sha2.permutations(), 0);
     }
 
     /// SHA2 session sponge (#767): `PRF` opened (one SHA-256 compression) and
@@ -1668,7 +1737,9 @@ mod tests {
             mpc_xmss_layer_session_spdz_ot_two_party(&subset, 0, 0, 0, &[0u8; 8]),
             Err(Error::RosterConfig(_))
         ));
-        // SHA2 sets validate msg_n the same way, and stay off the OT path.
+        // SHA2 sets validate the same way on both paths; the OT path now
+        // accepts all twelve FIPS 205 sets (bad msg_n / 3-party rosters are
+        // still rejected before any OT preprocessing is generated).
         let sha2_params = ParameterSet::Sha2_128f;
         let (_, sha2_parsed, _) = test_shares(sha2_params, 2, 3);
         let sha2_subset = [&sha2_parsed[0], &sha2_parsed[2]];
@@ -1677,7 +1748,13 @@ mod tests {
             Err(Error::RosterConfig(_))
         ));
         assert!(matches!(
-            mpc_xmss_layer_session_spdz_ot_two_party(&sha2_subset, 0, 0, 0, &[0u8; 16]),
+            mpc_xmss_layer_session_spdz_ot_two_party(&sha2_subset, 0, 0, 0, &[0u8; 8]),
+            Err(Error::RosterConfig(_))
+        ));
+        let sha2_three_share = test_shares(sha2_params, 3, 3).1;
+        let sha2_three: Vec<&PartyShare> = sha2_three_share.iter().collect();
+        assert!(matches!(
+            mpc_xmss_layer_session_spdz_ot_two_party(&sha2_three, 0, 0, 0, &[0u8; 16]),
             Err(Error::RosterConfig(_))
         ));
     }
@@ -1733,6 +1810,49 @@ mod tests {
         eprintln!(
             "session_sponge_two_party_ot_prf_and_f_chain: 3 OT-preprocessed permutations \
              (1800 consumed triples, 2048 generated) in {:.2} s",
+            started.elapsed().as_secs_f64()
+        );
+    }
+
+    /// Two-party OT-backed SHA2 session sponge (#767): one opened `PRF`
+    /// (exactly one SHA-256 compression, 4,200 OT-generated 64-lane triples)
+    /// through
+    /// [`SessionSponge::new_two_party_ot_for_suite`] matches plaintext
+    /// FIPS 205 SHA2 `PRF`.
+    #[test]
+    #[ignore = "heavy: one OT-preprocessed SPDZ-SHA2-MPC compression session (4,200 OT triples ≈ 3.2M IKNP OTs); run with -- --ignored"]
+    fn session_sponge_two_party_ot_sha2_prf_matches_plaintext() {
+        let started = std::time::Instant::now();
+        let params = ParameterSet::Sha2_128f;
+        let suite = params.hash_suite();
+        let (seed, parsed, _) = test_shares(params, 2, 3);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = SlhDims::of(xor.params).expect("dims");
+        let n = dims.n;
+        let pk_seed = &xor.verification_key[..n];
+        let plain_sk_seed = &seed[..n];
+        let adrs = adrs_wots_prf(2, 5, 1, 7);
+        let plain_sk = pub_f(suite, pk_seed, &adrs, plain_sk_seed);
+
+        let mut sponge = SessionSponge::new_two_party_ot_for_suite(suite).expect("ot sha2 sponge");
+        assert_eq!(sponge.party_count(), 2);
+        assert_eq!(sponge.suite(), suite);
+        let opened_sk = sponge
+            .prf_sk(pk_seed, &adrs, &xor.sk_seed, true)
+            .expect("ot sha2 session prf_sk");
+        assert_eq!(
+            opened_sk.opened.as_deref(),
+            Some(plain_sk.as_slice()),
+            "opened SHA2 PRF output matches plaintext"
+        );
+        // One SHA-256 compression, 4,200 consumed triples.
+        assert_eq!(sponge.compressions(), 1);
+        assert_eq!(sponge.permutations(), 0);
+        assert_eq!(sponge.triples_consumed(), spdz_sha2::SHA256_TRIPLES);
+        eprintln!(
+            "session_sponge_two_party_ot_sha2_prf: 1 OT-preprocessed SHA-256 compression \
+             (4200 consumed triples, 4200 generated) in {:.2} s",
             started.elapsed().as_secs_f64()
         );
     }
@@ -1855,5 +1975,35 @@ mod tests {
             "OT session top-layer signature must be bit-identical to deterministic FIPS 205 signing"
         );
         assert!(out.permutations() > 4000, "got {}", out.permutations());
+    }
+
+    /// Full FIPS 205 SHA2-128f signature with the top XMSS tree evaluated as
+    /// `SPDZ-SHA2-MPC` sessions whose preprocessing is drawn from the
+    /// streaming two-party OT stack (#767, no trusted preprocessor).
+    ///
+    /// Offline-heavy: the top tree is ≈ 4.5k SHA-256 compressions × 4,200
+    /// 64-lane triples = ≈ 18.8M triples (≈ 14.5B IKNP OTs) — ≈ 7× the SHAKE
+    /// top tree. The OT wiring for the SHA2 session sponge itself is covered
+    /// at bounded scale by
+    /// `session_sponge_two_party_ot_sha2_prf_matches_plaintext`; see
+    /// `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`.
+    #[test]
+    #[ignore = "heavy: SHA2-128f top XMSS tree (≈18.8M triples, ≈14.5B IKNP OTs) via two-party OT sessions; run with --release --ignored"]
+    fn mpc_sign_sha2_top_layer_session_spdz_ot_two_party_verifies() {
+        let params = ParameterSet::Sha2_128f;
+        let (seed, parsed, vk) = test_shares(params, 2, 3);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"OT SPDZ session top-XMSS-tree FIPS 205 SHA2 signing";
+        let out = mpc_sign_sha2_top_layer_session_spdz_ot_two_party(&subset, msg, &[], None)
+            .expect("ot session sha2 sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(
+            out.signature, plain,
+            "OT session SHA2 top-layer signature must be bit-identical to deterministic FIPS 205 signing"
+        );
+        assert!(out.triples > 10_000_000, "got {} triples", out.triples);
     }
 }

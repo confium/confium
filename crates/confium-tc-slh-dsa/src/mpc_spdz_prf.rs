@@ -29,13 +29,14 @@
 //! (MAC key, authenticated triples) comes from the OS RNG (trusted
 //! preprocessor); the `SK.seed` input sharing is taken as given from the
 //! `GF(2^8)` Lagrange conversion over the Dealer shares; there is no network
-//! round engine yet. The two-party OT paths (#739:
+//! round engine yet. The two-party OT paths (#739, #767:
 //! [`spdz_xmss_layer_ot_two_party`], [`spdz_sign_shake_ot_two_party`],
-//! [`spdz_pk_root_ot_two_party`], built on
+//! [`spdz_sign_sha2_ot_two_party`], [`spdz_pk_root_ot_two_party`], built on
 //! `SpdzContext::from_two_party_ot`) replace the trusted preprocessor for a
 //! two-party roster with streaming OT-generated triples, alpha shares and
-//! OT-authenticated owned inputs; multi-party OT preprocessing is #738.
-//! See `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`.
+//! OT-authenticated owned inputs — for all twelve FIPS 205 parameter sets
+//! (SHAKE and SHA2); multi-party OT preprocessing is #738. See
+//! `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`.
 
 use confium_tc::boolean_mpc::BooleanMpcError;
 use confium_tc::boolean_mpc::sha2::{
@@ -704,23 +705,25 @@ pub fn spdz_xmss_layer(
     )
 }
 
-/// Two-party OT-preprocessed form of [`spdz_xmss_layer`] (#739): the same
-/// authenticated XMSS layer circuit, but the [`SpdzContext`] is the
+/// Two-party OT-preprocessed form of [`spdz_xmss_layer`] (#739, #767): the
+/// same authenticated XMSS layer circuit, but the [`SpdzContext`] is the
 /// streaming two-party OT-backed context
 /// ([`SpdzContext::from_two_party_ot`]) — triples, alpha shares and the
 /// `SK.seed` input authentication all come from the OT stack, with triples
 /// replenished lazily in bounded batches, and no trusted preprocessor.
 ///
-/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use the
-/// trusted-preprocessor [`spdz_xmss_layer`] path). Requires exactly two
-/// participants; n > 2 stays on the trusted-preprocessor path until
-/// multi-party OT preprocessing is wired.
+/// Covers all twelve FIPS 205 parameter sets: the six `SLH-DSA-SHAKE-*`
+/// sets run the authenticated Keccak permutation (600 triples per hash) and
+/// the six `SLH-DSA-SHA2-*` sets the authenticated SHA-256 compression
+/// (4,200 triples per hash, so the OT preprocessing cost is ≈ 7× the SHAKE
+/// path per hash). Requires exactly two participants; n > 2 stays on the
+/// trusted-preprocessor path until multi-party OT preprocessing is wired.
 ///
 /// # Errors
 ///
 /// Returns [`Error::RosterConfig`] unless `shares` holds exactly two
-/// participants (or for a SHA2 parameter set), and propagates share-list
-/// conversion, authenticated sponge and OT errors.
+/// participants, and propagates share-list conversion, authenticated sponge
+/// and OT errors.
 pub fn spdz_xmss_layer_ot_two_party(
     shares: &[&PartyShare],
     layer: u32,
@@ -739,7 +742,7 @@ pub fn spdz_xmss_layer_ot_two_party(
         msg_n,
         &mut ctx,
         &mut ws,
-        FamilyFilter::Shake,
+        FamilyFilter::Any,
     )
 }
 
@@ -1093,9 +1096,9 @@ fn spdz_sign_internal_impl(
 /// authenticated through COT authenticated bits. No trusted preprocessor is
 /// used.
 ///
-/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use the
-/// trusted-preprocessor [`spdz_sign_sha2_internal`] path). Requires exactly
-/// two participants; n > 2 stays on the trusted-preprocessor path until
+/// Covers the six `SLH-DSA-SHAKE-*` parameter sets (the SHA2 sets use
+/// [`spdz_sign_sha2_internal_ot_two_party`]). Requires exactly two
+/// participants; n > 2 stays on the trusted-preprocessor path until
 /// multi-party OT preprocessing is wired. Note the OT preprocessing cost
 /// scales with the number of 64-lane triples consumed (≈ 55M for a full
 /// `SLH-DSA-SHAKE-128f` signature), so full-scale OT runs are offline-heavy
@@ -1119,6 +1122,46 @@ pub fn spdz_sign_shake_internal_ot_two_party(
         msg,
         opt_rand,
         FamilyFilter::Shake,
+        &mut ctx,
+        &mut ws,
+    )
+}
+
+/// Two-party OT-preprocessed form of [`spdz_sign_sha2_internal`] (#767):
+/// the identical SPDZ SLH-DSA SHA2 signing circuit, driven by the streaming
+/// two-party OT-backed [`SpdzContext`] ([`SpdzContext::from_two_party_ot`])
+/// instead of the OS-RNG trusted preprocessor — every SHA-256 compression's
+/// 4,200 triples are generated from the OT stack in bounded batches on
+/// demand, alpha shares are the two parties' OT key shares, and owned
+/// `SK.seed`/`SK.prf` inputs are authenticated through COT authenticated
+/// bits. No trusted preprocessor is used.
+///
+/// Covers the six `SLH-DSA-SHA2-*` parameter sets (the SHAKE sets use
+/// [`spdz_sign_shake_internal_ot_two_party`]). Requires exactly two
+/// participants; n > 2 stays on the trusted-preprocessor path until
+/// multi-party OT preprocessing is wired. Note the OT preprocessing cost: a
+/// full `SLH-DSA-SHA2-128f` signature consumes ≈ 92k SHA-256 compressions
+/// ≈ 380M 64-lane triples (≈ 292B IKNP OTs), so full-scale OT runs are
+/// offline-heavy (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] unless `shares` holds exactly two
+/// participants, and propagates share conversion, authenticated sponge,
+/// [`Error::MacCheckFailed`] and OT errors.
+pub fn spdz_sign_sha2_internal_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    let xor_shares = shamir_to_xor_seed_shares(shares)?;
+    let mut ctx = two_party_ot_context(xor_shares.sk_seed.len())?;
+    let mut ws = Sha2Workspace::new();
+    spdz_sign_with_ctx(
+        &xor_shares,
+        msg,
+        opt_rand,
+        FamilyFilter::Sha2,
         &mut ctx,
         &mut ws,
     )
@@ -1246,6 +1289,26 @@ pub fn spdz_sign_sha2(
     spdz_sign_sha2_internal(shares, &frame_fips205(ctx, msg)?, opt_rand)
 }
 
+/// Pure external FIPS 205 `SLH-DSA.Sign(M, ctx)` with the whole signing
+/// computation under SPDZ-authenticated Boolean MPC on the two-party OT
+/// preprocessing path (#767, see [`spdz_sign_sha2_internal_ot_two_party`])
+/// for any `SLH-DSA-SHA2-*` parameter set. Prepends `[0x00, ctx.len(), ctx]`
+/// per FIPS 205 §10.2.
+///
+/// # Errors
+///
+/// Returns [`Error::RosterConfig`] if `ctx.len() > 255` or the roster is not
+/// exactly two parties, or propagates [`spdz_sign_sha2_internal_ot_two_party`]
+/// errors.
+pub fn spdz_sign_sha2_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    ctx: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<SpdzSignOutput> {
+    spdz_sign_sha2_internal_ot_two_party(shares, &frame_fips205(ctx, msg)?, opt_rand)
+}
+
 /// Derive the public key root `PK.root` from the signing-seed shares inside
 /// the SPDZ-authenticated MPC layer (#664, #740): evaluate the top XMSS tree
 /// (layer `d − 1`, tree 0) over the shared `SK.seed` via
@@ -1266,10 +1329,10 @@ pub fn spdz_pk_root(shares: &[&PartyShare]) -> Result<Vec<u8>> {
     spdz_pk_root_with_ctx(&xor_shares, &mut ctx, &mut ws)
 }
 
-/// Two-party OT-preprocessed form of [`spdz_pk_root`] (#739): the same
-/// SPDZ top-XMSS-tree derivation over the streaming two-party OT-backed
-/// [`SpdzContext`] (no trusted preprocessor). Covers the six
-/// `SLH-DSA-SHAKE-*` parameter sets.
+/// Two-party OT-preprocessed form of [`spdz_pk_root`] (#739, #767): the
+/// same SPDZ top-XMSS-tree derivation over the streaming two-party
+/// OT-backed [`SpdzContext`] (no trusted preprocessor). Covers all twelve
+/// FIPS 205 parameter sets (SHAKE and SHA2).
 ///
 /// # Errors
 ///
@@ -1659,6 +1722,33 @@ mod tests {
         assert!(out.permutations() > 90_000, "got {}", out.permutations());
     }
 
+    /// Full FIPS 205 SHA2-128f signature with every SPDZ layer driven from
+    /// the streaming two-party OT stack (#767, no trusted preprocessor).
+    ///
+    /// Offline-heavy: a full `SLH-DSA-SHA2-128f` signing consumes ≈ 92k
+    /// SHA-256 compressions ≈ 380M 64-lane triples (≈ 292B IKNP OTs) — far
+    /// beyond a practical wall-time budget; the SHA2 OT wiring is covered at
+    /// bounded scale by `spdz_sha2_prf_sk_ot_two_party_matches_plaintext`
+    /// (see `SECURITY.md` and `docs/DISTRIBUTED-FEASIBILITY.md`).
+    #[test]
+    #[ignore = "heavy: full SPDZ SLH-DSA-SHA2 signing (≈380M triples, ≈292B IKNP OTs via two-party OT); run with --release --ignored"]
+    fn spdz_sign_sha2_full_ot_two_party_matches_single_holder() {
+        let params = ParameterSet::Sha2_128f;
+        let (seed, parsed, vk) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let msg = b"full OT two-party SPDZ SLH-DSA-SHA2-128f";
+        let out = spdz_sign_sha2_ot_two_party(&subset, msg, &[], None).expect("spdz ot sign");
+        assert_eq!(out.signature.len(), params.signature_size());
+        crate::inprocess::verify(params, &vk, msg, &out.signature)
+            .expect("standard FIPS 205 verify");
+        let plain = sig::sign(params, &seed, &vk, msg).expect("single-holder sign");
+        assert_eq!(
+            out.signature, plain,
+            "SPDZ OT SHA2 signature must be bit-identical"
+        );
+        assert!(out.triples > 300_000_000, "got {} triples", out.triples);
+    }
+
     #[test]
     fn spdz_prf_sk_opens_to_the_semi_honest_value() {
         // spdz_open on an honest single-permutation transcript returns the
@@ -1907,5 +1997,88 @@ mod tests {
         let root = spdz_pk_root(&subset).expect("spdz pk root");
         assert_eq!(root.len(), dims.n);
         assert_eq!(root.as_slice(), &vk[dims.n..2 * dims.n]);
+    }
+
+    /// Two-party OT equivalents for the SHA2 sets (#767): fast input
+    /// validation that rejects bad rosters / inputs before generating any OT
+    /// preprocessing.
+    #[test]
+    fn spdz_sha2_ot_two_party_rejects_bad_inputs() {
+        let params = ParameterSet::Sha2_128f;
+        let (_, parsed, _) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        // Wrong opt_rand length is rejected before any MPC work.
+        assert!(matches!(
+            spdz_sign_sha2_internal_ot_two_party(&subset, b"msg", Some(&[0u8; 8])),
+            Err(Error::RosterConfig(_))
+        ));
+        // Over-long FIPS 205 context is rejected at framing.
+        assert!(matches!(
+            spdz_sign_sha2_ot_two_party(&subset, b"msg", &[0u8; 256], None),
+            Err(Error::RosterConfig(_))
+        ));
+        // A SHAKE roster is rejected by the SHA2 OT entry point (family check).
+        let (_, shake_parsed, _) = test_shares(ParameterSet::Shake128f);
+        let shake_subset = [&shake_parsed[0], &shake_parsed[2]];
+        assert!(matches!(
+            spdz_sign_sha2_internal_ot_two_party(&shake_subset, b"msg", None),
+            Err(Error::RosterConfig(_))
+        ));
+        // Three-party rosters are rejected on every SHA2 OT entry point.
+        let kp = sig::keygen(params).expect("keygen");
+        let dealt = dealer_share(&kp.seed, &kp.verification_key, params, 3, 3).expect("deal");
+        let parsed3: Vec<_> = dealt
+            .shares
+            .iter()
+            .map(|b| parse_share(b).expect("parse"))
+            .collect();
+        let three: Vec<&PartyShare> = parsed3.iter().collect();
+        assert!(matches!(
+            spdz_sign_sha2_internal_ot_two_party(&three, b"msg", None),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            spdz_sign_sha2_ot_two_party(&three, b"msg", &[], None),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            spdz_xmss_layer_ot_two_party(&three, 0, 0, 0, &[0u8; 16]),
+            Err(Error::RosterConfig(_))
+        ));
+        assert!(matches!(
+            spdz_pk_root_ot_two_party(&three),
+            Err(Error::RosterConfig(_))
+        ));
+    }
+
+    /// OT two-party path for SHA2 (#767): one `spdz_prf_sk` (one SHA-256
+    /// compression, 4,200 OT-generated 64-lane triples from
+    /// `two_party_ot_context`) opened and compared against plaintext FIPS 205
+    /// SHA2 `PRF`.
+    #[test]
+    #[ignore = "heavy: one OT-preprocessed SHA-256 compression (4,200 triples ≈ 3.2M IKNP OTs); run with -- --ignored"]
+    fn spdz_sha2_prf_sk_ot_two_party_matches_plaintext() {
+        let started = std::time::Instant::now();
+        let params = ParameterSet::Sha2_128f;
+        let suite = params.hash_suite();
+        let (seed, parsed, _) = test_shares(params);
+        let subset = [&parsed[0], &parsed[2]];
+        let xor = shamir_to_xor_seed_shares(&subset).expect("xor shares");
+        let dims = SlhDims::of(xor.params).expect("dims");
+        let pk_seed = &xor.verification_key[..dims.n];
+        let adrs = adrs_wots_prf(3, 42, 7, 11);
+        let expected = pub_f(suite, pk_seed, &adrs, &seed[..dims.n]);
+
+        let mut ctx = two_party_ot_context(2).expect("ot two-party ctx");
+        let sk =
+            spdz_prf_sk(suite, pk_seed, &adrs, &xor.sk_seed, &mut ctx).expect("ot sha2 prf_sk");
+        let out = spdz_open(&sk, &mut ctx).expect("ot sha2 open");
+        assert_eq!(out, expected, "OT-preprocessed SHA2 PRF output");
+        assert_eq!(ctx.triples_consumed(), 4_200);
+        eprintln!(
+            "spdz_sha2_prf_sk_ot_two_party: 1 OT-preprocessed SHA-256 compression \
+             (4200 consumed triples, 5120 generated) in {:.2} s",
+            started.elapsed().as_secs_f64()
+        );
     }
 }

@@ -119,31 +119,38 @@ layer described below for the SHAKE parameter sets:
   `Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))`, exactly one
   SHA-256 compression per hash, so the top XMSS tree of a SHA2 set runs
   over `SPDZ-SHA2-MPC` sessions with the same chained-state driver as the
-  SHAKE sets (the SHAKE `SPDZ-KECCAK-MPC` path is unchanged). The two-party
-  OT-preprocessed session path remains SHAKE-only; SHA2 session driver runs
-  on the trusted-preprocessor path.
+  SHAKE sets (the SHAKE `SPDZ-KECCAK-MPC` path is unchanged). For a
+  two-party roster both families also run on the OT-preprocessed session
+  path (`SessionSponge::new_two_party_ot_for_suite`, #767): the SHA2 sets
+  draw 4,200 OT triple-generations per SHA-256 compression (≈ 7× the
+  Keccak permutation's 600), so the SHA2 OT path is offline-heavy.
 
 Still open: n > 2 authenticated preprocessing (#738), the streaming
 SLH-DSA/ML-DSA consumers still evaluate both parties' OT views in one
 process (the OT round transport itself is exposed at the preprocessing
 layer, #766), running the chained tree sessions over real network
 transports per session (the schemes themselves are exercised over
-`confium-net-noise` for Keccak), the SHA2 sets on the two-party OT
-preprocessing path, and distributed keygen.
-**Two-party OT preprocessing (#739) — wired.** The shared
+`confium-net-noise` for Keccak), and distributed keygen.
+**Two-party OT preprocessing (#739, #767) — wired.** The shared
 `confium_tc_core::boolean_mpc::ot` stack (Chou–Orlandi base OT, IKNP
 extension with the ALSZ15 malicious-receiver consistency check, minimum κ
 extended OTs, COT/ROT, OT-generated authenticated 64-lane triples and
 both-domain daBits) now drives the SLH-DSA SPDZ layers for a two-party
-roster with no trusted preprocessor:
+roster with no trusted preprocessor, covering all twelve FIPS 205
+parameter sets:
 `mpc_spdz_prf::spdz_xmss_layer_ot_two_party`,
-`spdz_sign_shake_internal_ot_two_party`, `spdz_sign_shake_ot_two_party`,
-`spdz_pk_root_ot_two_party`, `xmss_session::SessionSponge::new_two_party_ot`,
-`mpc_xmss_layer_session_spdz_ot_two_party` and
-`mpc_sign_shake_top_layer_session_spdz_ot_two_party`. They consume the
+`spdz_sign_shake_internal_ot_two_party`,
+`spdz_sign_sha2_internal_ot_two_party`, `spdz_sign_shake_ot_two_party`,
+`spdz_sign_sha2_ot_two_party`, `spdz_pk_root_ot_two_party`,
+`xmss_session::SessionSponge::new_two_party_ot` /
+`new_two_party_ot_for_suite`,
+`mpc_xmss_layer_session_spdz_ot_two_party`,
+`mpc_sign_shake_top_layer_session_spdz_ot_two_party` and
+`mpc_sign_sha2_top_layer_session_spdz_ot_two_party`. They consume the
 streaming `ot::TwoPartyOtPreprocessor` / `SpdzContext::from_two_party_ot`:
 MAC key shares are the two parties' OT key shares (`α = Δ0 ⊕ Δ1`), each
-permutation's 600 authenticated triples are drawn from OT in bounded
+Keccak permutation's 600 authenticated triples (SHAKE sets) or SHA-256
+compression's 4,200 triples (SHA2 sets) are drawn from OT in bounded
 batches on demand (consumed triples reclaimed), owned `SK.seed`/`SK.prf`
 inputs are authenticated through COT authenticated bits plus the owner's
 public one-time-padded difference, and public sponge words use each
@@ -169,7 +176,7 @@ in-process `SpdzContext` / `ZqContext` consumers; the ignored heavy test
 generates one permutation's 600 triples and 25 state lanes over Noise and
 runs a `SPDZ-KECCAK-MPC` session over the same connection. The streaming
 SLH-DSA/ML-DSA consumers (`SpdzContext::from_two_party_ot*`,
-`SessionSponge::new_two_party_ot`, `TwoPartyOtPreprocessor`) still
+`SessionSponge::new_two_party_ot_for_suite`, `TwoPartyOtPreprocessor`) still
 evaluate both parties' views in one process; the transport protocol is the
 per-party seam they can be driven over. Streaming triple refills of at
 least 512 64-lane triples are split into independent chunks of at least
@@ -195,7 +202,7 @@ Streaming triple refills of at least 512 64-lane triples split into
 independent chunks generated concurrently by up to 8 workers of ≥ 256
 triples (`lane_triples_two_party_parallel_with_key`; wired into
 `SpdzContext::from_two_party_ot_with_key` and
-`SessionSponge::new_two_party_ot`). Measured on the shared 10-core host
+`SessionSponge::new_two_party_ot_for_suite`). Measured on the shared 10-core host
 (dev test profile, opt-level 3 for the OT/crypto crates, load average
 ≈ 300–440): `spdz_prf_sk_and_f_chain_ot_two_party_match_plaintext` passed
 in **219.15 s** (2 OT-preprocessed Keccak permutations; 1200 consumed
@@ -220,6 +227,35 @@ loopback `noise://`) and the ignored heavy
 `spdz_keccak_session_with_noise_transported_ot_triples` in **503.79 s**
 (600 OT triples + 25 owned state lanes generated over Noise, then one
 `SPDZ-KECCAK-MPC` session over the same connection).
+
+**SHA2 OT cost (#767).** A SHA-256 compression consumes 4,200 authenticated
+64-lane triples ≈ 3.23M IKNP OTs at the same 768 OTs per triple, so the
+SHA2 two-party OT path is ≈ 7× the SHAKE path per hash: a
+`SLH-DSA-SHA2-128f` top XMSS tree is ≈ 4.5k compressions ≈ 18.8M triples
+≈ 14.5B IKNP OTs and a full SHA2-128f signature ≈ 92k compressions
+≈ 380M triples ≈ 292B IKNP OTs. Bounded coverage is provided by the
+`#[ignore]` heavy one-SHA-256-compression tests
+`spdz_sha2_prf_sk_ot_two_party_matches_plaintext` and
+`session_sponge_two_party_ot_sha2_prf_matches_plaintext` (4,200 consumed
+triples each). Measured on an 18-core Apple M5 Max host (dev test profile,
+opt-level 3 for the OT/crypto crates, load average ≈ 42–50 from
+concurrent jobs): `spdz_sha2_prf_sk_ot_two_party_matches_plaintext`
+passed in **16.28 s** (4,200 consumed triples = 3,225,600 circuit OTs;
+5,120 generated triples = 3,932,160 IKNP OTs in five 1024-triple parallel
+refills, plus owned-input COT OTs) and
+`session_sponge_two_party_ot_sha2_prf_matches_plaintext` passed in
+**9.72 s** (4,200 consumed triples = 3,225,600 circuit OTs; one
+4,200-triple parallel refill = 3,225,600 IKNP OTs across 8 workers, plus
+owned-input COT OTs) — an effective ≈ 240k–330k generated OTs/s on that
+host. The full-scale SHA2 OT tests
+(`spdz_sign_sha2_full_ot_two_party_matches_single_holder`,
+`mpc_sign_sha2_top_layer_session_spdz_ot_two_party_verifies`) were **not
+run**: even at the measured throughput the SHA2-128f top XMSS tree
+(≈ 14.5B IKNP OTs) is ≈ 12–17 hours and a full SHA2-128f signature
+(≈ 292B IKNP OTs) is ≈ 10–14 days of CPU-bound OT generation, far beyond
+a practical wall-time budget; the bounded one-compression tests above are
+the closest run indicators, and no unrun full SHA2 OT signature is
+claimed. The same feasibility-ceiling reasoning as #766 applies.
 
 **SHA2 parameter sets (#740) — wired.** The shared Boolean-MPC SHA-256 /
 SHA-512 circuits (`confium_tc_core::boolean_mpc::sha2`) and the FIPS 205
@@ -298,8 +334,9 @@ in #740.
    (`mpc_spdz_prf`) layers (#740), byte-identical to deterministic FIPS
    205 signing, and the networked `SPDZ-SHA2-MPC` framework session scheme
    with its `xmss_session` driver covers the SHA2 top XMSS tree (#767).
-   What remains: SHA2 two-party OT-preprocessed sessions (the trusted
-   preprocessor path covers the SHA2 sets).
+   The SHA2 sets also have the two-party OT-preprocessed SPDZ and session
+   entry points (#767), at 4,200 OT triples per SHA-256 compression
+   (≈ 7× the SHAKE path; see the cost note above).
 5. **Distributed keygen (`PK.root`).** Current joint-entropy DKG
    (`dkg_dealerless`) commits/shares the seed but evaluates `PK.root`
    control-grade. Full distribution requires evaluating the top XMSS
@@ -336,9 +373,10 @@ batched AND-gate openings per Keccak round.
 - **Offline:** distributed OT-based Beaver AND triples for the top XMSS
   tree's Keccak calls (`~8 × 525` F-hashes plus tree hashing), consumed
   streaming. — the default simulator seeds the triples from the OS RNG
-  (trusted preprocessor); the two-party OT path (#739,
-  `SessionSponge::new_two_party_ot` / `SpdzContext::from_two_party_ot`)
-  generates them from OT in bounded batches on demand. Multi-party OT
+  (trusted preprocessor); the two-party OT path (#739, #767,
+  `SessionSponge::new_two_party_ot_for_suite` /
+  `SpdzContext::from_two_party_ot`) generates them from OT in bounded
+  batches on demand for both SHAKE and SHA2 sets. Multi-party OT
   preprocessing (#738) remains open; the OT rounds are exposed as a
   per-party protocol for any `OtRoundChannel` and exercised over
   `confium-net-noise` (#766), while the `SessionSponge`/`SpdzContext`
