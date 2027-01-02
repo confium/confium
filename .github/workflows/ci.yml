@@ -571,9 +571,13 @@ jobs:
         # published the first baseline versions of both.
         # confium-go-bridge is an unpublished staticlib (publish = false) with
         # no library API surface; it is not semver-checked.
+        # confium-tc-hqc (#789) is new in this release and has no baseline
+        # version yet: drop this temporary exclusion after the first release
+        # that publishes it becomes the baseline.
         run: >-
           cargo semver-checks --baseline-rev origin/${{ github.base_ref }}
           --exclude confium-store-tpm --exclude confium-go-bridge
+          --exclude confium-tc-hqc
 
   # ============================================================================
   # Summary
