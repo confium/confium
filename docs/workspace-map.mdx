@@ -1,4 +1,4 @@
-<!-- 87 crates total, 87 categorized -->
+<!-- 88 crates total, 88 categorized -->
 
 ---
 title: Workspace map
@@ -7,7 +7,7 @@ description: Every Confium Rust crate organized by pillar with one-line descript
 
 # Workspace map
 
-Confium ships as **one user-facing package**: add [`confium`](https://docs.rs/confium) with use-case features (default `full` enables everything portable). Internally the workspace is organized into 87 crates by concern, and every one of them is re-exported as a module of `confium` — see the [standalone-crate migration table](./migrations/standalone-crates-to-confium.mdx) for the crate → module map.
+Confium ships as **one user-facing package**: add [`confium`](https://docs.rs/confium) with use-case features (default `full` enables everything portable). Internally the workspace is organized into 88 crates by concern, and every one of them is re-exported as a module of `confium` — see the [standalone-crate migration table](./migrations/standalone-crates-to-confium.mdx) for the crate → module map.
 This page maps every crate to its pillar and role. The same catalogue is generated
 for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/ecosystem/crates/).
 
@@ -16,7 +16,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | Pillar | Role |
 | --- | --- |
 | **Engine & plugin platform** | The plugin loader and link-time registry, the FFI contract, the proc-macro SDK, plugin sandboxes, and the reference mock plugin. |
-| **Threshold cryptography** | Session primitives and the T-of-N schemes: classical ECDSA / EdDSA / RSA, post-quantum ML-DSA, ML-KEM, SLH-DSA and MAYO, threshold ECDH / ElGamal / ECIES / FHE, and hybrid KEM combiners. |
+| **Threshold cryptography** | Session primitives and the T-of-N schemes: classical ECDSA / EdDSA / RSA, post-quantum ML-DSA, ML-KEM, HQC, SLH-DSA and MAYO, threshold ECDH / ElGamal / ECIES / FHE, and hybrid KEM combiners. |
 | **Cryptographic foundations** | Curve arithmetic, VSS and NIZK primitives, composite signatures, attribute-based thresholds, privacy tools, and verify-only PQC candidates. |
 | **PKI & certificates** | X.509 certificates, scoped delegation, CMS, XMLDSig, CT / OCSP / ACME integration, and the CycloneDX CBOM scanner. |
 | **Transparency & registry** | RFC 6962 Merkle logs, OTS anchoring, ERS archival, the transparency-log server, and the signed plugin registry. |
@@ -66,6 +66,7 @@ for the website at [www.confium.org/ecosystem/crates/](https://www.confium.org/e
 | `confium-tc-frost-p256` | FROST threshold signature with real Shamir and ECDSA over P-256 |
 | `confium-tc-frost-secp256k1` | FROST threshold signature with real Shamir and ECDSA over secp256k1 |
 | `confium-tc-gg18` | GG18 threshold ECDSA for Confium |
+| `confium-tc-hqc` | Threshold HQC (FIPS 207) — dealer sharing of the key-generation seed and T-of-N controlled decapsulation for HQC-128/192/256 |
 | `confium-tc-keys` | Key lifecycle, HSM protection, production hardening for threshold keys |
 | `confium-tc-mayo` | Threshold MAYO (NIST Round 3 multivariate signatures, ePrint 2026/710) — pure-Rust research prototype |
 | `confium-tc-ml-dsa` | Threshold ML-DSA (FIPS 204) — dealer sharing and T-of-N aggregation over ML-DSA-44/65/87 for Confium |

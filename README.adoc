@@ -151,7 +151,7 @@ struct MyPlugin;
 
 == Workspace
 
-87 workspace crates; the full test suite runs in CI on Linux, macOS and Windows.
+88 workspace crates; the full test suite runs in CI on Linux, macOS and Windows.
 
 [source,sh]
 ----
