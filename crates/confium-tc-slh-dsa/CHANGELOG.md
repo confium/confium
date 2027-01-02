@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Two-party OT preprocessing for the SLH-DSA-SHA2 sets by @[object]
+
+### Added
+
 - Transport-driven two-party OT preprocessing and Noise e2e ([#766](https://github.com/confium/confium/pull/766)) by @[object]
 
 ### Added
