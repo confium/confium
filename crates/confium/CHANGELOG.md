@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add threshold HQC control layer crate ([#789](https://github.com/confium/confium/pull/789)) by @[object]
 
+### Other
+
+- Release v0.10.47 by @[object]
+
+### Added
+
+- Add threshold HQC control layer crate ([#789](https://github.com/confium/confium/pull/789)) by @[object]
+
 ### Added
 
 - Add brainpoolP384r1 backend and ML-DSA-65 + ECDSA-brainpoolP384r1 pair by @[object]
