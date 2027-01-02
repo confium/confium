@@ -92,12 +92,20 @@ jobs:
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.1"
+          # Jekyll 4.4.1 depends on em-websocket -> eventmachine 1.2.7,
+          # whose C extension does not compile on Ruby 4.1
+          # (Data_Wrap_Struct is no longer declared in the public C
+          # headers). Pin to Ruby 4.0 until eventmachine ships a Ruby
+          # 4.1-compatible release.
+          ruby-version: "4.0"
 
       - name: Build with Jekyll (safe)
         run: |
           bundle init >/dev/null 2>&1 || true
           bundle add jekyll --version "~> 4" --skip-install
+          # bigdecimal is no longer a default gem on Ruby 4.x and
+          # liquid 4 (via Jekyll) requires it at runtime.
+          bundle add bigdecimal --skip-install
           bundle install
           # Drafts are excluded by default in safe mode; --no-drafts
           # was removed in Jekyll 4.4 and errors out.
