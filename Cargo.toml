@@ -61,6 +61,8 @@ members = [
     "crates/confium-tc-mayo",
     "crates/confium-tc-ml-dsa",
     "crates/confium-tc-ml-kem",
+    # Threshold HQC (FIPS 207) controlled decapsulation (issue #789).
+    "crates/confium-tc-hqc",
     "crates/confium-tc-slh-dsa",
     "crates/confium-test-harness",
     "crates/confium-tls-signer",
@@ -167,6 +169,7 @@ confium-tc-gg18 = { path = "crates/confium-tc-gg18", version = "0.10.46" }
 confium-tc-mayo = { path = "crates/confium-tc-mayo", version = "0.10.46" }
 confium-tc-ml-dsa = { path = "crates/confium-tc-ml-dsa", version = "0.10.46" }
 confium-tc-ml-kem = { path = "crates/confium-tc-ml-kem", version = "0.10.46" }
+confium-tc-hqc = { path = "crates/confium-tc-hqc", version = "0.10.46" }
 confium-hybrid-kem = { path = "crates/confium-hybrid-kem", version = "0.10.46" }
 confium-tc-slh-dsa = { path = "crates/confium-tc-slh-dsa", version = "0.10.46" }
 confium-tc-rsa = { path = "crates/confium-tc-rsa", version = "0.10.46" }

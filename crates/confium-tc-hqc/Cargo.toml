@@ -1,0 +1,37 @@
+[package]
+name = "confium-tc-hqc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+homepage.workspace = true
+repository.workspace = true
+categories.workspace = true
+readme = "README.md"
+description = "Threshold HQC (FIPS 207) — dealer sharing of the key-generation seed and T-of-N controlled decapsulation for HQC-128/192/256"
+documentation = "https://docs.rs/confium-tc-hqc"
+keywords = ["crypto", "hqc", "kem", "pqc", "threshold"]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+confium-hqc = { workspace = true }
+confium-tc = { workspace = true }
+getrandom = { workspace = true }
+inventory = { workspace = true }
+serde = { workspace = true }
+shake = { workspace = true }
+subtle = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]
+
+[package.metadata.cargo-machete]
+# `inventory` is consumed by register_tc_scheme! via absolute path
+# `::inventory::submit!` — no `use inventory` in source.
+ignored = ["inventory"]

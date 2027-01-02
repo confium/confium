@@ -80,6 +80,7 @@ confium-tc-frost-ml-dsa-87 = { workspace = true, optional = true }
 confium-tc-frost-p256 = { workspace = true, optional = true }
 confium-tc-frost-secp256k1 = { workspace = true, optional = true }
 confium-tc-gg18 = { workspace = true, optional = true }
+confium-tc-hqc = { workspace = true, optional = true }
 confium-tc-keys = { workspace = true, optional = true }
 confium-tc-ml-dsa = { workspace = true, optional = true }
 confium-tc-ml-kem = { workspace = true, optional = true }
@@ -144,6 +145,7 @@ threshold = [
   "dep:confium-tc-elgamal-p256",
   "dep:confium-tc-rsa",
   "dep:confium-tc-ml-kem",
+  "dep:confium-tc-hqc",
   "dep:confium-hybrid-kem",
   "dep:confium-hqc",
   "dep:confium-bp384",

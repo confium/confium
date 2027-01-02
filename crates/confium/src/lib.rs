@@ -25,7 +25,7 @@
 //! default features and pick only what you use:
 //!
 //! - `threshold` — threshold product facade and every production scheme
-//!   (CMP20, GG18, FROST, threshold RSA / ECDH / ML-KEM, HQC, hybrid KEM)
+//!   (CMP20, GG18, FROST, threshold RSA / ECDH / ML-KEM / HQC, hybrid KEM)
 //! - `research` — *opt-in* research schemes (threshold ML-DSA / SLH-DSA /
 //!   MAYO / BLS / ECIES / BFV, ring signatures)
 //! - `pki`, `adapters` — certificates, composite signatures, PKCS#11 /
@@ -84,6 +84,8 @@ pub use confium_tc_frost_p256 as tc_frost_p256;
 pub use confium_tc_frost_secp256k1 as tc_frost_secp256k1;
 #[cfg(feature = "threshold")]
 pub use confium_tc_gg18 as tc_gg18;
+#[cfg(feature = "threshold")]
+pub use confium_tc_hqc as tc_hqc;
 #[cfg(feature = "threshold")]
 pub use confium_tc_keys as tc_keys;
 #[cfg(feature = "threshold")]
