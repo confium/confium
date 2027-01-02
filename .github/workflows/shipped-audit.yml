@@ -124,7 +124,11 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "4.1"
+          # The published platform gems ship ABI windows through Ruby
+          # 4.0; the 4.1 window arrives with the next gem release (the
+          # confium-ruby release matrix now builds it). Bump this to 4.1
+          # once that gem is on RubyGems.
+          ruby-version: "4.0"
 
       - name: Install the published gem
         run: gem install confium
