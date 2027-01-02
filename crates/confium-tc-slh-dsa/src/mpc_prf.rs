@@ -1622,8 +1622,10 @@ enum TopLayerEngine {
     /// Networked `SPDZ-KECCAK-MPC` sessions over the framework round engine
     /// ([`crate::xmss_session`]).
     SessionSpdz,
-    /// Networked `SPDZ-KECCAK-MPC` sessions whose preprocessing is the
-    /// streaming two-party OT stack ([`crate::xmss_session::SessionSponge::new_two_party_ot`], #739).
+    /// Networked `SPDZ-KECCAK-MPC` (SHAKE) / `SPDZ-SHA2-MPC` (SHA2) sessions
+    /// whose preprocessing is the streaming two-party OT stack
+    /// ([`crate::xmss_session::SessionSponge::new_two_party_ot_for_suite`],
+    /// #739, #767 — works for both SHAKE and SHA2 suites).
     SessionSpdzOtTwoParty,
 }
 
@@ -1746,6 +1748,23 @@ pub(crate) fn mpc_sign_shake_internal_top_session_spdz_ot_two_party(
     )
 }
 
+/// Same as [`mpc_sign_sha2_internal_top_session_spdz`], but the top XMSS
+/// tree's `SPDZ-SHA2-MPC` sessions draw their preprocessing from the
+/// streaming two-party OT stack (#767, no trusted preprocessor).
+pub(crate) fn mpc_sign_sha2_internal_top_session_spdz_ot_two_party(
+    shares: &[&PartyShare],
+    msg: &[u8],
+    opt_rand: Option<&[u8]>,
+) -> Result<(Vec<u8>, usize)> {
+    mpc_sign_internal_impl(
+        shares,
+        msg,
+        opt_rand,
+        TopLayerEngine::SessionSpdzOtTwoParty,
+        FamilyFilter::Sha2,
+    )
+}
+
 fn mpc_sign_internal_impl(
     shares: &[&PartyShare],
     msg: &[u8],
@@ -1836,7 +1855,7 @@ fn mpc_sign_internal_impl(
                 }
                 TopLayerEngine::SessionSpdz | TopLayerEngine::SessionSpdzOtTwoParty => {
                     let mut sponge = if top_layer == TopLayerEngine::SessionSpdzOtTwoParty {
-                        crate::xmss_session::SessionSponge::new_two_party_ot()?
+                        crate::xmss_session::SessionSponge::new_two_party_ot_for_suite(dims.suite)?
                     } else {
                         crate::xmss_session::SessionSponge::new_for_suite(
                             xor_shares.sk_seed.len(),

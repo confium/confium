@@ -28,9 +28,14 @@ tamper): one XMSS tree and the full signing computation (FORS + hypertree
 `xmss_session` driver that runs the top XMSS tree hash-by-hash as
 `n`-party SPDZ sessions over the framework round engine —
 `SPDZ-KECCAK-MPC` per Keccak permutation for the SHAKE sets and
-`SPDZ-SHA2-MPC` per SHA-256 compression for the SHA2 sets; those layers
-are a research prototype (in-process driver, trusted preprocessing, not
-constant-time). See
+`SPDZ-SHA2-MPC` per SHA-256 compression for the SHA2 sets. For a
+two-party roster, both layers also have an OT-preprocessed path
+(`SessionSponge::new_two_party_ot_for_suite`,
+`mpc_spdz_prf::spdz_sign_sha2_ot_two_party`, …) covering all twelve FIPS
+205 sets with no trusted preprocessor — the SHA2 sets need 4,200 OT
+triples per SHA-256 compression, so that path is offline-heavy. Those
+layers are a research prototype (in-process driver, trusted preprocessing
+outside the two-party OT paths, not constant-time). See
 [SECURITY.md](SECURITY.md) for the authoritative scope statement, the
 one-time-leak analysis, and the measured cost note; the remaining
 network-distributed construction is analysed in

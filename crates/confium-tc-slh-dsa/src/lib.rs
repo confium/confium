@@ -55,7 +55,9 @@
 //!   authenticated lanes with a batch MAC check per Keccak permutation or
 //!   SHA-2 compression (abort on tamper), for all twelve FIPS 205
 //!   parameter sets; byte-identical to the semi-honest layer. Still
-//!   in-process with trusted preprocessing.
+//!   in-process; preprocessing is the OS-RNG trusted preprocessor by
+//!   default, with a two-party OT-preprocessed path (#739, #767) for
+//!   exactly two parties across all twelve sets (no trusted preprocessor).
 //! - **Networked top-XMSS-tree sessions ([`xmss_session`], #664, #767)**: the
 //!   top hypertree layer of all twelve FIPS 205 parameter sets evaluated
 //!   hash-by-hash as `n`-party SPDZ sessions over the framework round engine
@@ -67,7 +69,13 @@
 //!   session per `Keccak-f[1600]` permutation; the six `SLH-DSA-SHA2-*`
 //!   sets run one `SPDZ-SHA2-MPC` session per SHA-256 compression
 //!   (`Trunc_n(SHA-256(PK.seed ‖ 0^(64−n) ‖ ADRS^c ‖ secret))` with the
-//!   public `PK.seed` block absorbed into a midstate).
+//!   public `PK.seed` block absorbed into a midstate). For a two-party
+//!   roster, [`xmss_session::SessionSponge::new_two_party_ot_for_suite`]
+//!   and `mpc_sign_{shake,sha2}_top_layer_session_spdz_ot_two_party` draw
+//!   all preprocessing (MAC key shares, triples, owned-input authentication)
+//!   from the two-party OT stack for all twelve sets; the SHA2 sets cost
+//!   4,200 OT triples per SHA-256 compression (≈ 7× the SHAKE permutation's
+//!   600), so the SHA2 OT path is offline-heavy.
 //!
 //! [`crate::SECURITY`] is the authoritative statement of both layers'
 //! boundaries, trust assumptions, and measured costs.
@@ -94,12 +102,14 @@
 //!   sets).
 //! - [`mpc_spdz_prf`] — the SPDZ/TinyOT `GF(2^64)` authenticated signing
 //!   layers (XMSS tree, FORS tree, `PRF_msg`, full signing; active
-//!   security with abort; SHAKE and SHA2; #664, #740).
+//!   security with abort; SHAKE and SHA2; #664, #740), with two-party
+//!   OT-preprocessing entry points for both families (#739, #767).
 //! - [`xmss_session`] — the networked SPDZ session driver for the top XMSS
 //!   tree: one `SPDZ-KECCAK-MPC` session per Keccak permutation for the SHAKE
 //!   sets and one `SPDZ-SHA2-MPC` session per SHA-256 compression for the
 //!   SHA2 sets, MAC-checked opening of WOTS+ signature elements / chain
-//!   endpoints, identifiable MAC abort (#664, #767).
+//!   endpoints, identifiable MAC abort, and a two-party OT-preprocessed
+//!   sponge for all twelve sets (#664, #739, #767).
 //! - [`scheme`] — the twenty-four `TcScheme` registrations (one signing
 //!   scheme and one dealer ceremony per set).
 //! - [`inprocess`] — [`keygen`](inprocess::keygen),
